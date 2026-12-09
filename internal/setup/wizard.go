@@ -668,6 +668,14 @@ func (w *Wizard) runNonInteractive() error {
 		if profile == "" {
 			profile = "readonly"
 		}
+		if _, ok := w.cfg.Profiles[profile]; !ok {
+			known := make([]string, 0, len(w.cfg.Profiles))
+			for n := range w.cfg.Profiles {
+				known = append(known, n)
+			}
+			sort.Strings(known)
+			return fmt.Errorf("unknown profile %q in AGID_FIRST_KEY_PROFILE (known: %s)", profile, strings.Join(known, ", "))
+		}
 		full, _, err := server.CreateKey(st, secret, name, profile, 0)
 		if err != nil {
 			return err

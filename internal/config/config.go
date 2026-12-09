@@ -228,10 +228,14 @@ func (c *Config) EnabledProviders() []string {
 func ServerSecret() ([]byte, error) {
 	p := Path("secret")
 	b, err := os.ReadFile(p)
-	if err == nil && len(b) >= 32 {
+	if err == nil {
+		if len(b) < 32 {
+			// Replacing it would silently break every API key.
+			return nil, fmt.Errorf("%s is damaged (%d bytes); restore it or delete it to reset every API key", p, len(b))
+		}
 		return b, nil
 	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	if err := os.MkdirAll(Home(), 0o700); err != nil {

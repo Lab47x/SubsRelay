@@ -29,6 +29,10 @@ type fakeAgent struct {
 	mu    sync.Mutex
 	reqs  []provider.Request
 	block chan struct{}
+	// deltas and text, when set, replace the canned streamed text and the
+	// final result text.
+	deltas []string
+	text   string
 }
 
 func (f *fakeAgent) Name() string { return f.name }
@@ -48,10 +52,15 @@ func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(pro
 	if strings.Contains(req.Prompt, "fail") {
 		return nil, &provider.Error{Type: "auth_error", Message: "Not logged in"}
 	}
+	deltas, text := []string{"Hello ", "world"}, "Hello world"
+	if f.deltas != nil {
+		deltas, text = f.deltas, f.text
+	}
 	emit(provider.Event{Type: provider.EventTool, Text: "Read"})
-	emit(provider.Event{Type: provider.EventDelta, Text: "Hello "})
-	emit(provider.Event{Type: provider.EventDelta, Text: "world"})
-	return &provider.Result{Text: "Hello world", NativeID: "native-1", ToolCalls: 1,
+	for _, d := range deltas {
+		emit(provider.Event{Type: provider.EventDelta, Text: d})
+	}
+	return &provider.Result{Text: text, NativeID: "native-1", ToolCalls: 1,
 		Usage: provider.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.1 * float64(n), Cumulative: true}}, nil
 }
 
@@ -585,5 +594,55 @@ func TestResumedSessionRechecksFolder(t *testing.T) {
 	m := decode(t, r)
 	if r.StatusCode != 403 {
 		t.Fatalf("resume outside the profile's folders: %d %v, want 403", r.StatusCode, m)
+	}
+}
+
+// TestHourlyLimitIgnoresRejections checks that calls the hourly limit turned
+// away do not count toward it, so a retrying client recovers.
+func TestHourlyLimitIgnoresRejections(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) {
+		p := c.Profiles["readonly"]
+		p.RunsPerHour = 2
+		c.Profiles["readonly"] = p
+	})
+	body := map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}
+	for i, want := range []int{200, 200, 429, 429, 429} {
+		r := e.do("POST", "/v1/chat/completions", e.key, body, map[string]string{"X-Agid-New-Session": "true"})
+		r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("request %d: %d, want %d", i+1, r.StatusCode, want)
+		}
+	}
+	keys, err := e.store.ListKeys()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("keys: %v %v", keys, err)
+	}
+	if n, err := e.store.CountRecent(keys[0].ID, time.Now().Add(-time.Hour)); err != nil || n != 2 {
+		t.Fatalf("CountRecent = %d, %v; want 2", n, err)
+	}
+}
+
+// TestStreamedReplyResumesSession checks that a client which resends the
+// streamed text (including text written before a tool call) resumes the
+// same agent session.
+func TestStreamedReplyResumesSession(t *testing.T) {
+	e := newEnv(t, nil)
+	e.claude.deltas, e.claude.text = []string{"Checking. ", "Done."}, "Done."
+	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+		"model": "claude-code", "stream": true, "messages": msgs("user", "hi")}, nil)
+	io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("first turn: %d", r.StatusCode)
+	}
+	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+		"model": "claude-code", "stream": true, "messages": msgs("user", "hi", "assistant", "Checking. Done.", "user", "next")}, nil)
+	io.ReadAll(r.Body)
+	r.Body.Close()
+	if got := e.claude.last().ResumeID; got != "native-1" {
+		t.Fatalf("second turn ResumeID = %q, want native-1", got)
+	}
+	if got := e.claude.last().Prompt; got != "next" {
+		t.Fatalf("second turn prompt = %q, want only the new message", got)
 	}
 }

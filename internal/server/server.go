@@ -412,9 +412,15 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		sw = newSSE(w, id, model.ID, r.Header.Get("X-Agid-Events") == "summary")
 		defer sw.stop()
 	}
+	// streamed is the reply text the client received; with Claude it includes
+	// text written before tool calls, which the final result leaves out.
+	var streamed strings.Builder
 	emit := func(e provider.Event) {
-		if e.Type == provider.EventDelta && cl.ttft == 0 {
-			cl.ttft = time.Since(cl.start)
+		if e.Type == provider.EventDelta {
+			if cl.ttft == 0 {
+				cl.ttft = time.Since(cl.start)
+			}
+			streamed.WriteString(e.Text)
 		}
 		if sw != nil {
 			sw.event(e)
@@ -451,7 +457,13 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 	if res.NativeID != "" {
 		sess.NativeID = res.NativeID
 	}
-	full := append(append([]ChatMessage{}, convo...), ChatMessage{Role: "assistant", Content: mustJSON(res.Text)})
+	// Hash the reply as the client saw it, so a client that resends the
+	// history finds this session again.
+	reply := res.Text
+	if req.Stream && streamed.Len() > 0 {
+		reply = streamed.String()
+	}
+	full := append(append([]ChatMessage{}, convo...), ChatMessage{Role: "assistant", Content: mustJSON(reply)})
 	sess.TranscriptHash = transcriptHash(full)
 	sess.Turns++
 	sess.LastUsedAt = time.Now()

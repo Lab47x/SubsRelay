@@ -326,10 +326,13 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// CountRecent counts a key's requests since t (for hourly limits).
+// CountRecent counts a key's requests since t (for hourly limits). Requests
+// that AgenticID's own limits turned away are left out, so a client that keeps
+// retrying does not extend its own lockout.
 func (s *Store) CountRecent(keyID string, since time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM requests WHERE key_id=? AND ts>=?`, keyID, since.UnixMilli()).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM requests WHERE key_id=? AND ts>=? AND error_type != 'rate_limit_exceeded'`,
+		keyID, since.UnixMilli()).Scan(&n)
 	return n, err
 }
 

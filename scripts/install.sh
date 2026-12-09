@@ -17,11 +17,11 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading $url"
 curl -fsSL "$url" -o "$tmp/agid.tar.gz"
-if curl -fsSL "$sums" -o "$tmp/checksums.txt" 2>/dev/null; then
-  want=$(grep "agid_${os}_${arch}.tar.gz" "$tmp/checksums.txt" | awk '{print $1}')
-  if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/agid.tar.gz" | awk '{print $1}'); else got=$(shasum -a 256 "$tmp/agid.tar.gz" | awk '{print $1}'); fi
-  [ "$want" = "$got" ] || { echo "Checksum mismatch"; exit 1; }
-fi
+curl -fsSL "$sums" -o "$tmp/checksums.txt" || { echo "Could not download checksums.txt; not installing an unverified file"; exit 1; }
+want=$(awk -v f="agid_${os}_${arch}.tar.gz" '$2 == f {print $1}' "$tmp/checksums.txt")
+[ -n "$want" ] || { echo "checksums.txt has no entry for agid_${os}_${arch}.tar.gz"; exit 1; }
+if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/agid.tar.gz" | awk '{print $1}'); else got=$(shasum -a 256 "$tmp/agid.tar.gz" | awk '{print $1}'); fi
+[ "$want" = "$got" ] || { echo "Checksum mismatch for agid_${os}_${arch}.tar.gz"; exit 1; }
 tar -xzf "$tmp/agid.tar.gz" -C "$tmp"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$tmp/agid" "$BIN_DIR/agid"

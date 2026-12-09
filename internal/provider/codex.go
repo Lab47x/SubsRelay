@@ -3,8 +3,14 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Codex runs turns on the local `codex` CLI with `codex exec --json`.
@@ -13,17 +19,45 @@ type Codex struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. CODEX_API_KEY when the user chose API-key auth
+	// DenyRead lists folders that sandboxed commands may not read, such as
+	// AgenticID's own data folder. Codex's sandboxes limit writes but can read
+	// the whole disk, so these are denied through a permissions profile.
+	DenyRead []string
+
+	mu        sync.Mutex
+	versionOK bool
 }
+
+// MinCodexVersion is the first Codex release whose permission profiles can
+// extend the built-in sandboxes, which DenyRead relies on.
+const MinCodexVersion = "0.133.0"
 
 func (c *Codex) Name() string { return "codex" }
 
 // Args builds the command line. schemaFile is a path or "".
+//
+// For the read-only and workspace-write sandboxes, AgenticID passes a
+// permissions profile, "agid", that extends Codex's built-in :read-only or
+// :workspace profile and denies DenyRead. Command-line -c settings win over
+// the user's config.toml, including its sandbox_mode.
 func (c *Codex) Args(req Request, schemaFile string) []string {
 	sandbox := req.Permissions.CodexSandbox
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	args := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", sandbox}
+	args := []string{"exec", "--json", "--skip-git-repo-check"}
+	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
+	if base != "" && len(c.DenyRead) > 0 {
+		var fs []string
+		for _, d := range c.DenyRead {
+			fs = append(fs, tomlString(d)+"="+tomlString("deny"))
+		}
+		args = append(args,
+			"-c", `default_permissions="agid"`,
+			"-c", "permissions.agid={extends="+tomlString(base)+", filesystem={"+strings.Join(fs, ", ")+"}}")
+	} else {
+		args = append(args, "--sandbox", sandbox)
+	}
 	if req.Cwd != "" {
 		args = append(args, "-C", req.Cwd)
 	}
@@ -38,6 +72,90 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 		args = append(args, "resume", req.ResumeID)
 	}
 	return append(args, "-") // prompt from stdin
+}
+
+// tomlString quotes s as a TOML basic string.
+func tomlString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// checkVersion refuses Codex releases older than MinCodexVersion, which would
+// ignore the permissions profile and fall back to the user's own sandbox
+// settings. A version it cannot read is allowed.
+func (c *Codex) checkVersion(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.versionOK {
+		return nil
+	}
+	bin, err := exec.LookPath(c.Binary)
+	if err != nil {
+		return &Error{Type: "not_installed", Message: fmt.Sprintf("%s not found; run `agid setup`", c.Binary)}
+	}
+	if err := CheckLauncher(bin, runtime.GOOS); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd.Env = SafeEnv(c.ExtraEnv)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil // the run itself will report what is wrong
+	}
+	v := codexVersion(string(out))
+	if v != "" && versionLess(v, MinCodexVersion) {
+		return &Error{Type: "not_installed", Message: fmt.Sprintf(
+			"Codex %s is too old: AgenticID needs %s or later for its sandbox settings; run `codex update`", v, MinCodexVersion)}
+	}
+	c.versionOK = true
+	return nil
+}
+
+// codexVersion reads "codex-cli 0.175.0" and returns "0.175.0".
+func codexVersion(out string) string {
+	for _, f := range strings.Fields(out) {
+		if f != "" && f[0] >= '0' && f[0] <= '9' && strings.Count(f, ".") >= 1 {
+			return f
+		}
+	}
+	return ""
+}
+
+// versionLess compares dotted numeric versions; a pre-release suffix such as
+// "-alpha.1" is ignored.
+func versionLess(a, b string) bool {
+	pa, pb := versionParts(a), versionParts(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return false
+}
+
+func versionParts(v string) [3]int {
+	var out [3]int
+	v, _, _ = strings.Cut(v, "-")
+	for i, p := range strings.SplitN(v, ".", 3) {
+		n, _ := strconv.Atoi(p)
+		out[i] = n
+	}
+	return out
 }
 
 type codexLine struct {
@@ -85,6 +203,9 @@ func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result
 	prompt := req.Prompt
 	if req.System != "" {
 		prompt = "Instructions from the calling application:\n" + req.System + "\n\n---\n\n" + req.Prompt
+	}
+	if err := c.checkVersion(ctx); err != nil {
+		return nil, err
 	}
 	p := &CodexParser{Emit: emit}
 	stderr, err := runJSONL(ctx, c.Binary, c.Args(req, schemaFile), req.Cwd, SafeEnv(c.ExtraEnv), prompt, p.Line)

@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -94,7 +96,12 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 	s := New(cfg, st, secret, &config.Secrets{OpenRouterKey: "or-key"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	fa := &fakeAgent{name: "claude-code"}
 	s.Claude = fa
-	ts := httptest.NewServer(s.Handler())
+	s.loginDelay = 0
+	// The Host check uses the listen address, so listen first.
+	ts := httptest.NewUnstartedServer(nil)
+	cfg.Listen = ts.Listener.Addr().String()
+	ts.Config.Handler = s.Handler()
+	ts.Start()
 	t.Cleanup(ts.Close)
 	full, _, err := CreateKey(st, secret, "n8n", "readonly", 0)
 	if err != nil {
@@ -459,4 +466,124 @@ func (j *cookieJar) Cookies(u *url.URL) []*http.Cookie {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.m[u.Host]
+}
+
+func TestHostGuard(t *testing.T) {
+	e := newEnv(t, nil)
+	port := e.ts.Listener.Addr().(*net.TCPAddr).Port
+	for _, path := range []string{"/healthz", "/dashboard/api/login"} {
+		method := "GET"
+		if path == "/dashboard/api/login" {
+			method = "POST"
+		}
+		req, _ := http.NewRequest(method, e.ts.URL+path, strings.NewReader(`{"password":"x"}`))
+		req.Host = fmt.Sprintf("evil.example:%d", port)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.StatusCode != http.StatusMisdirectedRequest {
+			t.Fatalf("%s with a foreign Host: %d, want 421", path, r.StatusCode)
+		}
+	}
+	for _, host := range []string{fmt.Sprintf("localhost:%d", port), fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("LOCALHOST:%d", port)} {
+		req, _ := http.NewRequest("GET", e.ts.URL+"/healthz", nil)
+		req.Host = host
+		if r, err := http.DefaultClient.Do(req); err != nil || r.StatusCode != 200 {
+			t.Fatalf("Host %s: %v %v", host, err, r)
+		}
+	}
+	// The right name on the wrong port is refused too.
+	req, _ := http.NewRequest("GET", e.ts.URL+"/healthz", nil)
+	req.Host = fmt.Sprintf("localhost:%d", port+1)
+	if r, _ := http.DefaultClient.Do(req); r.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("wrong port: %d", r.StatusCode)
+	}
+}
+
+func TestHostGuardOnlyOnLoopback(t *testing.T) {
+	h := hostGuard("0.0.0.0:8787", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	req.Host = "agenticid:8787"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 204 {
+		t.Fatalf("non-loopback listener: %d, want the request passed through", rec.Code)
+	}
+}
+
+func setPassword(t *testing.T, e *env, pw string) {
+	t.Helper()
+	h, err := HashPassword(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Cfg.Dashboard.PasswordHash = h
+}
+
+func login(e *env, pw string) int {
+	r := e.do("POST", "/dashboard/api/login", "", map[string]string{"password": pw}, nil)
+	r.Body.Close()
+	return r.StatusCode
+}
+
+func TestPasswordLoginLockout(t *testing.T) {
+	e := newEnv(t, nil)
+	setPassword(t, e, "right-password")
+	now := time.Now()
+	e.srv.logins.now = func() time.Time { return now }
+	for i := 0; i < 5; i++ {
+		if c := login(e, "wrong"); c != 401 {
+			t.Fatalf("wrong password %d: %d, want 401", i+1, c)
+		}
+	}
+	if c := login(e, "right-password"); c != 429 {
+		t.Fatalf("right password after 5 failures: %d, want 429", c)
+	}
+	// The one-time link still works during a lockout.
+	e.store.AddLoginToken("tok-lock", time.Minute)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if r, err := client.Get(e.ts.URL + "/dashboard/login?token=tok-lock"); err != nil || r.StatusCode != 302 {
+		t.Fatalf("token login during lockout: %v %v", err, r)
+	}
+	now = now.Add(16 * time.Minute)
+	if c := login(e, "right-password"); c != 200 {
+		t.Fatalf("after the window: %d, want 200", c)
+	}
+}
+
+func TestPasswordLoginOK(t *testing.T) {
+	e := newEnv(t, nil)
+	setPassword(t, e, "right-password")
+	if c := login(e, "right-password"); c != 200 {
+		t.Fatalf("right password: %d, want 200", c)
+	}
+}
+
+func TestPasswordLoginLimitedWithoutPassword(t *testing.T) {
+	e := newEnv(t, nil)
+	for i := 0; i < 5; i++ {
+		login(e, "x")
+	}
+	if c := login(e, "x"); c != 429 {
+		t.Fatalf("no password set: %d, want 429 after 5 attempts", c)
+	}
+}
+
+func TestResumedSessionRechecksFolder(t *testing.T) {
+	e := newEnv(t, nil)
+	hdr := map[string]string{"X-Agid-Session": "ses-folder"}
+	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}, hdr)
+	if r.StatusCode != 200 {
+		t.Fatalf("first turn: %d", r.StatusCode)
+	}
+	other := t.TempDir()
+	p := e.srv.Cfg.Profiles["readonly"]
+	p.Folders = []string{other}
+	e.srv.Cfg.Profiles["readonly"] = p
+	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "again")}, hdr)
+	m := decode(t, r)
+	if r.StatusCode != 403 {
+		t.Fatalf("resume outside the profile's folders: %d %v, want 403", r.StatusCode, m)
+	}
 }

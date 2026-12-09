@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -116,7 +117,14 @@ type lineHandler func(line []byte) error
 // runJSONL starts a CLI, writes stdin, and feeds stdout lines to handle.
 // On context cancel it interrupts the process, then kills it after 10s.
 func runJSONL(ctx context.Context, bin string, args []string, dir string, env []string, stdin string, handle lineHandler) (stderr string, err error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	resolved, err := exec.LookPath(bin)
+	if err != nil {
+		return "", &Error{Type: "not_installed", Message: fmt.Sprintf("%s not found; run `agid setup`", bin)}
+	}
+	if err := CheckLauncher(resolved, runtime.GOOS); err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, resolved, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)
@@ -166,6 +174,23 @@ func runJSONL(ctx context.Context, bin string, args []string, dir string, env []
 		return errBuf.String(), sc.Err()
 	}
 	return errBuf.String(), waitErr
+}
+
+// CheckLauncher refuses Windows batch launchers. Windows runs a .cmd or .bat
+// file through cmd.exe, and Go quotes arguments for ordinary programs, not for
+// cmd.exe, so request text in the arguments (model name, system prompt,
+// schema, folder) could run commands. npm installs Claude Code and Codex as
+// .cmd shims; AgenticID needs the native .exe instead.
+func CheckLauncher(path, goos string) error {
+	if goos != "windows" {
+		return nil
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".cmd", ".bat":
+		return &Error{Type: "not_installed", Message: fmt.Sprintf(
+			"%s is a batch launcher, which AgenticID will not run on Windows; point `binary` under [claude] or [codex] in config.toml at the native .exe, or run `agid setup`", path)}
+	}
+	return nil
 }
 
 // limitedBuffer keeps the last 8 KB written to it.

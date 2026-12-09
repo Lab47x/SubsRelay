@@ -199,6 +199,9 @@ func (w *Wizard) setupCLI(name string) bool {
 	say(bold.Render(label))
 
 	if st.Path == "" {
+		if st.Detail != "" && st.Detail != "not installed" {
+			say("  %s %s", badS, st.Detail)
+		}
 		step, err := install()
 		if err != nil {
 			say("  %s %s", badS, err)
@@ -216,6 +219,10 @@ func (w *Wizard) setupCLI(name string) bool {
 		}
 		st = detect(w.ctx, "")
 		if st.Path == "" {
+			if st.Detail != "" && st.Detail != "not installed" {
+				say("  %s %s", badS, st.Detail)
+				return false
+			}
 			say("  %s Installed, but the command was not found. Open a new terminal (so PATH updates) and run `agid setup` again.", badS)
 			return false
 		}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -113,17 +114,64 @@ func (s *Server) handleTokenLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard/", http.StatusFound)
 }
 
+// loginLimiter counts dashboard password attempts across all clients (behind
+// Docker or a proxy every client has the same address). Each attempt is
+// counted before the password is checked, so parallel requests cannot get
+// past the limit; a correct password clears the count. The one-time link
+// from `agid dashboard` is not limited, so the owner is never locked out.
+type loginLimiter struct {
+	mu       sync.Mutex
+	attempts []time.Time
+	max      int
+	window   time.Duration
+	now      func() time.Time
+}
+
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{max: 5, window: 15 * time.Minute, now: time.Now}
+}
+
+// allow records an attempt and reports whether it may go ahead.
+func (l *loginLimiter) allow() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	kept := l.attempts[:0]
+	for _, t := range l.attempts {
+		if now.Sub(t) < l.window {
+			kept = append(kept, t)
+		}
+	}
+	l.attempts = kept
+	if len(l.attempts) >= l.max {
+		return false
+	}
+	l.attempts = append(l.attempts, now)
+	return true
+}
+
+func (l *loginLimiter) reset() {
+	l.mu.Lock()
+	l.attempts = nil
+	l.mu.Unlock()
+}
+
 func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.logins.allow() {
+		writeJSON(w, 429, map[string]any{"error": "too many attempts; try again later or run agid dashboard"})
+		return
+	}
 	var body struct {
 		Password string `json:"password"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
 	if s.Cfg.Dashboard.PasswordHash == "" ||
 		bcrypt.CompareHashAndPassword([]byte(s.Cfg.Dashboard.PasswordHash), []byte(body.Password)) != nil {
-		time.Sleep(700 * time.Millisecond)
+		time.Sleep(s.loginDelay)
 		writeJSON(w, 401, map[string]any{"error": "wrong password"})
 		return
 	}
+	s.logins.reset()
 	if err := s.startAdminSession(w, r); err != nil {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return

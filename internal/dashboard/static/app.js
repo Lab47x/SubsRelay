@@ -42,7 +42,9 @@
     $("login-error").textContent = "";
     const res = await fetch("api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("password").value }) });
     if (res.ok) { $("login").classList.add("hidden"); start(); }
-    else $("login-error").textContent = "Wrong password.";
+    else $("login-error").textContent = res.status === 429
+      ? "Too many attempts. Try again in 15 minutes, or run `agid dashboard` on this machine for a sign-in link."
+      : "Wrong password.";
   });
   $("logout").addEventListener("click", async () => { await api("logout", { method: "POST" }).catch(() => {}); location.reload(); });
 

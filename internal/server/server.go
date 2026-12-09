@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,6 +46,9 @@ type Server struct {
 	mu       sync.Mutex
 	inFlight map[string]int          // key id -> running requests
 	locks    map[string]*sessionLock // session id -> lock
+
+	logins     *loginLimiter // dashboard password attempts
+	loginDelay time.Duration // pause after a wrong password
 }
 
 type sessionLock struct{ ch chan struct{} }
@@ -61,7 +65,8 @@ type ProviderInfo struct {
 // New builds a server from config and secrets.
 func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets, log *slog.Logger) *Server {
 	s := &Server{Cfg: cfg, Store: st, ServerSecret: secret, Log: log,
-		inFlight: map[string]int{}, locks: map[string]*sessionLock{}}
+		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 	if cfg.Claude.Enabled {
 		env := map[string]string{}
 		if cfg.Claude.Auth == "api_key" {
@@ -74,7 +79,12 @@ func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets
 		if cfg.Codex.Auth == "api_key" {
 			env["CODEX_API_KEY"] = sec.CodexAPIKey
 		}
-		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env}
+		home, err := filepath.Abs(config.Home())
+		if err != nil {
+			home = config.Home()
+		}
+		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env,
+			DenyRead: []string{home}}
 	}
 	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
 		s.OpenRouter = &provider.OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
@@ -103,7 +113,7 @@ func (s *Server) Handler() http.Handler {
 	if s.Cfg.Dashboard.Enabled {
 		s.mountDashboard(mux)
 	}
-	return securityHeaders(mux)
+	return securityHeaders(hostGuard(s.Cfg.Listen, mux))
 }
 
 func securityHeaders(h http.Handler) http.Handler {
@@ -112,6 +122,43 @@ func securityHeaders(h http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		h.ServeHTTP(w, r)
 	})
+}
+
+// hostGuard blocks DNS rebinding: when the server listens on a loopback
+// address, a request must name that address's port with a loopback host name
+// in Host. A web page on another domain that re-points its name to 127.0.0.1
+// sends its own name, and gets 421. host.docker.internal is allowed so that
+// containers on Docker Desktop can reach a server on the host's loopback.
+// Other listen addresses (Docker, LAN with TLS) are unchanged.
+func hostGuard(listen string, h http.Handler) http.Handler {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || !isLoopbackHost(host) {
+		return h
+	}
+	allowed := map[string]bool{}
+	for _, name := range []string{"127.0.0.1", "localhost", "[::1]", "host.docker.internal"} {
+		allowed[name+":"+port] = true
+		if port == "80" {
+			allowed[name] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowed[strings.ToLower(r.Host)] {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusMisdirectedRequest)
+			io.WriteString(w, `{"error":{"message":"Unknown Host header; use http://127.0.0.1:`+port+`","type":"misdirected_request"}}`)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // ---- authentication ----
@@ -324,6 +371,12 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		return
 	}
 	cl.rec.SessionID = sess.ID
+	// A resumed session keeps the folder it started in: check it against the
+	// key's profile as it is now, which may have been narrowed since.
+	if _, err := s.resolveCwd(sess.Cwd, a.Profile); err != nil {
+		s.fail(w, cl, 403, "permission_denied", fmt.Sprintf("This session's folder %s is no longer allowed by the key's profile; start a new session with `x-agid-new-session: true`.", sess.Cwd))
+		return
+	}
 	unlock, ok := s.lockSession(r.Context(), sess.ID)
 	if !ok {
 		s.fail(w, cl, 409, "session_busy", "This session is already running a turn. Retry later, or start a new session with `x-agid-new-session: true`.")

@@ -17,15 +17,23 @@ type Claude struct {
 func (c *Claude) Name() string { return "claude-code" }
 
 // Args builds the command line for a request. Exported for tests.
+//
+// Every run uses Claude Code's restricted mode: built-in file tools stay in
+// the working folder, the folder's settings, hooks and MCP servers are not
+// loaded, and WebFetch and command tools are removed unless --tools names
+// them. --tools then limits the run to the profile's tools, and --allowedTools
+// pre-approves them for dontAsk. Needs Claude Code v2.1.259 or later (for
+// --permission-prompts; --restricted needs v2.1.248).
 func (c *Claude) Args(req Request) []string {
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+		"--restricted", "--strict-mcp-config"}
 	mode := req.Permissions.ClaudePermissionMode
 	if mode == "" {
 		mode = "dontAsk"
 	}
 	args = append(args, "--permission-mode", mode, "--permission-prompts", "none")
-	if len(req.Permissions.ClaudeAllowedTools) > 0 {
-		args = append(args, "--allowedTools", strings.Join(req.Permissions.ClaudeAllowedTools, ","))
+	if tools := strings.Join(req.Permissions.ClaudeAllowedTools, ","); tools != "" {
+		args = append(args, "--tools", tools, "--allowedTools", tools)
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)

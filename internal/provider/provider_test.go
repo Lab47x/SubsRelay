@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/lab47x/agenticid/internal/config"
 )
 
 func collect() (*[]Event, func(Event)) {
@@ -75,6 +77,66 @@ func TestClaudeArgs(t *testing.T) {
 	}
 }
 
+// TestClaudeArgsRestricted checks that the built-in profiles run Claude Code
+// in restricted mode with exactly the profile's tools and no discovered MCP
+// servers.
+func TestClaudeArgsRestricted(t *testing.T) {
+	for _, name := range []string{"readonly", "workspace-write"} {
+		prof := config.DefaultProfiles()[name]
+		args := (&Claude{Binary: "claude"}).Args(Request{Permissions: Permissions{
+			ClaudePermissionMode: prof.ClaudePermissionMode, ClaudeAllowedTools: prof.ClaudeAllowedTools}})
+		flags := map[string]string{}
+		for i, a := range args {
+			if strings.HasPrefix(a, "--") {
+				flags[a] = ""
+				if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+					flags[a] = args[i+1]
+				}
+			}
+		}
+		for _, f := range []string{"--restricted", "--strict-mcp-config"} {
+			if _, ok := flags[f]; !ok {
+				t.Errorf("%s: missing %s in %q", name, f, args)
+			}
+		}
+		want := strings.Join(prof.ClaudeAllowedTools, ",")
+		if flags["--tools"] != want {
+			t.Errorf("%s: --tools %q, want %q", name, flags["--tools"], want)
+		}
+		if flags["--allowedTools"] != want {
+			t.Errorf("%s: --allowedTools %q, want %q", name, flags["--allowedTools"], want)
+		}
+	}
+	// A profile with no tools leaves --tools out rather than passing "".
+	args := strings.Join((&Claude{Binary: "claude"}).Args(Request{}), " ")
+	if strings.Contains(args, "--tools") || !strings.Contains(args, "--restricted") {
+		t.Errorf("no tools: %q", args)
+	}
+}
+
+func TestCheckLauncher(t *testing.T) {
+	cases := []struct {
+		path, goos string
+		ok         bool
+	}{
+		{`C:\x\codex.cmd`, "windows", false},
+		{`C:\x\claude.BAT`, "windows", false},
+		{`C:\x\codex.exe`, "windows", true},
+		{`C:\x\codex`, "windows", true},
+		{"/usr/local/bin/codex.cmd", "linux", true},
+		{"/usr/local/bin/claude", "darwin", true},
+	}
+	for _, c := range cases {
+		err := CheckLauncher(c.path, c.goos)
+		if (err == nil) != c.ok {
+			t.Errorf("CheckLauncher(%q, %s) = %v, want ok=%v", c.path, c.goos, err, c.ok)
+		}
+		if pe, isPE := err.(*Error); err != nil && (!isPE || pe.Type != "not_installed") {
+			t.Errorf("CheckLauncher(%q) error type = %v, want not_installed", c.path, err)
+		}
+	}
+}
+
 const codexOK = `{"type":"thread.started","thread_id":"th-1"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"i1","type":"command_execution","command":"ls"}}
@@ -116,6 +178,69 @@ func TestCodexArgsResume(t *testing.T) {
 	got := strings.Join(args, " ")
 	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -C /w resume th-1 -" {
 		t.Fatalf("args = %q", got)
+	}
+}
+
+// TestCodexArgsDenyRead checks that the data folder is denied through a
+// permissions profile built on the matching built-in sandbox.
+func TestCodexArgsDenyRead(t *testing.T) {
+	c := &Codex{Binary: "codex", DenyRead: []string{"/home/u/.agenticid"}}
+	for sandbox, base := range map[string]string{"read-only": ":read-only", "workspace-write": ":workspace", "": ":read-only"} {
+		args := c.Args(Request{Cwd: "/w", Permissions: Permissions{CodexSandbox: sandbox}}, "")
+		got := strings.Join(args, " ")
+		want := `exec --json --skip-git-repo-check -c default_permissions="agid" ` +
+			`-c permissions.agid={extends="` + base + `", filesystem={"/home/u/.agenticid"="deny"}} -C /w -`
+		if got != want {
+			t.Errorf("sandbox %q:\n got %s\nwant %s", sandbox, got, want)
+		}
+		if strings.Contains(got, "--sandbox") {
+			t.Errorf("sandbox %q: --sandbox would make Codex ignore the permissions profile", sandbox)
+		}
+	}
+	// danger-full-access cannot be extended; it keeps the legacy flag.
+	got := strings.Join(c.Args(Request{Permissions: Permissions{CodexSandbox: "danger-full-access"}}, ""), " ")
+	if !strings.Contains(got, "--sandbox danger-full-access") || strings.Contains(got, "default_permissions") {
+		t.Errorf("danger-full-access: %q", got)
+	}
+}
+
+func TestTOMLString(t *testing.T) {
+	cases := map[string]string{
+		`C:\Users\a\.agenticid`:  `"C:\\Users\\a\\.agenticid"`,
+		`/home/a "b"/.agenticid`: `"/home/a \"b\"/.agenticid"`,
+		"tab\there":              `"tab\u0009here"`,
+	}
+	for in, want := range cases {
+		if got := tomlString(in); got != want {
+			t.Errorf("tomlString(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func TestCodexVersionGate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	for _, tc := range []struct {
+		version string
+		ok      bool
+	}{{"codex-cli 0.120.0", false}, {"codex-cli 0.133.0", true}, {"codex-cli 0.175.0", true}, {"codex-cli 1.2.0-alpha.1", true}} {
+		dir := t.TempDir()
+		out := filepath.Join(dir, "out.jsonl")
+		os.WriteFile(out, []byte(codexOK+"\n"), 0o600)
+		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '" + tc.version + "'; exit 0; fi\ncat >/dev/null\ncat " + out + "\n"
+		bin := filepath.Join(dir, "codex")
+		os.WriteFile(bin, []byte(script), 0o755)
+		c := &Codex{Binary: bin, DenyRead: []string{dir}}
+		res, err := c.Run(context.Background(), Request{Prompt: "hi", Cwd: dir}, func(Event) {})
+		if tc.ok && (err != nil || res.Text == "") {
+			t.Errorf("%s: %v", tc.version, err)
+		}
+		if !tc.ok {
+			if pe, isPE := err.(*Error); !isPE || pe.Type != "not_installed" || !strings.Contains(pe.Message, MinCodexVersion) {
+				t.Errorf("%s: err = %v, want a too-old error", tc.version, err)
+			}
+		}
 	}
 }
 

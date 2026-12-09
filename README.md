@@ -17,7 +17,9 @@ AgenticID (`agid`) is a single Go binary that runs on your machine, server or Do
 | From source (Go 1.24+) | `go install github.com/lab47x/agenticid/cmd/agid@latest` |
 | Docker | see [Docker](#docker) |
 
-The install scripts download a release binary, so they work once a `v*` tag has been released.
+The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.
+
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 
@@ -111,7 +113,7 @@ Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowe
 
 ## Dashboard
 
-Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link.
+Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
 
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model
@@ -146,7 +148,10 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 ## Security
 
 - Listens on `127.0.0.1:8787` by default. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
-- Agents run only in the workspace or a profile's folders. Claude Code is never started with `--bare`, so it loads the folder's hooks and MCP config: only point profiles at folders you trust.
+- On a loopback address, requests must use `127.0.0.1`, `localhost`, `[::1]` or `host.docker.internal` with the server's port in the `Host` header; anything else gets 421. This stops web pages from reaching the server through DNS rebinding.
+- Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool.
+- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its own data folder (`~/.agenticid`), so API keys and the server secret stay out of reach, and it overrides any `sandbox_mode` in your Codex `config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models.
+- A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
 - Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), and `state.db`.

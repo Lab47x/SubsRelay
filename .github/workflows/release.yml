@@ -37,5 +37,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ github.ref_name }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/agenticid:${{ github.ref_name }}
-            ghcr.io/${{ github.repository_owner }}/agenticid:latest
+            ghcr.io/lab47x/agenticid:${{ github.ref_name }}
+            ghcr.io/lab47x/agenticid:latest

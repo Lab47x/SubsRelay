@@ -1,4 +1,4 @@
-module github.com/musabshahab/agenticid
+module github.com/lab47x/agenticid
 
 go 1.24
 

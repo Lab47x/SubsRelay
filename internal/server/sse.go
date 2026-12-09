@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/musabshahab/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/provider"
 )
 
 // sseWriter streams chat.completion.chunk events and keepalives.

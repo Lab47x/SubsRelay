@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install AgenticID (agid) on macOS or Linux from the latest GitHub release.
-#   curl -fsSL https://raw.githubusercontent.com/musabshahab/AgenticID/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.sh | sh
 set -eu
-REPO="musabshahab/AgenticID"
+REPO="Lab47x/AgenticID"
 BIN_DIR="${AGID_BIN_DIR:-$HOME/.local/bin}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')

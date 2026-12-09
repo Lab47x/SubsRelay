@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/musabshahab/agenticid/internal/config"
-	"github.com/musabshahab/agenticid/internal/keys"
-	"github.com/musabshahab/agenticid/internal/provider"
-	"github.com/musabshahab/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/store"
 )
 
 const (

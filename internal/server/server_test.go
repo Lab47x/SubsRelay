@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/musabshahab/agenticid/internal/config"
-	"github.com/musabshahab/agenticid/internal/provider"
-	"github.com/musabshahab/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/store"
 )
 
 // fakeAgent records requests and replies with canned text.

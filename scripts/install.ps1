@@ -1,7 +1,7 @@
 # Install AgenticID (agid) on Windows from the latest GitHub release.
-#   irm https://raw.githubusercontent.com/musabshahab/AgenticID/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.ps1 | iex
 $ErrorActionPreference = "Stop"
-$repo = "musabshahab/AgenticID"
+$repo = "Lab47x/AgenticID"
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
 $dir = Join-Path $env:USERPROFILE ".local\bin"
 $url = "https://github.com/$repo/releases/latest/download/agid_windows_$arch.zip"

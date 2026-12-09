@@ -15,7 +15,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/musabshahab/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/config"
 )
 
 const name = "agenticid"

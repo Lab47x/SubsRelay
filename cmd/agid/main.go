@@ -22,12 +22,12 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/musabshahab/agenticid/internal/config"
-	"github.com/musabshahab/agenticid/internal/keys"
-	"github.com/musabshahab/agenticid/internal/server"
-	"github.com/musabshahab/agenticid/internal/service"
-	"github.com/musabshahab/agenticid/internal/setup"
-	"github.com/musabshahab/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/server"
+	"github.com/lab47x/agenticid/internal/service"
+	"github.com/lab47x/agenticid/internal/setup"
+	"github.com/lab47x/agenticid/internal/store"
 )
 
 var version = "dev"

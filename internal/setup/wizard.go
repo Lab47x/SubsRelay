@@ -16,10 +16,10 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/musabshahab/agenticid/internal/config"
-	"github.com/musabshahab/agenticid/internal/provider"
-	"github.com/musabshahab/agenticid/internal/server"
-	"github.com/musabshahab/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/server"
+	"github.com/lab47x/agenticid/internal/store"
 )
 
 var (

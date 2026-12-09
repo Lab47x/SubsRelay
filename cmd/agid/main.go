@@ -1,0 +1,565 @@
+// Command agid is AgenticID: a local API gateway that lets your own programs
+// use your Claude Code, Codex and OpenRouter accounts through one
+// OpenAI-compatible API, with API keys and a usage dashboard.
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/charmbracelet/huh"
+
+	"github.com/musabshahab/agenticid/internal/config"
+	"github.com/musabshahab/agenticid/internal/keys"
+	"github.com/musabshahab/agenticid/internal/server"
+	"github.com/musabshahab/agenticid/internal/service"
+	"github.com/musabshahab/agenticid/internal/setup"
+	"github.com/musabshahab/agenticid/internal/store"
+)
+
+var version = "dev"
+
+const usage = `AgenticID: one API for your Claude Code, Codex and OpenRouter.
+
+Usage:
+  agid                         Setup on first run; afterwards a menu
+  agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
+  agid providers               Add, sign in to, or remove providers (same as setup)
+  agid doctor                  Check installs, sign-ins and settings
+  agid serve [flags]           Start the API server
+  agid dashboard               Print a one-time sign-in link for the dashboard
+  agid keys create --name N [--profile P] [--expires 90d]
+  agid keys list | revoke <id> | rotate <id>
+  agid profiles                List key profiles
+  agid sessions [list | end <id>]
+  agid logs [--limit 50] [--errors]
+  agid service install | uninstall | status
+  agid version
+
+Data folder: %s (set AGID_HOME to change)
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	args := os.Args[1:]
+	cmd := ""
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "":
+		err = home(ctx)
+	case "setup", "providers", "init":
+		fs := flag.NewFlagSet("setup", flag.ExitOnError)
+		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
+		fs.Parse(args)
+		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
+	case "doctor":
+		err = doctor(ctx)
+	case "serve":
+		err = serve(ctx, args)
+	case "dashboard":
+		err = dashboardLink()
+	case "keys":
+		err = keysCmd(args)
+	case "profiles":
+		err = profilesCmd()
+	case "sessions":
+		err = sessionsCmd(args)
+	case "logs":
+		err = logsCmd(args)
+	case "service":
+		err = serviceCmd(args)
+	case "version", "--version", "-v":
+		fmt.Println("agid", version)
+	case "help", "--help", "-h":
+		fmt.Printf(usage, config.Home())
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
+		fmt.Printf(usage, config.Home())
+		os.Exit(2)
+	}
+	if err != nil {
+		if errors.Is(err, huh.ErrUserAborted) {
+			fmt.Println("Cancelled.")
+			os.Exit(130)
+		}
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func serviceInstaller() func() error {
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return nil // containers run `agid serve` as their main process
+	}
+	return service.Install
+}
+
+// home is `agid` with no arguments: setup on first run, then a small menu.
+func home(ctx context.Context) error {
+	if !config.Exists() {
+		return setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()})
+	}
+	for {
+		choice := ""
+		err := huh.NewSelect[string]().Title("AgenticID").Options(
+			huh.NewOption("Check status (doctor)", "doctor"),
+			huh.NewOption("Open the dashboard", "dashboard"),
+			huh.NewOption("Create an API key", "key"),
+			huh.NewOption("List API keys", "keys"),
+			huh.NewOption("Change providers or settings", "setup"),
+			huh.NewOption("Start the server here", "serve"),
+			huh.NewOption("Quit", "quit"),
+		).Value(&choice).Run()
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case "doctor":
+			err = doctor(ctx)
+		case "dashboard":
+			err = dashboardLink()
+		case "key":
+			err = interactiveKey()
+		case "keys":
+			err = keysCmd([]string{"list"})
+		case "setup":
+			err = setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()})
+		case "serve":
+			return serve(ctx, nil)
+		case "quit":
+			return nil
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+		}
+		fmt.Println()
+	}
+}
+
+func openStore() (*config.Config, *store.Store, []byte, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	st, err := store.Open(config.Path("state.db"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	secret, err := config.ServerSecret()
+	if err != nil {
+		st.Close()
+		return nil, nil, nil, err
+	}
+	return cfg, st, secret, nil
+}
+
+// ---- serve ----
+
+func serve(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	listen := fs.String("listen", "", "address to listen on (default from config, 127.0.0.1:8787)")
+	insecure := fs.Bool("allow-insecure-remote", false, "allow a non-localhost address without TLS (for Docker, behind a host port bound to 127.0.0.1)")
+	jsonLogs := fs.Bool("json-logs", false, "log as JSON")
+	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
+	fs.Parse(args)
+	if *wait && !config.Exists() {
+		fmt.Fprintln(os.Stderr, "AgenticID is not set up yet. Run: docker compose exec -it agenticid agid setup")
+		for !config.Exists() {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(5 * time.Second):
+			}
+		}
+		time.Sleep(2 * time.Second) // let setup finish writing secrets
+	}
+
+	cfg, st, secret, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	sec, err := config.LoadSecrets()
+	if err != nil {
+		return err
+	}
+	if *listen != "" {
+		cfg.Listen = *listen
+	}
+	if len(cfg.EnabledProviders()) == 0 {
+		return errors.New("no provider is enabled; run `agid setup`")
+	}
+	host, _, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen address %q: %w", cfg.Listen, err)
+	}
+	loopback := host == "localhost" || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback())
+	if !loopback && cfg.TLSCert == "" && !*insecure {
+		return fmt.Errorf("refusing to listen on %s without TLS. Set tls_cert and tls_key in config.toml, "+
+			"or pass --allow-insecure-remote when a firewall or Docker port binding keeps it private", cfg.Listen)
+	}
+
+	var handler slog.Handler = slog.NewTextHandler(os.Stderr, nil)
+	if *jsonLogs {
+		handler = slog.NewJSONHandler(os.Stderr, nil)
+	}
+	log := slog.New(handler)
+	srv := server.New(cfg, st, secret, sec, log)
+	srv.ProviderStatus = func(ctx context.Context) []server.ProviderInfo {
+		c := setup.DetectClaude(ctx, cfg.Claude.Binary)
+		x := setup.DetectCodex(ctx, cfg.Codex.Binary)
+		return []server.ProviderInfo{
+			{Name: "claude-code", Enabled: cfg.Claude.Enabled, Version: c.Version, SignedIn: c.SignedIn || cfg.Claude.Auth == "api_key", Detail: c.Detail},
+			{Name: "codex", Enabled: cfg.Codex.Enabled, Version: x.Version, SignedIn: x.SignedIn || cfg.Codex.Auth == "api_key", Detail: x.Detail},
+			{Name: "openrouter", Enabled: cfg.OpenRouter.Enabled, SignedIn: sec.OpenRouterKey != "",
+				Detail: fmt.Sprintf("%d models exposed", len(cfg.OpenRouter.Models))},
+		}
+	}
+	srv.StartMaintenance(ctx)
+
+	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	errCh := make(chan error, 1)
+	go func() {
+		if cfg.TLSCert != "" {
+			errCh <- hs.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+		} else {
+			errCh <- hs.ListenAndServe()
+		}
+	}()
+	log.Info("AgenticID listening", "addr", cfg.Listen, "providers", strings.Join(cfg.EnabledProviders(), ","),
+		"base_url", setup.BaseURL(cfg), "dashboard", strings.TrimSuffix(setup.BaseURL(cfg), "/v1")+"/dashboard/")
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		log.Info("shutting down")
+		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return hs.Shutdown(sctx)
+	}
+}
+
+// ---- doctor ----
+
+func doctor(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	sec, _ := config.LoadSecrets()
+	ok, bad := "✓", "✗"
+	fmt.Println("AgenticID", version, "· data folder", config.Home())
+	report := func(enabled bool, label string, s setup.Status, apiKey bool) {
+		state := "off"
+		if enabled {
+			state = "on"
+		}
+		mark := bad
+		if s.Path != "" && (s.SignedIn || apiKey) {
+			mark = ok
+		}
+		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, label, state, s.Version, s.Detail)
+		if enabled && s.Path == "" {
+			fmt.Println("      not installed: run `agid setup` to install it")
+		} else if enabled && !s.SignedIn && !apiKey {
+			fmt.Println("      not signed in: run `agid setup`, or sign in yourself and restart the server")
+		}
+	}
+	report(cfg.Claude.Enabled, "Claude Code", setup.DetectClaude(ctx, cfg.Claude.Binary), cfg.Claude.Auth == "api_key")
+	report(cfg.Codex.Enabled, "Codex", setup.DetectCodex(ctx, cfg.Codex.Binary), cfg.Codex.Auth == "api_key")
+	orMark := bad
+	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
+		orMark = ok
+	}
+	fmt.Printf("  %s %-12s %-4s %d models\n", orMark, "OpenRouter", map[bool]string{true: "on", false: "off"}[cfg.OpenRouter.Enabled], len(cfg.OpenRouter.Models))
+	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
+	fmt.Println("  workspace ", cfg.Workspace)
+	if len(cfg.EnabledProviders()) == 0 {
+		return errors.New("no provider is enabled")
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/healthz")
+	if err == nil {
+		resp.Body.Close()
+		fmt.Println("  " + ok + " server is running")
+	} else {
+		fmt.Println("  " + bad + " server is not running: start it with `agid serve` or `agid service install`")
+	}
+	return nil
+}
+
+// ---- dashboard ----
+
+func dashboardLink() error {
+	cfg, st, _, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	tok := keys.RandomToken(32)
+	if err := st.AddLoginToken(tok, 10*time.Minute); err != nil {
+		return err
+	}
+	url := strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/dashboard/login?token=" + tok
+	fmt.Println("Open this link within 10 minutes to sign in to the dashboard (it works once):")
+	fmt.Println("  " + url)
+	setup.OpenBrowser(url)
+	return nil
+}
+
+// ---- keys ----
+
+func parseDuration(s string) (time.Duration, error) {
+	if s == "" || s == "never" {
+		return 0, nil
+	}
+	if d, ok := strings.CutSuffix(s, "d"); ok {
+		var n int
+		if _, err := fmt.Sscanf(d, "%d", &n); err != nil {
+			return 0, fmt.Errorf("bad duration %q", s)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	return time.ParseDuration(s)
+}
+
+func keysCmd(args []string) error {
+	sub := "list"
+	if len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	cfg, st, secret, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	switch sub {
+	case "create":
+		fs := flag.NewFlagSet("keys create", flag.ExitOnError)
+		name := fs.String("name", "", "who will use the key, e.g. n8n")
+		profile := fs.String("profile", "readonly", "profile that limits what the key can do")
+		expires := fs.String("expires", "", "lifetime such as 90d or 720h; empty = never")
+		fs.Parse(args)
+		if *name == "" {
+			return errors.New("--name is required")
+		}
+		if _, ok := cfg.Profiles[*profile]; !ok {
+			return fmt.Errorf("unknown profile %q (see `agid profiles`)", *profile)
+		}
+		d, err := parseDuration(*expires)
+		if err != nil {
+			return err
+		}
+		full, _, err := server.CreateKey(st, secret, *name, *profile, d)
+		if err != nil {
+			return err
+		}
+		setup.PrintKey(cfg, *name, full)
+	case "list":
+		list, err := st.ListKeys()
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tPROFILE\tCREATED\tLAST USED\tSTATUS")
+		for _, k := range list {
+			status := "active"
+			if k.RevokedAt != nil {
+				status = "revoked"
+			} else if !k.Active(time.Now()) {
+				status = "expired"
+			}
+			used := "never"
+			if k.LastUsedAt != nil {
+				used = k.LastUsedAt.Format("2006-01-02 15:04")
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Profile, k.CreatedAt.Format("2006-01-02"), used, status)
+		}
+		tw.Flush()
+	case "revoke":
+		if len(args) != 1 {
+			return errors.New("usage: agid keys revoke <id>")
+		}
+		if err := st.RevokeKey(args[0]); err != nil {
+			return err
+		}
+		fmt.Println("Revoked", args[0])
+	case "rotate":
+		if len(args) != 1 {
+			return errors.New("usage: agid keys rotate <id>")
+		}
+		old, err := st.GetKey(args[0])
+		if err != nil {
+			return err
+		}
+		var d time.Duration
+		if old.ExpiresAt != nil {
+			d = old.ExpiresAt.Sub(old.CreatedAt)
+		}
+		full, _, err := server.CreateKey(st, secret, old.Name, old.Profile, d)
+		if err != nil {
+			return err
+		}
+		if err := st.RevokeKey(old.ID); err != nil {
+			return err
+		}
+		fmt.Println("Revoked", old.ID)
+		setup.PrintKey(cfg, old.Name, full)
+	default:
+		return fmt.Errorf("unknown keys command %q", sub)
+	}
+	return nil
+}
+
+func interactiveKey() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	name, profile := "", "readonly"
+	var opts []huh.Option[string]
+	names := make([]string, 0, len(cfg.Profiles))
+	for n := range cfg.Profiles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		opts = append(opts, huh.NewOption(n+" - "+cfg.Profiles[n].Description, n))
+	}
+	if err := huh.NewForm(huh.NewGroup(
+		huh.NewInput().Title("Which program is this key for?").Value(&name).Validate(func(s string) error {
+			if strings.TrimSpace(s) == "" {
+				return errors.New("required")
+			}
+			return nil
+		}),
+		huh.NewSelect[string]().Title("What may it do?").Options(opts...).Value(&profile),
+	)).Run(); err != nil {
+		return err
+	}
+	return keysCmd([]string{"create", "--name", strings.TrimSpace(name), "--profile", profile})
+}
+
+func profilesCmd() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(cfg.Profiles))
+	for n := range cfg.Profiles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "PROFILE\tMODELS\tCLAUDE\tCODEX\tLIMITS\tDESCRIPTION")
+	for _, n := range names {
+		p := cfg.Profiles[n]
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d at once, %d/h, %ds\t%s\n", n, strings.Join(p.Models, ","), p.ClaudePermissionMode,
+			p.CodexSandbox, p.MaxConcurrent, p.RunsPerHour, p.TimeoutSeconds, p.Description)
+	}
+	tw.Flush()
+	fmt.Println("\nEdit profiles in", config.Path("config.toml"))
+	return nil
+}
+
+func sessionsCmd(args []string) error {
+	_, st, _, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if len(args) >= 2 && args[0] == "end" {
+		if err := st.DeleteSession(args[1]); err != nil {
+			return err
+		}
+		fmt.Println("Ended", args[1])
+		return nil
+	}
+	list, err := st.ListSessions("")
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "SESSION\tKEY\tMODEL\tTURNS\tLAST USED\tFOLDER")
+	for _, s := range list {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", s.ID, s.KeyID, s.Model, s.Turns, s.LastUsedAt.Format("2006-01-02 15:04"), s.Cwd)
+	}
+	return tw.Flush()
+}
+
+func logsCmd(args []string) error {
+	fs := flag.NewFlagSet("logs", flag.ExitOnError)
+	limit := fs.Int("limit", 50, "rows to show")
+	errorsOnly := fs.Bool("errors", false, "only failed requests")
+	fs.Parse(args)
+	_, st, _, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	rows, err := st.Logs(store.LogFilter{Limit: *limit, ErrorsOnly: *errorsOnly})
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "TIME\tKEY\tMODEL\tSTATUS\tMS\tIN\tOUT\tERROR")
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n", time.UnixMilli(r.TS).Format("01-02 15:04:05"), r.KeyName, r.Model,
+			r.Status, r.LatencyMS, r.InputTokens, r.OutputTokens, truncate(r.ErrorMessage, 60))
+	}
+	return tw.Flush()
+}
+
+func truncate(s string, n int) string {
+	s = strings.ReplaceAll(s, "\n", " ")
+	if len(s) > n {
+		return s[:n-1] + "…"
+	}
+	return s
+}
+
+func serviceCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: agid service install | uninstall | status")
+	}
+	switch args[0] {
+	case "install":
+		if err := service.Install(); err != nil {
+			return err
+		}
+		fmt.Println("AgenticID will now run in the background and start when you log in.")
+	case "uninstall":
+		if err := service.Uninstall(); err != nil {
+			return err
+		}
+		fmt.Println("Background service removed.")
+	case "status":
+		out, err := service.Status()
+		fmt.Println(out)
+		return err
+	default:
+		return fmt.Errorf("unknown service command %q", args[0])
+	}
+	return nil
+}

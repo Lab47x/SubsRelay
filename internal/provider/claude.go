@@ -1,0 +1,181 @@
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+)
+
+// Claude runs turns on the local `claude` CLI with `-p` and stream-json output.
+// It never touches Claude's credentials: the CLI uses its own sign-in.
+type Claude struct {
+	Binary    string
+	ExtraArgs []string
+	ExtraEnv  map[string]string // e.g. ANTHROPIC_API_KEY when the user chose API-key auth
+}
+
+func (c *Claude) Name() string { return "claude-code" }
+
+// Args builds the command line for a request. Exported for tests.
+func (c *Claude) Args(req Request) []string {
+	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	mode := req.Permissions.ClaudePermissionMode
+	if mode == "" {
+		mode = "dontAsk"
+	}
+	args = append(args, "--permission-mode", mode, "--permission-prompts", "none")
+	if len(req.Permissions.ClaudeAllowedTools) > 0 {
+		args = append(args, "--allowedTools", strings.Join(req.Permissions.ClaudeAllowedTools, ","))
+	}
+	if req.Model != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if req.ResumeID != "" {
+		args = append(args, "--resume", req.ResumeID)
+	}
+	if req.System != "" {
+		args = append(args, "--append-system-prompt", req.System)
+	}
+	if req.JSONSchema != "" {
+		args = append(args, "--json-schema", req.JSONSchema)
+	}
+	return append(args, c.ExtraArgs...)
+}
+
+type claudeLine struct {
+	Type            string          `json:"type"`
+	Subtype         string          `json:"subtype"`
+	SessionID       string          `json:"session_id"`
+	ParentToolUseID *string         `json:"parent_tool_use_id"`
+	Error           string          `json:"error"`
+	Event           *claudeStream   `json:"event"`
+	Message         *claudeMessage  `json:"message"`
+	Result          string          `json:"result"`
+	IsError         bool            `json:"is_error"`
+	TotalCostUSD    float64         `json:"total_cost_usd"`
+	Usage           *claudeUsage    `json:"usage"`
+	Structured      json.RawMessage `json:"structured_output"`
+}
+
+type claudeStream struct {
+	Type  string `json:"type"`
+	Delta *struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"delta"`
+}
+
+type claudeMessage struct {
+	Content []struct {
+		Type  string          `json:"type"`
+		Name  string          `json:"name"`
+		Input json.RawMessage `json:"input"`
+	} `json:"content"`
+}
+
+type claudeUsage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+}
+
+func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
+	if req.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
+		defer cancel()
+	}
+	p := &ClaudeParser{Emit: emit}
+	stderr, err := runJSONL(ctx, c.Binary, c.Args(req), req.Cwd, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
+	return p.Finish(stderr, err)
+}
+
+// ClaudeParser turns stream-json lines into events and a result.
+type ClaudeParser struct {
+	Emit     func(Event)
+	res      Result
+	streamed strings.Builder
+	final    *claudeLine
+	apiError string
+}
+
+func (p *ClaudeParser) Line(b []byte) error {
+	var l claudeLine
+	if json.Unmarshal(b, &l) != nil {
+		return nil
+	}
+	if l.SessionID != "" {
+		p.res.NativeID = l.SessionID
+	}
+	switch l.Type {
+	case "stream_event":
+		// Only the main conversation's text goes to the client.
+		if l.ParentToolUseID == nil && l.Event != nil && l.Event.Delta != nil && l.Event.Delta.Type == "text_delta" {
+			p.streamed.WriteString(l.Event.Delta.Text)
+			p.Emit(Event{Type: EventDelta, Text: l.Event.Delta.Text})
+		}
+	case "assistant":
+		if l.Error != "" {
+			p.apiError = l.Error
+		}
+		if l.Message != nil && l.ParentToolUseID == nil {
+			for _, part := range l.Message.Content {
+				if part.Type == "tool_use" {
+					p.res.ToolCalls++
+					p.Emit(Event{Type: EventTool, Text: part.Name})
+				}
+			}
+		}
+	case "result":
+		cp := l
+		p.final = &cp
+	}
+	return nil
+}
+
+func (p *ClaudeParser) Finish(stderr string, runErr error) (*Result, error) {
+	if p.final == nil {
+		if runErr != nil {
+			if pe, ok := runErr.(*Error); ok {
+				return nil, pe
+			}
+			msg := stderr
+			if msg == "" {
+				msg = runErr.Error()
+			}
+			return nil, &Error{Type: classify(msg), Message: msg}
+		}
+		return nil, &Error{Type: "provider_error", Message: "claude exited without a result"}
+	}
+	f := p.final
+	if f.IsError {
+		t := "provider_error"
+		switch p.apiError {
+		case "authentication_failed", "oauth_org_not_allowed", "account_on_hold":
+			t = "auth_error"
+		case "rate_limit", "overloaded":
+			t = "rate_limit"
+		default:
+			t = classify(f.Result)
+		}
+		return nil, &Error{Type: t, Message: f.Result}
+	}
+	text := f.Result
+	if len(f.Structured) > 0 && string(f.Structured) != "null" {
+		text = string(f.Structured)
+	}
+	p.res.Text = text
+	// If nothing streamed (older CLI, or structured output), send the result now.
+	if p.streamed.Len() == 0 && text != "" {
+		p.Emit(Event{Type: EventDelta, Text: text})
+	}
+	if f.Usage != nil {
+		p.res.Usage.InputTokens = f.Usage.InputTokens + f.Usage.CacheCreationInputTokens + f.Usage.CacheReadInputTokens
+		p.res.Usage.OutputTokens = f.Usage.OutputTokens
+		p.res.Usage.CachedTokens = f.Usage.CacheReadInputTokens
+	}
+	p.res.Usage.CostUSD = f.TotalCostUSD
+	p.res.Usage.Cumulative = true
+	return &p.res, nil
+}

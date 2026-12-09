@@ -1,0 +1,19 @@
+version: 2
+project_name: agenticid
+builds:
+  - id: agid
+    main: ./cmd/agid
+    binary: agid
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "agid_{{ .Os }}_{{ .Arch }}"
+checksum:
+  name_template: checksums.txt

@@ -1,0 +1,178 @@
+# AgenticID
+
+One local API for your own **Claude Code**, **Codex** and **OpenRouter** accounts.
+
+AgenticID (`agid`) is a single Go binary that runs on your machine, server or Docker host. It wraps the official `claude` and `codex` CLIs you are already signed in to, adds OpenRouter for any other model, and serves them all through an **OpenAI-compatible API** with API keys you create for your own programs, such as n8n, scripts, LangChain or the OpenAI SDKs. A built-in dashboard shows usage, cost estimates, latency and errors per key and per model.
+
+- **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan) or OpenRouter (API key). The others are optional.
+- **Your sign-ins stay with the CLIs.** AgenticID runs the unmodified `claude` and `codex` binaries, which use their own login. It never reads or stores their tokens.
+- **Single-user by design.** Each person runs their own copy with their own accounts, for their own programs. Do not share keys with other people: Claude and ChatGPT plans are for individual use.
+
+## Install
+
+| Platform | Command |
+| --- | --- |
+| macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/musabshahab/AgenticID/main/scripts/install.sh \| sh` |
+| Windows (PowerShell) | `irm https://raw.githubusercontent.com/musabshahab/AgenticID/main/scripts/install.ps1 \| iex` |
+| From source (Go 1.24+) | `go install github.com/musabshahab/agenticid/cmd/agid@latest` |
+| Docker | see [Docker](#docker) |
+
+The install scripts download a release binary, so they work once a `v*` tag has been released.
+
+## Set up
+
+Run:
+
+```sh
+agid
+```
+
+The first run opens a guided setup in the terminal:
+
+1. Detects Claude Code and Codex and whether each is signed in.
+2. Lets you pick providers (at least one).
+3. Offers to install anything missing with the **official installer**, after showing the command.
+4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`). On a server with no browser it uses the copy-the-link and device-code flows.
+5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
+6. Sends a test prompt to each provider.
+7. Asks for a working folder, who can reach the API, and an optional dashboard password.
+8. Creates your first API key and prints the base URL.
+9. Offers to run AgenticID in the background at login (systemd user unit, launchd agent, or Windows logon task).
+
+After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
+
+For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+
+## Use it from n8n (or anything OpenAI-compatible)
+
+1. In n8n add a **Custom Model Endpoint** credential (or an OpenAI credential with a custom Base URL):
+   - Base URL: `http://127.0.0.1:8787/v1` (`http://host.docker.internal:8787/v1` if n8n runs in Docker on the same machine, or `http://agenticid:8787/v1` in the same Compose project)
+   - API key: the `agid_sk_…` key
+2. Use the **Custom Endpoint Chat Model** node with a Basic LLM Chain, and pick a model from the list.
+
+```sh
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $AGID_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"claude-code/sonnet","stream":true,"messages":[{"role":"user","content":"Summarise README.md"}]}'
+```
+
+### Models
+
+| Model id | Runs on |
+| --- | --- |
+| `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with tools, in the working folder) |
+| `codex`, `codex/<model>` | Your Codex CLI (an agent with tools, in the working folder) |
+| `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
+
+`GET /v1/models` lists what the calling key may use.
+
+### API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/models` | Models the key's profile allows |
+| `POST /v1/chat/completions` | OpenAI Chat Completions, streaming (`"stream": true`) or not |
+| `GET /v1/sessions`, `DELETE /v1/sessions/{id}` | The key's agent sessions |
+| `GET /healthz` | Liveness |
+| `/dashboard/` | Usage dashboard (admin sign-in, not API keys) |
+
+Optional request headers for Claude Code and Codex models:
+
+| Header | Effect |
+| --- | --- |
+| `X-Agid-Session: <id>` | Continue a specific agent session (also `metadata.session_id` in the body). The response's `X-Agid-Session` header returns the id. |
+| `X-Agid-New-Session: true` | Always start a fresh session |
+| `X-Agid-Cwd: <path>` | Run in this folder; it must be inside the profile's folders |
+| `X-Agid-Events: summary` | Stream tool activity as `delta.reasoning_content` |
+
+**Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt.
+
+**Not supported for agent models:** client-defined `tools` (the agents use their own tools; use an `openrouter/*` model for function calling). `temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
+
+## API keys and profiles
+
+```sh
+agid keys create --name n8n --profile readonly [--expires 90d]
+agid keys list
+agid keys rotate <id>
+agid keys revoke <id>
+agid profiles
+```
+
+Keys are shown once and stored only as an HMAC. Each key has a **profile** that limits it:
+
+| Profile | Claude Code | Codex | Limits |
+| --- | --- | --- | --- |
+| `readonly` (default) | `dontAsk`; Read, Grep, Glob, WebSearch, WebFetch | `read-only` sandbox | 2 at once, 60/h, 10 min |
+| `workspace-write` | `acceptEdits`; adds Edit, Write | `workspace-write` sandbox | 2 at once, 60/h, 20 min |
+| `chat-only` | – | – | OpenRouter models only |
+
+Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Unattended runs never wait for a person: anything a profile does not allow is denied.
+
+## Dashboard
+
+Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link.
+
+- **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
+- **Usage:** per API key and per model
+- **Logs:** recent requests with filters and error details
+- **API keys:** create, revoke
+- **Providers:** sign-in status, versions, OpenRouter credit, exposed models
+
+Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
+
+## Docker
+
+```sh
+docker compose up -d
+docker compose exec -it agenticid agid setup   # installs the CLIs into the volume and signs you in
+docker compose restart agenticid
+```
+
+- The `/data` volume holds AgenticID's config, keys and usage log, plus the Claude Code and Codex installs and their sign-ins.
+- Mount the folders agents may work in at `/workspaces`.
+- The port is published on the host's `127.0.0.1` only. Other containers on the same network can use `http://agenticid:8787/v1`.
+
+## Run as a service
+
+```sh
+agid service install     # systemd user unit (Linux, with linger), launchd agent (macOS), logon task (Windows)
+agid service status
+agid service uninstall
+```
+
+The service runs as your user, because the CLIs keep their sign-ins in your profile.
+
+## Security
+
+- Listens on `127.0.0.1:8787` by default. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
+- Agents run only in the workspace or a profile's folders. Claude Code is never started with `--bare`, so it loads the folder's hooks and MCP config: only point profiles at folders you trust.
+- Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
+- Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), and `state.db`.
+
+## Commands
+
+```
+agid                      setup on first run, then a menu
+agid setup [--yes]        setup wizard
+agid doctor               check installs, sign-ins and the server
+agid serve                run the API server
+agid dashboard            one-time dashboard sign-in link
+agid keys ...             create, list, rotate, revoke keys
+agid profiles             list profiles
+agid sessions [end <id>]  list or end agent sessions
+agid logs [--errors]      recent requests
+agid service ...          install, uninstall, status
+```
+
+## Development
+
+```sh
+go test ./...
+go build -o agid ./cmd/agid
+```
+
+Layout: `cmd/agid` (CLI), `internal/server` (HTTP API and dashboard API), `internal/provider` (Claude Code, Codex and OpenRouter adapters), `internal/setup` (wizard and detection), `internal/store` (SQLite), `internal/dashboard` (embedded web UI), `internal/service` (background service).
+
+The design document behind this project covers the research into T3 Code and Codenine, the API, and the roadmap (Codex app-server adapter, warm Claude processes, `/v1/runs` with webhooks, `/v1/responses`).

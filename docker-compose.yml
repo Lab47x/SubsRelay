@@ -1,0 +1,25 @@
+# Start:   docker compose up -d
+# Set up:  docker compose exec -it agenticid agid setup
+#          (installs Claude Code / Codex into the volume and signs you in)
+# Then:    docker compose restart agenticid
+services:
+  agenticid:
+    build: .
+    image: agenticid:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"   # host-only; remove if only containers call it
+    volumes:
+      - agid-data:/data          # config, keys, usage log, CLI installs and sign-ins
+      - ./projects:/workspaces   # folders the agents may work in
+
+  # Optional: n8n on the same network reaches AgenticID at
+  # http://agenticid:8787/v1 with no host port needed.
+  # n8n:
+  #   image: n8nio/n8n
+  #   ports: ["127.0.0.1:5678:5678"]
+  #   volumes: ["n8n-data:/home/node/.n8n"]
+
+volumes:
+  agid-data:
+  # n8n-data:

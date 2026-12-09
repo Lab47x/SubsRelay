@@ -1,0 +1,156 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// ChatRequest is the subset of the OpenAI Chat Completions request that
+// AgenticID reads. The raw body is kept for OpenRouter pass-through.
+type ChatRequest struct {
+	Model          string          `json:"model"`
+	Messages       []ChatMessage   `json:"messages"`
+	Stream         bool            `json:"stream"`
+	Tools          json.RawMessage `json:"tools"`
+	ResponseFormat *struct {
+		Type       string `json:"type"`
+		JSONSchema *struct {
+			Schema json.RawMessage `json:"schema"`
+		} `json:"json_schema"`
+	} `json:"response_format"`
+	Metadata map[string]any `json:"metadata"`
+	User     string         `json:"user"`
+}
+
+// ChatMessage holds content as a string or an array of parts.
+type ChatMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+// Text flattens message content to plain text. Non-text parts become a short
+// placeholder, since the CLIs take text prompts.
+func (m ChatMessage) Text() string {
+	if len(m.Content) == 0 || string(m.Content) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(m.Content, &parts) == nil {
+		var b strings.Builder
+		for _, p := range parts {
+			switch p.Type {
+			case "text", "input_text":
+				if b.Len() > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(p.Text)
+			default:
+				if b.Len() > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString("[" + p.Type + " omitted]")
+			}
+		}
+		return b.String()
+	}
+	return string(m.Content)
+}
+
+// splitMessages separates system/developer text from the conversation.
+func splitMessages(msgs []ChatMessage) (system string, convo []ChatMessage) {
+	var sys []string
+	for _, m := range msgs {
+		switch m.Role {
+		case "system", "developer":
+			if t := m.Text(); t != "" {
+				sys = append(sys, t)
+			}
+		default:
+			convo = append(convo, m)
+		}
+	}
+	return strings.Join(sys, "\n\n"), convo
+}
+
+// transcriptHash is a stable hash of a conversation's roles and texts.
+func transcriptHash(convo []ChatMessage) string {
+	if len(convo) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, m := range convo {
+		role := m.Role
+		if role == "tool" || role == "function" {
+			role = "user"
+		}
+		fmt.Fprintf(h, "%s\x00%s\x01", role, strings.TrimSpace(m.Text()))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// foldHistory turns earlier turns plus the new message into one prompt, for a
+// fresh agent session that has not seen the history.
+func foldHistory(convo []ChatMessage) string {
+	if len(convo) == 1 {
+		return convo[0].Text()
+	}
+	var b strings.Builder
+	b.WriteString("Here is the conversation so far:\n\n")
+	for _, m := range convo[:len(convo)-1] {
+		name := "User"
+		if m.Role == "assistant" {
+			name = "Assistant"
+		} else if m.Role == "tool" || m.Role == "function" {
+			name = "Tool result"
+		}
+		fmt.Fprintf(&b, "<%s>\n%s\n</%s>\n\n", name, m.Text(), name)
+	}
+	b.WriteString("Reply to the latest user message:\n\n")
+	b.WriteString(convo[len(convo)-1].Text())
+	return b.String()
+}
+
+type chunk struct {
+	ID      string         `json:"id"`
+	Object  string         `json:"object"`
+	Created int64          `json:"created"`
+	Model   string         `json:"model"`
+	Choices []chunkChoice  `json:"choices"`
+	Usage   *openAIUsage   `json:"usage,omitempty"`
+	AgID    map[string]any `json:"agid,omitempty"`
+}
+
+type chunkChoice struct {
+	Index        int            `json:"index"`
+	Delta        map[string]any `json:"delta"`
+	FinishReason *string        `json:"finish_reason"`
+}
+
+type openAIUsage struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	TotalTokens      int64 `json:"total_tokens"`
+	PromptDetails    *struct {
+		CachedTokens int64 `json:"cached_tokens"`
+	} `json:"prompt_tokens_details,omitempty"`
+}
+
+func newUsage(in, out, cached int64) *openAIUsage {
+	u := &openAIUsage{PromptTokens: in, CompletionTokens: out, TotalTokens: in + out}
+	if cached > 0 {
+		u.PromptDetails = &struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		}{cached}
+	}
+	return u
+}

@@ -1,0 +1,225 @@
+"use strict";
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const PROVIDERS = ["claude-code", "codex", "openrouter"];
+  const COLORS = { "claude-code": "var(--p-claude)", codex: "var(--p-codex)", openrouter: "var(--p-openrouter)", unknown: "var(--p-unknown)" };
+  const LABELS = { "claude-code": "Claude Code", codex: "Codex", openrouter: "OpenRouter", unknown: "Other" };
+  const state = { days: 30, page: "overview", logOffset: 0 };
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const num = (n) => Number(n || 0).toLocaleString();
+  const compact = (n) => Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
+  const usd = (n) => (n ? "$" + Number(n).toFixed(n < 1 ? 4 : 2) : "–");
+  const ms = (n) => (!n ? "–" : n < 1000 ? n + " ms" : (n / 1000).toFixed(1) + " s");
+  const when = (unix) => (unix ? new Date(unix * 1000).toLocaleString() : "–");
+
+  async function api(path, opts = {}) {
+    const res = await fetch("api/" + path, {
+      credentials: "same-origin",
+      ...opts,
+      headers: { "Content-Type": "application/json", "X-Agid-Dashboard": "1", ...(opts.headers || {}) },
+    });
+    if (res.status === 401) {
+      const body = await res.json().catch(() => ({}));
+      showLogin(body.password_set);
+      throw new Error("login required");
+    }
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || res.statusText);
+    return body;
+  }
+
+  // ---- login ----
+  function showLogin(passwordSet) {
+    $("app").classList.add("hidden");
+    $("login").classList.remove("hidden");
+    if (passwordSet === false) {
+      $("login-hint").textContent = "No dashboard password is set. Run `agid dashboard` on this machine to get a sign-in link.";
+    }
+  }
+  $("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("login-error").textContent = "";
+    const res = await fetch("api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: $("password").value }) });
+    if (res.ok) { $("login").classList.add("hidden"); start(); }
+    else $("login-error").textContent = "Wrong password.";
+  });
+  $("logout").addEventListener("click", async () => { await api("logout", { method: "POST" }).catch(() => {}); location.reload(); });
+
+  // ---- navigation ----
+  const TITLES = { overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
+  function go(page) {
+    if (!TITLES[page]) page = "overview";
+    state.page = page;
+    document.querySelectorAll(".page").forEach((el) => el.classList.add("hidden"));
+    $("page-" + page).classList.remove("hidden");
+    document.querySelectorAll(".sidebar a").forEach((a) => a.classList.toggle("active", a.dataset.page === page));
+    $("page-title").textContent = TITLES[page];
+    $("range").classList.toggle("hidden", !["overview", "usage"].includes(page));
+    load();
+  }
+  window.addEventListener("hashchange", () => go(location.hash.slice(1)));
+  $("range").addEventListener("click", (e) => {
+    const d = e.target.dataset.days;
+    if (!d) return;
+    state.days = Number(d);
+    document.querySelectorAll("#range button").forEach((b) => b.classList.toggle("active", b === e.target));
+    load();
+  });
+
+  function load() {
+    const f = { overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders }[state.page];
+    f().catch((err) => { if (err.message !== "login required") console.error(err); });
+  }
+
+  // ---- overview ----
+  async function loadOverview() {
+    const d = await api("overview?days=" + state.days);
+    const s = d.summary;
+    const errRate = s.requests ? ((s.errors / s.requests) * 100).toFixed(1) + "%" : "–";
+    const tiles = [
+      ["Requests", num(s.requests), s.errors ? num(s.errors) + " failed" : "no failures"],
+      ["Tokens", compact(s.input_tokens + s.output_tokens), compact(s.input_tokens) + " in · " + compact(s.output_tokens) + " out"],
+      ["Estimated cost", usd(s.cost_usd), "API-equivalent; plans are not billed per token"],
+      ["Error rate", errRate, ""],
+      ["Latency", ms(s.p50_latency_ms), "p95 " + ms(s.p95_latency_ms)],
+      ["First token", ms(s.p50_ttft_ms), "median, streamed requests"],
+    ];
+    $("tiles").innerHTML = tiles.map(([l, v, sub]) => `<div class="tile"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(sub)}</div></div>`).join("");
+    const days = dayRange(d.since, state.days);
+    const present = PROVIDERS.filter((p) => d.series.some((x) => x.provider === p)).concat(d.series.some((x) => !PROVIDERS.includes(x.provider)) ? ["unknown"] : []);
+    $("legend-req").innerHTML = present.map((p) => `<span><i style="background:${COLORS[p]}"></i>${esc(LABELS[p])}</span>`).join("");
+    $("chart-requests").innerHTML = stackedBars(days, d.series, present, (x) => x.requests, num);
+    $("chart-tokens").innerHTML = stackedBars(days, d.series, present, (x) => x.input_tokens + x.output_tokens, compact);
+  }
+
+  function dayRange(since, n) {
+    const out = [];
+    const [y, m, dd] = since.split("-").map(Number);
+    for (let i = 0; i < n; i++) {
+      const t = new Date(y, m - 1, dd + i);
+      out.push(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`);
+    }
+    return out;
+  }
+
+  // Stacked bars: each provider's share of a day's total.
+  function stackedBars(days, series, providers, value, fmt) {
+    const byDay = {};
+    for (const x of series) {
+      const p = PROVIDERS.includes(x.provider) ? x.provider : "unknown";
+      (byDay[x.day] ||= {})[p] = ((byDay[x.day] || {})[p] || 0) + value(x);
+    }
+    const totals = days.map((d) => providers.reduce((a, p) => a + ((byDay[d] || {})[p] || 0), 0));
+    const max = Math.max(...totals);
+    if (!max) return `<div class="empty">No requests in this period yet.</div>`;
+    const W = 900, H = 220, L = 48, B = 24, T = 8;
+    const step = niceStep(max / 4);
+    const top = Math.ceil(max / step) * step;
+    const bw = (W - L) / days.length;
+    const y = (v) => T + (H - T - B) * (1 - v / top);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+    for (let v = 0; v <= top; v += step) {
+      svg += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${esc(fmt(v))}</text>`;
+    }
+    const labelEvery = Math.ceil(days.length / 10);
+    days.forEach((d, i) => {
+      let base = 0;
+      const x = L + i * bw + bw * 0.15, w = Math.max(1, bw * 0.7);
+      const tip = [d].concat(providers.map((p) => `${LABELS[p]}: ${fmt((byDay[d] || {})[p] || 0)}`)).join("\n");
+      svg += `<g><title>${esc(tip)}</title>`;
+      for (const p of providers) {
+        const v = (byDay[d] || {})[p] || 0;
+        if (!v) continue;
+        svg += `<rect x="${x}" y="${y(base + v)}" width="${w}" height="${y(base) - y(base + v)}" style="fill:${COLORS[p]}"/>`;
+        base += v;
+      }
+      svg += `</g>`;
+      if (i % labelEvery === 0) svg += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(d.slice(5))}</text>`;
+    });
+    return svg + `</svg>`;
+  }
+
+  function niceStep(raw) {
+    if (raw <= 1) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * p) return m * p;
+    return 10 * p;
+  }
+
+  // ---- usage ----
+  async function loadUsage() {
+    const [k, m] = await Promise.all([api("usage?by=key&days=" + state.days), api("usage?by=model&days=" + state.days)]);
+    const head = (first) => `<tr><th>${first}</th><th class="num">Requests</th><th class="num">Errors</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Est. cost</th><th class="num">Avg latency</th><th>Last used</th></tr>`;
+    const row = (label, g) => `<tr><td>${label}</td><td class="num">${num(g.requests)}</td><td class="num">${num(g.errors)}</td><td class="num">${num(g.input_tokens)}</td><td class="num">${num(g.output_tokens)}</td><td class="num">${usd(g.cost_usd)}</td><td class="num">${ms(g.avg_latency_ms)}</td><td>${esc(when(Math.floor(g.last_used / 1000)))}</td></tr>`;
+    $("usage-keys").innerHTML = head("Key") + (k.rows.map((g) => row(esc(g.label) + ` <span class="muted small">${esc(g.key)}</span>`, g)).join("") || emptyRow(8));
+    $("usage-models").innerHTML = head("Model") + (m.rows.map((g) => row(`<span class="dot" style="background:${COLORS[g.provider] || COLORS.unknown}"></span>` + esc(g.label), g)).join("") || emptyRow(8));
+  }
+  const emptyRow = (n) => `<tr><td colspan="${n}" class="empty">No requests in this period yet.</td></tr>`;
+
+  // ---- logs ----
+  async function loadLogs() {
+    const q = new URLSearchParams({ limit: 50, offset: state.logOffset });
+    if ($("f-provider").value) q.set("provider", $("f-provider").value);
+    if ($("f-model").value) q.set("model", $("f-model").value.trim());
+    if ($("f-errors").checked) q.set("errors", "1");
+    const d = await api("logs?" + q);
+    $("logs-table").innerHTML = `<tr><th>Time</th><th>Key</th><th>Model</th><th>Status</th><th class="num">Latency</th><th class="num">Tokens in/out</th><th class="num">Cost</th><th class="num">Tools</th><th>Error</th></tr>` +
+      (d.rows.map((r) => `<tr><td>${esc(new Date(r.ts).toLocaleString())}</td><td>${esc(r.key_name)}</td><td><span class="dot" style="background:${COLORS[r.provider] || COLORS.unknown}"></span>${esc(r.model)}${r.streamed ? ' <span class="muted small">stream</span>' : ""}</td><td><span class="pill ${r.status < 400 ? "ok" : "err"}">${r.status}</span></td><td class="num">${ms(r.latency_ms)}</td><td class="num">${num(r.input_tokens)} / ${num(r.output_tokens)}</td><td class="num">${usd(r.cost_usd)}</td><td class="num">${r.tool_calls || ""}</td><td class="wrap">${esc(r.error_type ? r.error_type + ": " + r.error_message : "")}</td></tr>`).join("") || emptyRow(9));
+    $("prev").disabled = state.logOffset === 0;
+    $("next").disabled = d.rows.length < 50;
+  }
+  $("f-apply").addEventListener("click", () => { state.logOffset = 0; loadLogs(); });
+  $("prev").addEventListener("click", () => { state.logOffset = Math.max(0, state.logOffset - 50); loadLogs(); });
+  $("next").addEventListener("click", () => { state.logOffset += 50; loadLogs(); });
+
+  // ---- keys ----
+  async function loadKeys() {
+    const d = await api("keys");
+    $("key-profile").innerHTML = d.profiles.sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<option value="${esc(p.name)}" ${p.name === "readonly" ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+    $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th><th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
+      (d.keys.map((k) => `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td><td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${k.active ? "ok" : "err"}">${k.active ? "active" : k.revoked_at ? "revoked" : "expired"}</span></td><td>${k.active ? `<button data-revoke="${esc(k.id)}">Revoke</button>` : ""}</td></tr>`).join("") || emptyRow(8));
+  }
+  $("key-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const d = await api("keys", { method: "POST", body: JSON.stringify({ name: $("key-name").value, profile: $("key-profile").value, expires_days: Number($("key-expiry").value) }) });
+      $("new-key-value").textContent = d.key;
+      $("new-key").classList.remove("hidden");
+      $("key-name").value = "";
+      loadKeys();
+    } catch (err) { alertError(err); }
+  });
+  $("keys-table").addEventListener("click", async (e) => {
+    const id = e.target.dataset.revoke;
+    if (!id) return;
+    if (!window.confirm("Revoke this key? Programs using it will stop working.")) return;
+    try { await api(`keys/${encodeURIComponent(id)}/revoke`, { method: "POST" }); loadKeys(); } catch (err) { alertError(err); }
+  });
+  function alertError(err) { if (err.message !== "login required") window.alert(err.message); }
+
+  // ---- providers ----
+  async function loadProviders() {
+    $("providers-grid").innerHTML = `<div class="card muted">Checking providers…</div>`;
+    const d = await api("providers");
+    const cards = d.providers.map((p) => `<div class="card"><h3><span class="dot" style="background:${COLORS[p.name] || COLORS.unknown}"></span>${esc(LABELS[p.name] || p.name)}</h3>
+      <div><span class="pill ${!p.enabled ? "" : p.signed_in ? "ok" : "err"}">${!p.enabled ? "not set up" : p.signed_in ? "ready" : "needs sign-in"}</span></div>
+      ${p.version ? `<div class="muted small">Version ${esc(p.version)}</div>` : ""}${p.detail ? `<div class="muted small">${esc(p.detail)}</div>` : ""}</div>`);
+    if (d.openrouter_key) {
+      const k = d.openrouter_key;
+      cards.push(`<div class="card"><h3>OpenRouter credits</h3><div>Used ${usd(k.usage)}${k.limit != null ? " of " + usd(k.limit) : ""}</div><div class="muted small">${k.is_free_tier ? "Free tier" : "Paid account"}</div></div>`);
+    }
+    cards.push(`<div class="card"><h3>Server</h3><div class="muted small">Listening on ${esc(d.listen)}</div><div class="muted small">Workspace ${esc(d.workspace)}</div><div class="muted small">Change providers with <code>agid providers</code></div></div>`);
+    $("providers-grid").innerHTML = cards.join("");
+    $("models").innerHTML = `<tr><th>Model id</th><th>Provider</th></tr>` + (d.models.map((m) => `<tr><td><code>${esc(m.id)}</code></td><td>${esc(LABELS[m.provider] || m.provider)}</td></tr>`).join("") || emptyRow(2));
+  }
+
+  function start() {
+    $("app").classList.remove("hidden");
+    go(location.hash.slice(1) || "overview");
+  }
+  // Probe the session, then start.
+  fetch("api/keys", { credentials: "same-origin" }).then(async (r) => {
+    if (r.status === 401) { const b = await r.json().catch(() => ({})); showLogin(b.password_set); } else start();
+  });
+})();

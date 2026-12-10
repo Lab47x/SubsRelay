@@ -229,58 +229,56 @@ func TestModelsFilteredByProfile(t *testing.T) {
 	}
 }
 
-func TestChatNonStreamAndSessionReuse(t *testing.T) {
+// TestChatSession checks how the HTTP layer drives a session turn: which
+// session the client asked for, what reaches the agent, and what is
+// returned and logged. The session rules themselves are tested through the
+// session turn module in sessions_test.go.
+func TestChatSession(t *testing.T) {
 	e := newEnv(t, nil)
-	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "claude-code/opus", "messages": msgs("system", "Be brief.", "user", "hi")}, nil)
-	if r.StatusCode != 200 {
-		t.Fatalf("status %d", r.StatusCode)
+	post := func(body map[string]any, hdr map[string]string) (*http.Response, map[string]any) {
+		r := e.do("POST", "/v1/chat/completions", e.key, body, hdr)
+		return r, decode(t, r)
 	}
+	r, m := post(map[string]any{"model": "claude-code/opus", "messages": msgs("system", "Be brief.", "user", "hi")}, nil)
 	sid := r.Header.Get("X-Agid-Session")
-	m := decode(t, r)
 	content := m["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)["content"]
-	if content != "Hello world" || sid == "" {
-		t.Fatalf("content=%v session=%q", content, sid)
+	if r.StatusCode != 200 || content != "Hello world" || sid == "" || m["agid"].(map[string]any)["session_id"] != sid {
+		t.Fatalf("status %d content %v session %q body %v", r.StatusCode, content, sid, m)
 	}
-	first := e.claude.last()
-	if first.Model != "opus" || first.System != "Be brief." || first.ResumeID != "" || first.Prompt != "hi" {
+	if first := e.claude.last(); first.Model != "opus" || first.System != "Be brief." || first.ResumeID != "" || first.Prompt != "hi" {
 		t.Fatalf("first request = %+v", first)
 	}
 
-	// The client resends the full history: AgenticID should resume the same
-	// native session and send only the new message.
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "claude-code/opus", "messages": msgs("system", "Be brief.", "user", "hi", "assistant", "Hello world", "user", "and again")}, nil)
-	if r.StatusCode != 200 || r.Header.Get("X-Agid-Session") != sid {
-		t.Fatalf("status %d session %q want %q", r.StatusCode, r.Header.Get("X-Agid-Session"), sid)
-	}
-	second := e.claude.last()
-	if second.ResumeID != "native-1" || second.Prompt != "and again" {
-		t.Fatalf("second request = %+v", second)
+	// The client resends the full history: only the new message reaches the
+	// agent, which resumes its own session.
+	r, _ = post(map[string]any{"model": "claude-code/opus",
+		"messages": msgs("system", "Be brief.", "user", "hi", "assistant", "Hello world", "user", "and again")}, nil)
+	if second := e.claude.last(); r.Header.Get("X-Agid-Session") != sid || second.ResumeID != "native-1" || second.Prompt != "and again" {
+		t.Fatalf("resent history: session %q request %+v", r.Header.Get("X-Agid-Session"), second)
 	}
 
-	// An unknown history starts a new session with the history folded in.
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "claude-code/opus", "messages": msgs("user", "x", "assistant", "y", "user", "z")}, nil)
-	third := e.claude.last()
-	if r.Header.Get("X-Agid-Session") == sid || third.ResumeID != "" || !strings.Contains(third.Prompt, "<Assistant>\ny\n</Assistant>") {
-		t.Fatalf("third request = %+v", third)
+	// The client names the session in a header or in metadata, or asks for
+	// a new one.
+	for _, c := range []struct {
+		body map[string]any
+		hdr  map[string]string
+		same bool
+	}{
+		{map[string]any{"messages": msgs("user", "x")}, map[string]string{"X-Agid-Session": sid}, true},
+		{map[string]any{"messages": msgs("user", "x"), "metadata": map[string]any{"session_id": sid}}, nil, true},
+		{map[string]any{"messages": msgs("user", "x")}, map[string]string{"X-Agid-Session": sid, "X-Agid-New-Session": "true"}, false},
+	} {
+		c.body["model"] = "claude-code/opus"
+		r, _ = post(c.body, c.hdr)
+		if got := r.Header.Get("X-Agid-Session") == sid; got != c.same {
+			t.Errorf("%v %v: same session = %v", c.body, c.hdr, got)
+		}
 	}
 
-	// Explicit session header resumes.
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code/opus", "messages": msgs("user", "explicit")},
-		map[string]string{"X-Agid-Session": sid})
-	if e.claude.last().ResumeID != "native-1" || r.Header.Get("X-Agid-Session") != sid {
-		t.Fatal("explicit session not resumed")
-	}
-
-	// Costs are logged as per-turn deltas of Claude's cumulative total.
+	// The log holds each turn's own cost, not Claude's running total.
 	rows, _ := e.store.Logs(store.LogFilter{Limit: 10})
-	if len(rows) != 4 {
-		t.Fatalf("logged %d rows", len(rows))
-	}
-	if rows[3].CostUSD != 0.1 || rows[2].CostUSD < 0.0999 || rows[2].CostUSD > 0.1001 {
-		t.Fatalf("costs = %v, %v", rows[3].CostUSD, rows[2].CostUSD)
+	if len(rows) != 5 || rows[4].SessionID != sid || rows[4].CostUSD != 0.1 || rows[3].CostUSD < 0.0999 || rows[3].CostUSD > 0.1001 {
+		t.Fatalf("logged %d rows: %+v", len(rows), rows)
 	}
 }
 

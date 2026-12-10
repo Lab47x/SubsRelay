@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	sessionIdle     = 24 * time.Hour
-	sessionWait     = 30 * time.Second
 	keepaliveEvery  = 15 * time.Second
 	maxRequestBytes = 20 << 20
 )
@@ -39,15 +37,14 @@ type Server struct {
 	Providers    *provider.Registry
 	Log          *slog.Logger
 
+	sessions *sessions
+
 	mu       sync.Mutex
-	inFlight map[string]int          // key id -> running requests
-	locks    map[string]*sessionLock // session id -> lock
+	inFlight map[string]int // key id -> running requests
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
 }
-
-type sessionLock struct{ ch chan struct{} }
 
 // Options are what a server is built from.
 type Options struct {
@@ -62,7 +59,7 @@ type Options struct {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, ServerSecret: o.Secret, Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
+		sessions: newSessions(o.Store, o.Policy), inFlight: map[string]int{},
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
@@ -271,43 +268,25 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		s.fail(w, cl, 400, "invalid_request_error", "the last message must be a user message")
 		return
 	}
-	folder := r.Header.Get("X-Agid-Cwd")
-	grant, err := s.Policy.Grant(a.Profile, folder, "")
+	t, err := s.sessions.begin(r.Context(), turnAsk{
+		KeyID: a.Key.ID, Profile: a.Profile, Provider: model.Provider, Model: model.ID, Convo: convo,
+		SessionID: requestedSession(r, req), ForceNew: strings.EqualFold(r.Header.Get("X-Agid-New-Session"), "true"),
+		Folder: r.Header.Get("X-Agid-Cwd"),
+	})
 	if err != nil {
-		s.denied(w, cl, err)
+		s.reject(w, cl, err)
 		return
 	}
+	defer t.end()
+	cl.rec.SessionID = t.ID()
 
-	sess, status, msg := s.resolveSession(r, req, a, model, convo, grant.Folder)
-	if status != 0 {
-		s.fail(w, cl, status, "invalid_request_error", msg)
-		return
-	}
-	cl.rec.SessionID = sess.ID
-	// A resumed session keeps the folder it started in, checked against the
-	// key's profile as it is now, which may have been narrowed since.
-	if grant, err = s.Policy.Grant(a.Profile, folder, sess.Cwd); err != nil {
-		s.denied(w, cl, err)
-		return
-	}
-	unlock, ok := s.lockSession(r.Context(), sess.ID)
-	if !ok {
-		s.fail(w, cl, 409, "session_busy", "This session is already running a turn. Retry later, or start a new session with `x-agid-new-session: true`.")
-		return
-	}
-	defer unlock()
-
-	prompt := foldHistory(convo)
-	if sess.NativeID != "" {
-		prompt = convo[len(convo)-1].Text()
-	}
-	preq := provider.Request{Model: model.Sub, Prompt: prompt, System: system, ResumeID: sess.NativeID, Grant: grant}
+	preq := provider.Request{Model: model.Sub, Prompt: t.Prompt, System: system, ResumeID: t.ResumeID, Grant: t.Grant}
 	if req.ResponseFormat != nil && req.ResponseFormat.JSONSchema != nil && len(req.ResponseFormat.JSONSchema.Schema) > 0 {
 		preq.JSONSchema = string(req.ResponseFormat.JSONSchema.Schema)
 	}
 	agent := s.Providers.Agent(model.Provider)
 
-	w.Header().Set("X-Agid-Session", sess.ID)
+	w.Header().Set("X-Agid-Session", t.ID())
 	id := "chatcmpl-" + keys.RandomToken(24)
 	var sw *sseWriter
 	if req.Stream {
@@ -348,29 +327,15 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		return
 	}
 
-	// Update the session so the next turn resumes it.
-	cost := res.Usage.CostUSD
-	if res.Usage.Cumulative {
-		cost = max(0, res.Usage.CostUSD-sess.CostTotal)
-		sess.CostTotal = res.Usage.CostUSD
-	} else {
-		sess.CostTotal += cost
-	}
-	if res.NativeID != "" {
-		sess.NativeID = res.NativeID
-	}
-	// Hash the reply as the client saw it, so a client that resends the
+	// Record the reply as the client saw it, so a client that resends the
 	// history finds this session again.
 	reply := res.Text
 	if req.Stream && streamed.Len() > 0 {
 		reply = streamed.String()
 	}
-	full := append(append([]ChatMessage{}, convo...), ChatMessage{Role: "assistant", Content: mustJSON(reply)})
-	sess.TranscriptHash = transcriptHash(full)
-	sess.Turns++
-	sess.LastUsedAt = time.Now()
-	if err := s.Store.UpdateSession(sess); err != nil {
-		s.Log.Warn("update session", "err", err)
+	cost, err := t.commit(res, reply)
+	if err != nil {
+		s.Log.Warn("record session turn", "session", t.ID(), "err", err)
 	}
 
 	cl.rec.Status = 200
@@ -381,7 +346,7 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 	}
 	usage := newUsage(res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens)
 	if sw != nil {
-		sw.finish(usage, sess.ID)
+		sw.finish(usage, t.ID())
 		return
 	}
 	stop := "stop"
@@ -392,7 +357,7 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 			"message": map[string]any{"role": "assistant", "content": res.Text},
 		}},
 		"usage": usage,
-		"agid":  map[string]any{"session_id": sess.ID, "tool_calls": res.ToolCalls},
+		"agid":  map[string]any{"session_id": t.ID(), "tool_calls": res.ToolCalls},
 	})
 }
 
@@ -411,82 +376,32 @@ func statusFor(typ string) int {
 	}
 }
 
-// denied reports a run the policy refused. A resumed session whose folder
-// the profile no longer allows is a permission error; the rest are bad
-// requests.
-func (s *Server) denied(w http.ResponseWriter, cl *callLog, err error) {
+// reject reports a turn that could not begin. A resumed session whose folder
+// the profile no longer allows is a permission error; the run policy's other
+// refusals are bad requests.
+func (s *Server) reject(w http.ResponseWriter, cl *callLog, err error) {
+	var ae *apiError
 	var d *policy.Denied
-	if errors.As(err, &d) && d.Kind == policy.Revoked {
+	switch {
+	case errors.As(err, &ae):
+		s.fail(w, cl, ae.Status, ae.Type, ae.Message)
+	case errors.As(err, &d) && d.Kind == policy.Revoked:
 		s.fail(w, cl, 403, "permission_denied", d.Message)
-		return
+	case errors.As(err, &d):
+		s.fail(w, cl, 400, "invalid_request_error", d.Message)
+	default:
+		s.fail(w, cl, 500, "server_error", err.Error())
 	}
-	s.fail(w, cl, 400, "invalid_request_error", err.Error())
 }
 
-// resolveSession picks the explicit, matched or new session for a request.
-func (s *Server) resolveSession(r *http.Request, req ChatRequest, a *authed, model provider.Model, convo []ChatMessage, cwd string) (*store.Session, int, string) {
-	explicit := r.Header.Get("X-Agid-Session")
-	if explicit == "" {
-		if v, ok := req.Metadata["session_id"].(string); ok {
-			explicit = v
-		}
+// requestedSession is the session the client named, in the x-agid-session
+// header or in metadata.session_id.
+func requestedSession(r *http.Request, req ChatRequest) string {
+	if id := r.Header.Get("X-Agid-Session"); id != "" {
+		return id
 	}
-	forceNew := strings.EqualFold(r.Header.Get("X-Agid-New-Session"), "true")
-	now := time.Now()
-	if explicit != "" && !forceNew {
-		sess, err := s.Store.GetSession(explicit)
-		if err == nil {
-			if sess.KeyID != a.Key.ID {
-				return nil, 404, "session not found"
-			}
-			if sess.Provider != model.Provider {
-				return nil, 400, fmt.Sprintf("session %s belongs to %s, not %s", sess.ID, sess.Provider, model.Provider)
-			}
-			return sess, 0, ""
-		}
-		if !errors.Is(err, store.ErrNotFound) {
-			return nil, 500, err.Error()
-		}
-		// Unknown id: create a session with that name so clients can pick ids.
-		if len(explicit) > 128 {
-			return nil, 400, "session id too long"
-		}
-	} else if !forceNew && len(convo) > 1 {
-		prefix := transcriptHash(convo[:len(convo)-1])
-		if sess, err := s.Store.FindSessionByTranscript(a.Key.ID, model.Provider, prefix, now.Add(-sessionIdle)); err == nil {
-			return sess, 0, ""
-		}
-	}
-	id := explicit
-	if id == "" || forceNew {
-		id = "ses_" + keys.RandomToken(20)
-	}
-	sess := &store.Session{ID: id, KeyID: a.Key.ID, Provider: model.Provider, Model: model.ID, Cwd: cwd,
-		CreatedAt: now, LastUsedAt: now}
-	if err := s.Store.CreateSession(sess); err != nil {
-		return nil, 500, "could not create session: " + err.Error()
-	}
-	return sess, 0, ""
-}
-
-func (s *Server) lockSession(ctx context.Context, id string) (func(), bool) {
-	s.mu.Lock()
-	l, ok := s.locks[id]
-	if !ok {
-		l = &sessionLock{ch: make(chan struct{}, 1)}
-		s.locks[id] = l
-	}
-	s.mu.Unlock()
-	t := time.NewTimer(sessionWait)
-	defer t.Stop()
-	select {
-	case l.ch <- struct{}{}:
-		return func() { <-l.ch }, true
-	case <-t.C:
-		return nil, false
-	case <-ctx.Done():
-		return nil, false
-	}
+	id, _ := req.Metadata["session_id"].(string)
+	return id
 }
 
 // acquire applies the profile's concurrency and hourly limits.

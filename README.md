@@ -111,6 +111,8 @@ Keys are shown once and stored only as an HMAC. Each key has a **profile** that 
 
 Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Folders must be absolute paths; `~` stands for your home folder. Unattended runs never wait for a person: anything a profile does not allow is denied. `agid serve` and `agid doctor` check every profile's folders when they start, and warn about settings that let runs reach AgenticID's private files.
 
+**Limits.** `max_concurrent` caps how many runs a key has going at once, and `runs_per_hour` caps how many start in any hour; `0` means no limit. Both count across all providers, OpenRouter included. A run counts when it starts, so a request that is refused first (an unknown model, a folder outside the profile, a missing message) never counts. A key over a limit gets 429 `rate_limit_exceeded`; for the hourly limit, a `Retry-After` header says how many seconds until the next run can start. The hourly count is read back from the request log when the server starts.
+
 ## Dashboard
 
 Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.

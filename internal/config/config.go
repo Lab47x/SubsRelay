@@ -111,6 +111,18 @@ func Home() string {
 
 func Path(name string) string { return filepath.Join(Home(), name) }
 
+// PrivatePaths lists the files and folders in the data folder that agent runs
+// must not read: settings, secrets, the key-hashing secret, the database
+// (with SQLite's WAL files) and service logs. The workspace folder is not in
+// the list, so the default workspace inside the data folder keeps working.
+func PrivatePaths() []string {
+	var out []string
+	for _, n := range []string{"config.toml", "secret", "secrets.json", "state.db", "state.db-wal", "state.db-shm", "logs"} {
+		out = append(out, Path(n))
+	}
+	return out
+}
+
 // Default returns a fresh configuration with safe defaults.
 func Default() *Config {
 	ws := os.Getenv("AGID_WORKSPACE")

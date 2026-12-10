@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,9 +108,13 @@ func TestClaudeArgsRestricted(t *testing.T) {
 			t.Errorf("%s: --allowedTools %q, want %q", name, flags["--allowedTools"], want)
 		}
 	}
-	// A profile with no tools leaves --tools out rather than passing "".
-	args := strings.Join((&Claude{Binary: "claude"}).Args(Request{}), " ")
-	if strings.Contains(args, "--tools") || !strings.Contains(args, "--restricted") {
+	// A profile with no tools gets none: --tools "" and no --allowedTools.
+	args := (&Claude{Binary: "claude"}).Args(Request{})
+	i := slices.Index(args, "--tools")
+	if i < 0 || i+1 >= len(args) || args[i+1] != "" {
+		t.Errorf("no tools: want --tools \"\", got %q", args)
+	}
+	if slices.Contains(args, "--allowedTools") || !slices.Contains(args, "--restricted") {
 		t.Errorf("no tools: %q", args)
 	}
 }
@@ -197,8 +202,16 @@ func TestCodexArgsDenyRead(t *testing.T) {
 			t.Errorf("sandbox %q: --sandbox would make Codex ignore the permissions profile", sandbox)
 		}
 	}
+	// A run folder inside the data folder needs no extra entry: only the
+	// private files are denied, so the folder itself stays readable.
+	files := &Codex{Binary: "codex", DenyRead: []string{"/home/u/.agenticid/secrets.json", "/home/u/.agenticid/secret"}}
+	got := strings.Join(files.Args(Request{Cwd: "/home/u/.agenticid/workspace"}, ""), " ")
+	if !strings.Contains(got, `filesystem={"/home/u/.agenticid/secrets.json"="deny", "/home/u/.agenticid/secret"="deny"}`) ||
+		strings.Contains(got, `"/home/u/.agenticid/workspace"=`) {
+		t.Errorf("workspace inside the data folder: %s", got)
+	}
 	// danger-full-access cannot be extended; it keeps the legacy flag.
-	got := strings.Join(c.Args(Request{Permissions: Permissions{CodexSandbox: "danger-full-access"}}, ""), " ")
+	got = strings.Join(c.Args(Request{Permissions: Permissions{CodexSandbox: "danger-full-access"}}, ""), " ")
 	if !strings.Contains(got, "--sandbox danger-full-access") || strings.Contains(got, "default_permissions") {
 		t.Errorf("danger-full-access: %q", got)
 	}

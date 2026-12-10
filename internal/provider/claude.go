@@ -34,6 +34,8 @@ func (c *Claude) Args(req Request) []string {
 	args = append(args, "--permission-mode", mode, "--permission-prompts", "none")
 	if tools := strings.Join(req.Permissions.ClaudeAllowedTools, ","); tools != "" {
 		args = append(args, "--tools", tools, "--allowedTools", tools)
+	} else {
+		args = append(args, "--tools", "") // no built-in tools at all
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)

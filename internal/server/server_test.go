@@ -646,3 +646,64 @@ func TestStreamedReplyResumesSession(t *testing.T) {
 		t.Fatalf("second turn prompt = %q, want only the new message", got)
 	}
 }
+
+// TestCwdContainingDataFolder checks that a run folder that contains the data
+// folder is refused, with and without X-Agid-Cwd, while the default
+// workspace inside the data folder still works.
+func TestCwdContainingDataFolder(t *testing.T) {
+	parent := t.TempDir()
+	data := filepath.Join(parent, ".agenticid")
+	os.MkdirAll(data, 0o700)
+	e := newEnv(t, func(c *config.Config) {
+		p := c.Profiles["readonly"]
+		p.Folders = []string{parent}
+		c.Profiles["readonly"] = p
+	})
+	e.srv.dataDir = realPath(data)
+	body := map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}
+	for _, hdr := range []map[string]string{nil, {"X-Agid-Cwd": parent}} {
+		r := e.do("POST", "/v1/chat/completions", e.key, body, hdr)
+		m := decode(t, r)
+		if r.StatusCode != 400 {
+			t.Fatalf("folder containing the data folder (%v): %d %v, want 400", hdr, r.StatusCode, m)
+		}
+	}
+	// The default workspace inside the data folder is allowed.
+	p := e.srv.Cfg.Profiles["readonly"]
+	p.Folders = nil
+	e.srv.Cfg.Profiles["readonly"] = p
+	e.srv.Cfg.Workspace = filepath.Join(data, "workspace")
+	r := e.do("POST", "/v1/chat/completions", e.key, body, map[string]string{"X-Agid-New-Session": "true"})
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("default workspace inside the data folder: %d, want 200", r.StatusCode)
+	}
+}
+
+// TestCodexDeniesPrivateFilesOnly checks that Codex is denied AgenticID's
+// private files rather than the whole data folder, so the default workspace
+// inside the data folder stays usable (a deny on the folder stops Codex's
+// read-only runs from starting there).
+func TestCodexDeniesPrivateFilesOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", home)
+	cfg := config.Default()
+	cfg.Codex.Enabled = true
+	s := New(cfg, nil, nil, &config.Secrets{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	deny := s.Codex.(*provider.Codex).DenyRead
+	want := map[string]bool{}
+	for _, n := range []string{"config.toml", "secret", "secrets.json", "state.db", "state.db-wal", "state.db-shm", "logs"} {
+		want[filepath.Join(realPath(home), n)] = true
+	}
+	if len(deny) != len(want) {
+		t.Fatalf("DenyRead = %v", deny)
+	}
+	for _, d := range deny {
+		if !want[d] {
+			t.Errorf("unexpected deny entry %s", d)
+		}
+		if within(realPath(cfg.Workspace), d) {
+			t.Errorf("deny entry %s covers the default workspace %s", d, cfg.Workspace)
+		}
+	}
+}

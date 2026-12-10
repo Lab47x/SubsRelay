@@ -19,9 +19,11 @@ type Codex struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. CODEX_API_KEY when the user chose API-key auth
-	// DenyRead lists folders that sandboxed commands may not read, such as
-	// AgenticID's own data folder. Codex's sandboxes limit writes but can read
-	// the whole disk, so these are denied through a permissions profile.
+	// DenyRead lists files and folders that sandboxed commands may not read,
+	// such as AgenticID's secrets. Codex's sandboxes limit writes but can read
+	// the whole disk, so these are denied through a permissions profile. Deny
+	// files rather than the data folder itself: a denied folder that holds the
+	// run's folder stops Codex's read-only runs from starting.
 	DenyRead []string
 
 	mu        sync.Mutex

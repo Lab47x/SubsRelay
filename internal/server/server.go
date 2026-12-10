@@ -49,6 +49,7 @@ type Server struct {
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
+	dataDir    string        // AgenticID's data folder, symlinks resolved
 }
 
 type sessionLock struct{ ch chan struct{} }
@@ -66,7 +67,7 @@ type ProviderInfo struct {
 func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets, log *slog.Logger) *Server {
 	s := &Server{Cfg: cfg, Store: st, ServerSecret: secret, Log: log,
 		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
-		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond, dataDir: realPath(config.Home())}
 	if cfg.Claude.Enabled {
 		env := map[string]string{}
 		if cfg.Claude.Auth == "api_key" {
@@ -79,17 +80,34 @@ func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets
 		if cfg.Codex.Auth == "api_key" {
 			env["CODEX_API_KEY"] = sec.CodexAPIKey
 		}
-		home, err := filepath.Abs(config.Home())
-		if err != nil {
-			home = config.Home()
+		var deny []string
+		for _, p := range config.PrivatePaths() {
+			deny = append(deny, filepath.Join(s.dataDir, filepath.Base(p)))
 		}
 		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env,
-			DenyRead: []string{home}}
+			DenyRead: deny}
 	}
 	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
 		s.OpenRouter = &provider.OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
 	}
 	return s
+}
+
+// realPath returns p made absolute, with symlinks resolved when it exists.
+func realPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	return p
+}
+
+// within reports whether path is dir or lies inside it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func orDefault(v, d string) string {
@@ -509,8 +527,21 @@ func statusFor(typ string) int {
 	}
 }
 
-// resolveCwd checks the requested folder against the profile.
+// resolveCwd checks the requested folder against the profile. A folder that
+// is AgenticID's data folder or contains it is refused, so a run cannot read
+// the secrets kept there; the default workspace inside it is fine.
 func (s *Server) resolveCwd(want string, p config.Profile) (string, error) {
+	dir, err := s.pickCwd(want, p)
+	if err != nil {
+		return "", err
+	}
+	if s.dataDir != "" && within(s.dataDir, realPath(dir)) {
+		return "", fmt.Errorf("folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, s.dataDir)
+	}
+	return dir, nil
+}
+
+func (s *Server) pickCwd(want string, p config.Profile) (string, error) {
 	roots := p.Folders
 	if len(roots) == 0 {
 		roots = []string{s.Cfg.Workspace}
@@ -522,19 +553,9 @@ func (s *Server) resolveCwd(want string, p config.Profile) (string, error) {
 		}
 		return dir, nil
 	}
-	abs, err := filepath.Abs(want)
-	if err != nil {
-		return "", err
-	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = real
-	}
+	abs := realPath(want)
 	for _, root := range roots {
-		rootAbs, _ := filepath.Abs(root)
-		if real, err := filepath.EvalSymlinks(rootAbs); err == nil {
-			rootAbs = real
-		}
-		if rel, err := filepath.Rel(rootAbs, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if within(abs, realPath(root)) {
 			if st, err := os.Stat(abs); err != nil || !st.IsDir() {
 				return "", fmt.Errorf("x-agid-cwd %q is not a folder", want)
 			}

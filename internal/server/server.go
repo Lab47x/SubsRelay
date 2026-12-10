@@ -32,12 +32,12 @@ const (
 
 // Server holds everything a request needs.
 type Server struct {
-	Cfg          *config.Config
-	Store        *store.Store
-	ServerSecret []byte
-	Policy       *policy.Policy
-	Providers    *provider.Registry
-	Log          *slog.Logger
+	Cfg       *config.Config
+	Store     *store.Store
+	Keys      *keys.Keyring
+	Policy    *policy.Policy
+	Providers *provider.Registry
+	Log       *slog.Logger
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -58,7 +58,7 @@ type Options struct {
 
 // New builds a server.
 func New(o Options) *Server {
-	return &Server{Cfg: o.Config, Store: o.Store, ServerSecret: o.Secret, Policy: o.Policy, Providers: o.Providers, Log: o.Log,
+	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
@@ -140,26 +140,24 @@ func (s *Server) withKey(h keyHandler) http.HandlerFunc {
 		if raw == "" || raw == r.Header.Get("Authorization") {
 			raw = r.Header.Get("X-Api-Key")
 		}
-		id, secret, err := keys.Parse(raw)
-		if err != nil {
+		k, prof, err := s.Keys.Authenticate(raw)
+		switch {
+		case errors.Is(err, keys.ErrMalformed):
 			writeError(w, 401, "invalid_api_key", "Missing or malformed API key. Send `Authorization: Bearer agid_sk_...`.")
 			return
-		}
-		k, err := s.Store.GetKey(id)
-		if err != nil || !keys.Equal(k.Hash, keys.Hash(s.ServerSecret, secret)) {
+		case errors.Is(err, keys.ErrUnknown):
 			writeError(w, 401, "invalid_api_key", "Unknown API key.")
 			return
-		}
-		if !k.Active(time.Now()) {
+		case errors.Is(err, keys.ErrInactive):
 			writeError(w, 401, "invalid_api_key", "This API key was revoked or has expired.")
 			return
-		}
-		prof, ok := s.Cfg.Profiles[k.Profile]
-		if !ok {
+		case errors.Is(err, keys.ErrNoProfile):
 			writeError(w, 403, "permission_denied", fmt.Sprintf("Profile %q no longer exists; edit the key's profile.", k.Profile))
 			return
+		case err != nil:
+			writeError(w, 500, "server_error", err.Error())
+			return
 		}
-		s.Store.TouchKey(k.ID)
 		h(w, r, &authed{Key: k, Profile: prof})
 	}
 }

@@ -180,23 +180,30 @@
     const d = await api("keys");
     $("key-profile").innerHTML = d.profiles.sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<option value="${esc(p.name)}" ${p.name === "readonly" ? "selected" : ""}>${esc(p.name)}</option>`).join("");
     $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th><th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
-      (d.keys.map((k) => `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td><td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${k.active ? "ok" : "err"}">${k.active ? "active" : k.revoked_at ? "revoked" : "expired"}</span></td><td>${k.active ? `<button data-revoke="${esc(k.id)}">Revoke</button>` : ""}</td></tr>`).join("") || emptyRow(8));
+      (d.keys.map((k) => `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td><td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${k.active ? "ok" : "err"}">${k.active ? "active" : k.revoked_at ? "revoked" : "expired"}</span></td><td>${k.revoked_at ? "" : `<button data-rotate="${esc(k.id)}">Rotate</button> `}${k.active ? `<button data-revoke="${esc(k.id)}">Revoke</button>` : ""}</td></tr>`).join("") || emptyRow(8));
   }
   $("key-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const d = await api("keys", { method: "POST", body: JSON.stringify({ name: $("key-name").value, profile: $("key-profile").value, expires_days: Number($("key-expiry").value) }) });
-      $("new-key-value").textContent = d.key;
-      $("new-key").classList.remove("hidden");
+      showNewKey(d.key);
       $("key-name").value = "";
       loadKeys();
     } catch (err) { alertError(err); }
   });
+  function showNewKey(key) {
+    $("new-key-value").textContent = key;
+    $("new-key").classList.remove("hidden");
+  }
   $("keys-table").addEventListener("click", async (e) => {
-    const id = e.target.dataset.revoke;
-    if (!id) return;
-    if (!window.confirm("Revoke this key? Programs using it will stop working.")) return;
-    try { await api(`keys/${encodeURIComponent(id)}/revoke`, { method: "POST" }); loadKeys(); } catch (err) { alertError(err); }
+    const { revoke, rotate } = e.target.dataset;
+    if (revoke) {
+      if (!window.confirm("Revoke this key? Programs using it will stop working.")) return;
+      try { await api(`keys/${encodeURIComponent(revoke)}/revoke`, { method: "POST" }); loadKeys(); } catch (err) { alertError(err); }
+    } else if (rotate) {
+      if (!window.confirm("Replace this key with a new one? The old key stops working now; give programs the new key.")) return;
+      try { const d = await api(`keys/${encodeURIComponent(rotate)}/rotate`, { method: "POST" }); showNewKey(d.key); loadKeys(); } catch (err) { alertError(err); }
+    }
   });
   function alertError(err) { if (err.message !== "login required") window.alert(err.message); }
 

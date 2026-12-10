@@ -16,10 +16,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/dashboard"
+	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
-	"github.com/lab47x/agenticid/internal/server"
-	"github.com/lab47x/agenticid/internal/store"
 )
 
 var (
@@ -438,7 +438,7 @@ func (w *Wizard) askServer() error {
 	}
 	w.cfg.Listen = listen
 	if pw != "" {
-		h, err := server.HashPassword(pw)
+		h, err := dashboard.HashPassword(pw)
 		if err != nil {
 			return err
 		}
@@ -476,12 +476,12 @@ func (w *Wizard) testProviders() {
 }
 
 func (w *Wizard) firstKey() error {
-	st, err := store.Open(config.Path("state.db"))
+	kr, err := keys.Open(w.cfg)
 	if err != nil {
 		return err
 	}
-	defer st.Close()
-	existing, _ := st.ListKeys()
+	defer kr.Close()
+	existing, _ := kr.List()
 	create := len(existing) == 0
 	if !create {
 		_ = huh.NewConfirm().Title(fmt.Sprintf("You have %d API keys. Create another?", len(existing))).Value(&create).Run()
@@ -501,20 +501,16 @@ func (w *Wizard) firstKey() error {
 	}
 	fmt.Println()
 	if err := huh.NewForm(huh.NewGroup(
-		huh.NewInput().Title("Name the program that will use the first API key").Value(&name),
+		huh.NewInput().Title("Name the program that will use the first API key").Value(&name).Validate(keys.CheckName),
 		huh.NewSelect[string]().Title("What may it do?").Options(popts...).Value(&profile),
 	)).Run(); err != nil {
 		return err
 	}
-	secret, err := config.ServerSecret()
+	full, k, err := kr.Issue(name, profile, 0)
 	if err != nil {
 		return err
 	}
-	full, _, err := server.CreateKey(st, secret, name, profile, 0)
-	if err != nil {
-		return err
-	}
-	PrintKey(w.cfg, name, full)
+	PrintKey(w.cfg, k.Name, full)
 	return nil
 }
 
@@ -637,7 +633,7 @@ func (w *Wizard) runNonInteractive() error {
 		w.cfg.Listen = v
 	}
 	if v := env("AGID_DASHBOARD_PASSWORD"); v != "" {
-		h, err := server.HashPassword(v)
+		h, err := dashboard.HashPassword(v)
 		if err != nil {
 			return err
 		}
@@ -655,32 +651,20 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {
-		st, err := store.Open(config.Path("state.db"))
+		kr, err := keys.Open(w.cfg)
 		if err != nil {
 			return err
 		}
-		defer st.Close()
-		secret, err := config.ServerSecret()
-		if err != nil {
-			return err
-		}
+		defer kr.Close()
 		profile := env("AGID_FIRST_KEY_PROFILE")
 		if profile == "" {
 			profile = "readonly"
 		}
-		if _, ok := w.cfg.Profiles[profile]; !ok {
-			known := make([]string, 0, len(w.cfg.Profiles))
-			for n := range w.cfg.Profiles {
-				known = append(known, n)
-			}
-			sort.Strings(known)
-			return fmt.Errorf("unknown profile %q in AGID_FIRST_KEY_PROFILE (known: %s)", profile, strings.Join(known, ", "))
-		}
-		full, _, err := server.CreateKey(st, secret, name, profile, 0)
+		full, k, err := kr.Issue(name, profile, 0)
 		if err != nil {
-			return err
+			return fmt.Errorf("AGID_FIRST_KEY_NAME, AGID_FIRST_KEY_PROFILE: %w", err)
 		}
-		PrintKey(w.cfg, name, full)
+		PrintKey(w.cfg, k.Name, full)
 	}
 	return nil
 }

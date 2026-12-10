@@ -161,6 +161,33 @@ func (s *Store) CreateKey(k *APIKey) error {
 	return err
 }
 
+// ReplaceKey revokes a key and adds its replacement in one transaction. It
+// returns ErrNotFound, and changes nothing, if the old key does not exist or
+// was already revoked.
+func (s *Store) ReplaceKey(oldID string, k *APIKey) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE api_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, nowUnix(), oldID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	var exp any
+	if k.ExpiresAt != nil {
+		exp = k.ExpiresAt.Unix()
+	}
+	if _, err := tx.Exec(`INSERT INTO api_keys(id,name,hash,profile,created_at,expires_at) VALUES(?,?,?,?,?,?)`,
+		k.ID, k.Name, k.Hash, k.Profile, k.CreatedAt.Unix(), exp); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) GetKey(id string) (*APIKey, error) {
 	row := s.db.QueryRow(`SELECT id,name,hash,profile,created_at,expires_at,last_used_at,revoked_at FROM api_keys WHERE id=?`, id)
 	k, err := scanKey(row)

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
@@ -85,6 +86,7 @@ type env struct {
 	claude   *fakeAgent
 	key      string
 	store    *store.Store
+	secret   []byte
 	upstream *httptest.Server
 }
 
@@ -122,11 +124,11 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 	ts.Config.Handler = s.Handler()
 	ts.Start()
 	t.Cleanup(ts.Close)
-	full, _, err := CreateKey(st, secret, "n8n", "readonly", 0)
+	full, _, err := s.Keys.Issue("n8n", "readonly", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, dir: dir, srv: s, ts: ts, claude: fa, key: full, store: st, upstream: upstream}
+	return &env{t: t, dir: dir, srv: s, ts: ts, claude: fa, key: full, store: st, secret: secret, upstream: upstream}
 }
 
 func fakeOpenRouter(w http.ResponseWriter, r *http.Request) {
@@ -205,10 +207,65 @@ func TestAuth(t *testing.T) {
 	if r, _ := http.DefaultClient.Do(req); r.StatusCode != 200 {
 		t.Fatalf("x-api-key: %d", r.StatusCode)
 	}
+	// A key whose profile was removed from config.toml is refused with 403.
+	p := e.srv.Cfg.Profiles["readonly"]
+	delete(e.srv.Cfg.Profiles, "readonly")
+	if r := e.do("GET", "/v1/models", e.key, nil, nil); r.StatusCode != 403 {
+		t.Fatalf("profile removed: %d", r.StatusCode)
+	}
+	e.srv.Cfg.Profiles["readonly"] = p
 	id := strings.Split(strings.TrimPrefix(e.key, "agid_sk_"), "_")[0]
-	e.store.RevokeKey(id)
+	e.srv.Keys.Revoke(id)
 	if r := e.do("GET", "/v1/models", e.key, nil, nil); r.StatusCode != 401 {
 		t.Fatalf("revoked key: %d", r.StatusCode)
+	}
+}
+
+// TestDashboardKeys checks the dashboard's key routes and how they report
+// the keyring's refusals. The key rules are tested in the keys package.
+func TestDashboardKeys(t *testing.T) {
+	e := newEnv(t, nil)
+	e.store.AddLoginToken("tok", time.Minute)
+	client := &http.Client{Jar: &cookieJar{m: map[string][]*http.Cookie{}},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if r, err := client.Get(e.ts.URL + "/dashboard/login?token=tok"); err != nil || r.StatusCode != 302 {
+		t.Fatalf("login: %v %v", err, r)
+	}
+	post := func(path, body string) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", e.ts.URL+"/dashboard/api/"+path, strings.NewReader(body))
+		req.Header.Set("X-Agid-Dashboard", "1")
+		r, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.StatusCode, decode(t, r)
+	}
+	if code, m := post("keys", `{"name":" ","profile":"readonly"}`); code != 400 || !strings.Contains(fmt.Sprint(m["error"]), "name") {
+		t.Fatalf("blank name: %d %v", code, m)
+	}
+	if code, m := post("keys", `{"name":"x","profile":"admin"}`); code != 400 || !strings.Contains(fmt.Sprint(m["error"]), "unknown profile") {
+		t.Fatalf("unknown profile: %d %v", code, m)
+	}
+
+	id := strings.Split(strings.TrimPrefix(e.key, "agid_sk_"), "_")[0]
+	code, m := post("keys/"+id+"/rotate", "")
+	newKey, _ := m["key"].(string)
+	if code != 200 || !strings.HasPrefix(newKey, "agid_sk_") {
+		t.Fatalf("rotate: %d %v", code, m)
+	}
+	if r := e.do("GET", "/v1/models", e.key, nil, nil); r.StatusCode != 401 {
+		t.Fatalf("old key after rotate: %d", r.StatusCode)
+	}
+	if r := e.do("GET", "/v1/models", newKey, nil, nil); r.StatusCode != 200 {
+		t.Fatalf("new key after rotate: %d", r.StatusCode)
+	}
+	if code, _ := post("keys/"+id+"/rotate", ""); code != 400 {
+		t.Fatalf("rotate a revoked key: %d, want 400", code)
+	}
+	for _, path := range []string{"keys/nope/rotate", "keys/nope/revoke"} {
+		if code, _ := post(path, ""); code != 404 {
+			t.Fatalf("%s: %d, want 404", path, code)
+		}
 	}
 }
 
@@ -552,7 +609,7 @@ func TestHostGuardOnlyOnLoopback(t *testing.T) {
 
 func setPassword(t *testing.T, e *env, pw string) {
 	t.Helper()
-	h, err := HashPassword(pw)
+	h, err := dashboard.HashPassword(pw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +714,7 @@ func TestHourlyLimit(t *testing.T) {
 		}
 	}
 	// A new server reads the two runs back from the request log.
-	o := Options{Config: e.srv.Cfg, Store: e.store, Secret: e.srv.ServerSecret, Policy: e.srv.Policy,
+	o := Options{Config: e.srv.Cfg, Store: e.store, Secret: e.secret, Policy: e.srv.Policy,
 		Providers: e.srv.Providers, Log: e.srv.Log}
 	if r := post(New(o).Handler(), ok, map[string]string{"X-Agid-New-Session": "true"}); r.StatusCode != 429 {
 		t.Fatalf("after a restart: %d, want 429", r.StatusCode)

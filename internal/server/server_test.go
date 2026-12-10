@@ -63,6 +63,10 @@ func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(pro
 		Usage: provider.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.1 * float64(n), Cumulative: true}}, nil
 }
 
+func (f *fakeAgent) Check(context.Context) provider.Readiness {
+	return provider.Readiness{Version: "test", SignedIn: true, Ready: true}
+}
+
 func (f *fakeAgent) last() provider.Request {
 	f.mu.Lock()
 	defer f.mu.Unlock()

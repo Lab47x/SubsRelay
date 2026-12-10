@@ -305,10 +305,7 @@ func (s *Server) apiRevokeKey(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	var list []ProviderInfo
-	if s.ProviderStatus != nil {
-		list = s.ProviderStatus(ctx)
-	}
+	list := s.Providers.Status(ctx)
 	var orInfo *provider.KeyInfo
 	if or := s.Providers.OpenRouter(); or != nil {
 		orInfo, _ = or.CheckKey(ctx)

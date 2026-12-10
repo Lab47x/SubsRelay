@@ -232,16 +232,6 @@ func serve(ctx context.Context, args []string) error {
 	}
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
 		Providers: provider.NewRegistry(cfg, sec), Log: log})
-	srv.ProviderStatus = func(ctx context.Context) []server.ProviderInfo {
-		c := setup.DetectClaude(ctx, cfg.Claude.Binary)
-		x := setup.DetectCodex(ctx, cfg.Codex.Binary)
-		return []server.ProviderInfo{
-			{Name: "claude-code", Enabled: cfg.Claude.Enabled, Version: c.Version, SignedIn: c.SignedIn || cfg.Claude.Auth == "api_key", Detail: c.Detail},
-			{Name: "codex", Enabled: cfg.Codex.Enabled, Version: x.Version, SignedIn: x.SignedIn || cfg.Codex.Auth == "api_key", Detail: x.Detail},
-			{Name: "openrouter", Enabled: cfg.OpenRouter.Enabled, SignedIn: sec.OpenRouterKey != "",
-				Detail: fmt.Sprintf("%d models exposed", len(cfg.OpenRouter.Models))},
-		}
-	}
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
@@ -277,32 +267,32 @@ func doctor(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sec, _ := config.LoadSecrets()
+	sec, err := config.LoadSecrets()
+	if err != nil {
+		return err
+	}
 	ok, bad := "✓", "✗"
 	fmt.Println("AgenticID", version, "· data folder", config.Home())
-	report := func(enabled bool, label string, s setup.Status, apiKey bool) {
-		state := "off"
-		if enabled {
-			state = "on"
-		}
-		mark := bad
-		if s.Path != "" && (s.SignedIn || apiKey) {
+	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter"}
+	for _, s := range provider.NewRegistry(cfg, sec).Status(ctx) {
+		mark, state := bad, "off"
+		if s.Ready {
 			mark = ok
 		}
-		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, label, state, s.Version, s.Detail)
-		if enabled && s.Path == "" {
+		if s.Enabled {
+			state = "on"
+		}
+		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, labels[s.Name], state, s.Version, s.Detail)
+		switch {
+		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
+		case s.Path == "":
 			fmt.Println("      not installed: run `agid setup` to install it")
-		} else if enabled && !s.SignedIn && !apiKey {
+		case s.TooOld:
+			fmt.Println("      too old: update it, then restart the server")
+		default:
 			fmt.Println("      not signed in: run `agid setup`, or sign in yourself and restart the server")
 		}
 	}
-	report(cfg.Claude.Enabled, "Claude Code", setup.DetectClaude(ctx, cfg.Claude.Binary), cfg.Claude.Auth == "api_key")
-	report(cfg.Codex.Enabled, "Codex", setup.DetectCodex(ctx, cfg.Codex.Binary), cfg.Codex.Auth == "api_key")
-	orMark := bad
-	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
-		orMark = ok
-	}
-	fmt.Printf("  %s %-12s %-4s %d models\n", orMark, "OpenRouter", map[bool]string{true: "on", false: "off"}[cfg.OpenRouter.Enabled], len(cfg.OpenRouter.Models))
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
 	fmt.Println("  workspace ", cfg.Workspace)
 	pol := policy.New(cfg, config.Home())

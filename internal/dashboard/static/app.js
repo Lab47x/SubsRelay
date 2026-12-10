@@ -205,7 +205,7 @@
     $("providers-grid").innerHTML = `<div class="card muted">Checking providers…</div>`;
     const d = await api("providers");
     const cards = d.providers.map((p) => `<div class="card"><h3><span class="dot" style="background:${COLORS[p.name] || COLORS.unknown}"></span>${esc(LABELS[p.name] || p.name)}</h3>
-      <div><span class="pill ${!p.enabled ? "" : p.signed_in ? "ok" : "err"}">${!p.enabled ? "not set up" : p.signed_in ? "ready" : "needs sign-in"}</span></div>
+      <div><span class="pill ${!p.enabled ? "" : p.ready ? "ok" : "err"}">${!p.enabled ? "not set up" : p.ready ? "ready" : p.too_old ? "needs an update" : p.signed_in ? "not ready" : "needs sign-in"}</span></div>
       ${p.version ? `<div class="muted small">Version ${esc(p.version)}</div>` : ""}${p.detail ? `<div class="muted small">${esc(p.detail)}</div>` : ""}</div>`);
     if (d.openrouter_key) {
       const k = d.openrouter_key;

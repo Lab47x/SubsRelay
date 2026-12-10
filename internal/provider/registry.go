@@ -1,7 +1,10 @@
 package provider
 
 import (
+	"context"
+	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/lab47x/agenticid/internal/config"
 )
@@ -28,6 +31,7 @@ type Registry struct {
 	cfg    *config.Config
 	agents map[string]Agent // CLI adapters, built whether or not they are enabled
 	or     *OpenRouter      // nil unless enabled with a key
+	orKey  bool             // an OpenRouter key is saved
 }
 
 // NewRegistry builds the adapters for cfg. The registry reads cfg's enabled
@@ -41,13 +45,14 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 	if cfg.Claude.Auth == "api_key" {
 		claudeEnv["ANTHROPIC_API_KEY"] = sec.AnthropicAPIKey
 	}
-	r.agents[NameClaude] = &Claude{Binary: orDefault(cfg.Claude.Binary, "claude"), ExtraArgs: cfg.Claude.ExtraArgs, ExtraEnv: claudeEnv}
+	r.agents[NameClaude] = &Claude{Binary: cfg.Claude.Binary, ExtraArgs: cfg.Claude.ExtraArgs, ExtraEnv: claudeEnv}
 	codexEnv := map[string]string{}
 	if cfg.Codex.Auth == "api_key" {
 		codexEnv["CODEX_API_KEY"] = sec.CodexAPIKey
 	}
-	r.agents[NameCodex] = &Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: codexEnv}
-	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
+	r.agents[NameCodex] = &Codex{Binary: cfg.Codex.Binary, ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: codexEnv}
+	r.orKey = sec.OpenRouterKey != ""
+	if cfg.OpenRouter.Enabled && r.orKey {
 		r.or = &OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
 	}
 	return r
@@ -67,6 +72,48 @@ func (r *Registry) Agent(name string) Agent {
 
 // OpenRouter returns the OpenRouter pass-through, or nil when it is off.
 func (r *Registry) OpenRouter() *OpenRouter { return r.or }
+
+// Check reports whether a CLI provider is ready for runs, enabled or not.
+func (r *Registry) Check(ctx context.Context, name string) Readiness {
+	a, ok := r.agents[name]
+	if !ok {
+		return Readiness{Name: name, Detail: "unknown provider"}
+	}
+	st := a.Check(ctx)
+	st.Name, st.Enabled = name, r.configured(name)
+	return st
+}
+
+// Status checks every provider, for the dashboard and `agid doctor`.
+func (r *Registry) Status(ctx context.Context) []Readiness {
+	out := make([]Readiness, 3)
+	var wg sync.WaitGroup
+	for i, name := range []string{NameClaude, NameCodex} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = r.Check(ctx, name)
+		}()
+	}
+	wg.Wait()
+	n := len(r.cfg.OpenRouter.Models)
+	out[2] = Readiness{Name: NameOpenRouter, Enabled: r.cfg.OpenRouter.Enabled, SignedIn: r.orKey,
+		Detail: fmt.Sprintf("%d models exposed", n), Ready: r.orKey && n > 0}
+	if !r.orKey {
+		out[2].Detail = "no API key saved"
+	}
+	return out
+}
+
+func (r *Registry) configured(name string) bool {
+	switch name {
+	case NameClaude:
+		return r.cfg.Claude.Enabled
+	case NameCodex:
+		return r.cfg.Codex.Enabled
+	}
+	return r.cfg.OpenRouter.Enabled
+}
 
 func (r *Registry) enabled(name string) bool {
 	switch name {
@@ -117,11 +164,4 @@ func (r *Registry) Resolve(id string) (Model, bool) {
 		}
 	}
 	return Model{}, false
-}
-
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
 }

@@ -61,7 +61,7 @@ func TestRegistryWiring(t *testing.T) {
 	cfg.Codex.Enabled, cfg.Codex.Auth, cfg.Codex.Binary = true, "subscription", "/opt/codex"
 	r := NewRegistry(cfg, &config.Secrets{AnthropicAPIKey: "sk-ant", CodexAPIKey: "unused"})
 	c := r.Agent(NameClaude).(*Claude)
-	if c.ExtraEnv["ANTHROPIC_API_KEY"] != "sk-ant" || c.Binary != "claude" {
+	if c.ExtraEnv["ANTHROPIC_API_KEY"] != "sk-ant" || c.Binary != "" {
 		t.Fatalf("claude adapter = %+v", c)
 	}
 	x := r.Agent(NameCodex).(*Codex)

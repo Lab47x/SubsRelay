@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgenticID</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="login-form" class="card login-card">
+    <h1>AgenticID</h1>
+    <p class="muted" id="login-hint">Enter the dashboard password you set during setup.</p>
+    <input type="password" id="password" placeholder="Password" autocomplete="current-password">
+    <button type="submit">Sign in</button>
+    <p class="error" id="login-error"></p>
+    <p class="muted small">No password? Run <code>agid dashboard</code> on this machine for a one-time sign-in link.</p>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <nav class="sidebar">
+    <div class="brand">AgenticID</div>
+    <a href="#overview" data-page="overview">Overview</a>
+    <a href="#usage" data-page="usage">Usage</a>
+    <a href="#logs" data-page="logs">Logs</a>
+    <a href="#keys" data-page="keys">API keys</a>
+    <a href="#providers" data-page="providers">Providers</a>
+    <div class="spacer"></div>
+    <button id="logout" class="link">Sign out</button>
+  </nav>
+  <main>
+    <header class="topbar">
+      <h2 id="page-title">Overview</h2>
+      <div class="range" id="range">
+        <button data-days="1">Today</button>
+        <button data-days="7">7 days</button>
+        <button data-days="30" class="active">30 days</button>
+        <button data-days="90">90 days</button>
+      </div>
+    </header>
+
+    <section id="page-overview" class="page">
+      <div class="tiles" id="tiles"></div>
+      <div class="card">
+        <div class="card-head"><h3>Requests per day</h3><div class="legend" id="legend-req"></div></div>
+        <div id="chart-requests" class="chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Tokens per day</h3><span class="muted small">input + output</span></div>
+        <div id="chart-tokens" class="chart"></div>
+      </div>
+    </section>
+
+    <section id="page-usage" class="page hidden">
+      <div class="card">
+        <div class="card-head"><h3>By API key</h3></div>
+        <table id="usage-keys"></table>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>By model</h3></div>
+        <table id="usage-models"></table>
+      </div>
+    </section>
+
+    <section id="page-logs" class="page hidden">
+      <div class="filters">
+        <select id="f-provider"><option value="">All providers</option><option>claude-code</option><option>codex</option><option>openrouter</option></select>
+        <input id="f-model" placeholder="Model id">
+        <label><input type="checkbox" id="f-errors"> Errors only</label>
+        <button id="f-apply">Apply</button>
+      </div>
+      <div class="card"><table id="logs-table"></table>
+        <div class="pager"><button id="prev">Newer</button><button id="next">Older</button></div>
+      </div>
+    </section>
+
+    <section id="page-keys" class="page hidden">
+      <form id="key-form" class="card inline-form">
+        <input id="key-name" placeholder="Name, e.g. n8n" required maxlength="64">
+        <select id="key-profile"></select>
+        <select id="key-expiry">
+          <option value="0">Never expires</option><option value="30">30 days</option>
+          <option value="90">90 days</option><option value="365">1 year</option>
+        </select>
+        <button type="submit">Create key</button>
+      </form>
+      <div id="new-key" class="card notice hidden">
+        <strong>Copy this key now.</strong> It will not be shown again.
+        <pre id="new-key-value"></pre>
+      </div>
+      <div class="card"><table id="keys-table"></table></div>
+    </section>
+
+    <section id="page-providers" class="page hidden">
+      <div id="providers-grid" class="provider-grid"></div>
+      <div class="card"><div class="card-head"><h3>Models exposed</h3></div><table id="models"></table></div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

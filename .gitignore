@@ -1,0 +1,7 @@
+/agid
+/agid.exe
+/dist/
+/projects/
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,346 @@
+// Package config loads and saves AgenticID's settings and secrets.
+//
+// Everything lives in one data folder: $AGID_HOME, or ~/.agenticid.
+//
+//	config.toml   settings (safe to read and edit)
+//	secret        random server secret used to hash API keys (0600)
+//	secrets.json  provider secrets AgenticID itself owns, such as the OpenRouter key (0600)
+//	state.db      SQLite: API keys, sessions, request log
+package config
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+const DefaultListen = "127.0.0.1:8787"
+
+// Config is the content of config.toml.
+type Config struct {
+	Listen        string `toml:"listen"`
+	TLSCert       string `toml:"tls_cert,omitempty"`
+	TLSKey        string `toml:"tls_key,omitempty"`
+	Workspace     string `toml:"workspace"`
+	LogContent    bool   `toml:"log_content"`
+	RetentionDays int    `toml:"retention_days"`
+
+	Claude     ClaudeConfig     `toml:"claude"`
+	Codex      CodexConfig      `toml:"codex"`
+	OpenRouter OpenRouterConfig `toml:"openrouter"`
+
+	Dashboard DashboardConfig    `toml:"dashboard"`
+	Profiles  map[string]Profile `toml:"profiles"`
+}
+
+type ClaudeConfig struct {
+	Enabled bool   `toml:"enabled"`
+	Binary  string `toml:"binary,omitempty"`
+	// Auth is "subscription" (the CLI's own sign-in) or "api_key"
+	// (ANTHROPIC_API_KEY from secrets.json is passed to the CLI).
+	Auth string `toml:"auth"`
+	// Models are the sub-model names exposed as claude-code/<name>.
+	Models []string `toml:"models"`
+	// ExtraArgs are appended to every claude invocation.
+	ExtraArgs []string `toml:"extra_args,omitempty"`
+}
+
+type CodexConfig struct {
+	Enabled   bool     `toml:"enabled"`
+	Binary    string   `toml:"binary,omitempty"`
+	Auth      string   `toml:"auth"`
+	Models    []string `toml:"models"`
+	ExtraArgs []string `toml:"extra_args,omitempty"`
+}
+
+type OpenRouterConfig struct {
+	Enabled bool   `toml:"enabled"`
+	BaseURL string `toml:"base_url"`
+	// Models are OpenRouter ids such as "google/gemini-2.5-pro", exposed as
+	// openrouter/<id>.
+	Models []string `toml:"models"`
+}
+
+type DashboardConfig struct {
+	Enabled      bool   `toml:"enabled"`
+	PasswordHash string `toml:"password_hash,omitempty"`
+}
+
+// Profile is what an API key is allowed to do.
+type Profile struct {
+	Description string `toml:"description,omitempty"`
+	// Models are allowed model ids. Entries may end in "*" as a prefix match;
+	// "*" alone allows every configured model.
+	Models []string `toml:"models"`
+	// Folders the agent may run in. Empty means the global workspace only.
+	Folders []string `toml:"folders,omitempty"`
+
+	ClaudePermissionMode string   `toml:"claude_permission_mode"`
+	ClaudeAllowedTools   []string `toml:"claude_allowed_tools"`
+	CodexSandbox         string   `toml:"codex_sandbox"`
+
+	MaxConcurrent  int `toml:"max_concurrent"`
+	RunsPerHour    int `toml:"runs_per_hour"`
+	TimeoutSeconds int `toml:"timeout_seconds"`
+}
+
+// Secrets is the content of secrets.json.
+type Secrets struct {
+	OpenRouterKey   string `json:"openrouter_key,omitempty"`
+	AnthropicAPIKey string `json:"anthropic_api_key,omitempty"`
+	CodexAPIKey     string `json:"codex_api_key,omitempty"`
+}
+
+// Home returns the data folder.
+func Home() string {
+	if h := os.Getenv("AGID_HOME"); h != "" {
+		return h
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".agenticid"
+	}
+	return filepath.Join(home, ".agenticid")
+}
+
+func Path(name string) string { return filepath.Join(Home(), name) }
+
+// PrivatePaths lists the files and folders in the data folder dir that agent
+// runs must not read: settings, secrets, the key-hashing secret, their
+// temporary copies, the database (with SQLite's WAL and journal files) and
+// service logs. The workspace folder is not in the list, so the default
+// workspace inside the data folder keeps working.
+func PrivatePaths(dir string) []string {
+	var out []string
+	for _, n := range []string{
+		"config.toml", "secret", "secrets.json",
+		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
+		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
+		"logs",
+	} {
+		out = append(out, filepath.Join(dir, n))
+	}
+	return out
+}
+
+// RealPath returns p made absolute, with symlinks resolved. When p does not
+// exist yet, its nearest existing parent is resolved and the rest kept, so a
+// folder and the folders it will hold compare correctly.
+func RealPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	rest := ""
+	for {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, rest)
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
+	}
+}
+
+// Within reports whether path is dir or lies inside it.
+func Within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// CheckRunFolder returns an error when dir is AgenticID's data folder or
+// contains it, since an agent run there could read the secrets. The default
+// workspace inside the data folder is fine.
+func CheckRunFolder(dir string) error { return CheckRunFolderIn(dir, RealPath(Home())) }
+
+// CheckRunFolderIn is CheckRunFolder for the data folder dataDir, given as a
+// RealPath.
+func CheckRunFolderIn(dir, dataDir string) error {
+	if dataDir != "" && Within(dataDir, RealPath(dir)) {
+		return fmt.Errorf("folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, dataDir)
+	}
+	return nil
+}
+
+// Default returns a fresh configuration with safe defaults.
+func Default() *Config {
+	ws := os.Getenv("AGID_WORKSPACE")
+	if ws == "" {
+		ws = filepath.Join(Home(), "workspace")
+	}
+	return &Config{
+		Listen:        DefaultListen,
+		Workspace:     ws,
+		RetentionDays: 90,
+		Claude:        ClaudeConfig{Auth: "subscription", Models: []string{"opus", "sonnet", "haiku"}},
+		Codex:         CodexConfig{Auth: "subscription"},
+		OpenRouter:    OpenRouterConfig{BaseURL: "https://openrouter.ai/api/v1"},
+		Dashboard:     DashboardConfig{Enabled: true},
+		Profiles:      DefaultProfiles(),
+	}
+}
+
+// DefaultProfiles are created by setup. "readonly" is the default for new keys.
+func DefaultProfiles() map[string]Profile {
+	return map[string]Profile{
+		"readonly": {
+			Description:          "Read files and search the web; no edits, no shell",
+			Models:               []string{"*"},
+			ClaudePermissionMode: "dontAsk",
+			ClaudeAllowedTools:   []string{"Read", "Grep", "Glob", "WebSearch", "WebFetch"},
+			CodexSandbox:         "read-only",
+			MaxConcurrent:        2,
+			RunsPerHour:          60,
+			TimeoutSeconds:       600,
+		},
+		"workspace-write": {
+			Description:          "Edit files inside the workspace; shell commands still blocked for Claude",
+			Models:               []string{"*"},
+			ClaudePermissionMode: "acceptEdits",
+			ClaudeAllowedTools:   []string{"Read", "Edit", "Write", "Grep", "Glob", "WebSearch", "WebFetch"},
+			CodexSandbox:         "workspace-write",
+			MaxConcurrent:        2,
+			RunsPerHour:          60,
+			TimeoutSeconds:       1200,
+		},
+		"chat-only": {
+			Description:          "OpenRouter models only; no agent access",
+			Models:               []string{"openrouter/*"},
+			ClaudePermissionMode: "dontAsk",
+			CodexSandbox:         "read-only",
+			MaxConcurrent:        4,
+			RunsPerHour:          300,
+			TimeoutSeconds:       300,
+		},
+	}
+}
+
+// Exists reports whether setup has written a config file.
+func Exists() bool {
+	_, err := os.Stat(Path("config.toml"))
+	return err == nil
+}
+
+// Load reads config.toml, filling defaults for missing fields.
+func Load() (*Config, error) {
+	c := Default()
+	b, err := os.ReadFile(Path("config.toml"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("AgenticID is not set up yet: run `agid setup`")
+		}
+		return nil, err
+	}
+	c.Profiles = nil
+	if _, err := toml.Decode(string(b), c); err != nil {
+		return nil, fmt.Errorf("config.toml: %w", err)
+	}
+	if c.Profiles == nil {
+		c.Profiles = DefaultProfiles()
+	}
+	if c.Listen == "" {
+		c.Listen = DefaultListen
+	}
+	if c.OpenRouter.BaseURL == "" {
+		c.OpenRouter.BaseURL = "https://openrouter.ai/api/v1"
+	}
+	return c, nil
+}
+
+// Save writes config.toml.
+func (c *Config) Save() error {
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
+		return err
+	}
+	var sb strings.Builder
+	sb.WriteString("# AgenticID configuration. Edit with care, or re-run `agid setup`.\n")
+	if err := toml.NewEncoder(&sb).Encode(c); err != nil {
+		return err
+	}
+	return writeFileAtomic(Path("config.toml"), []byte(sb.String()), 0o600)
+}
+
+// EnabledProviders lists the providers that are switched on.
+func (c *Config) EnabledProviders() []string {
+	var out []string
+	if c.Claude.Enabled {
+		out = append(out, "claude-code")
+	}
+	if c.Codex.Enabled {
+		out = append(out, "codex")
+	}
+	if c.OpenRouter.Enabled {
+		out = append(out, "openrouter")
+	}
+	return out
+}
+
+// ServerSecret returns the HMAC secret for API keys, creating it if needed.
+func ServerSecret() ([]byte, error) {
+	p := Path("secret")
+	b, err := os.ReadFile(p)
+	if err == nil {
+		if len(b) < 32 {
+			// Replacing it would silently break every API key.
+			return nil, fmt.Errorf("%s is damaged (%d bytes); restore it or delete it to reset every API key", p, len(b))
+		}
+		return b, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
+		return nil, err
+	}
+	b = make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	return b, writeFileAtomic(p, b, 0o600)
+}
+
+// LoadSecrets reads secrets.json; a missing file yields empty secrets.
+func LoadSecrets() (*Secrets, error) {
+	s := &Secrets{}
+	b, err := os.ReadFile(Path("secrets.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s, json.Unmarshal(b, s)
+}
+
+// Save writes secrets.json with owner-only permissions.
+func (s *Secrets) Save() error {
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(Path("secrets.json"), b, 0o600)
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp) // a leftover copy of secrets would outlive the failed write
+		return err
+	}
+	return nil
+}

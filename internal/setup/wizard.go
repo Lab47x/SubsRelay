@@ -1,0 +1,700 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/server"
+	"github.com/lab47x/agenticid/internal/store"
+)
+
+var (
+	title = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#D97757"))
+	okS   = lipgloss.NewStyle().Foreground(lipgloss.Color("#2B8A4B")).Render("✓")
+	badS  = lipgloss.NewStyle().Foreground(lipgloss.Color("#C2362B")).Render("✗")
+	dim   = lipgloss.NewStyle().Foreground(lipgloss.Color("#8A8A85"))
+	bold  = lipgloss.NewStyle().Bold(true)
+)
+
+// Options control the wizard.
+type Options struct {
+	NonInteractive bool
+	// ServiceInstall installs the background service; nil means "ask".
+	ServiceInstall func() error
+}
+
+// Wizard is the first-run (and re-run) setup.
+type Wizard struct {
+	opts    Options
+	cfg     *config.Config
+	sec     *config.Secrets
+	ctx     context.Context
+	claude  Status
+	codex   Status
+	orReady bool
+}
+
+// Run executes the wizard and saves the configuration.
+func Run(ctx context.Context, opts Options) error {
+	w := &Wizard{opts: opts, ctx: ctx}
+	var err error
+	if config.Exists() {
+		if w.cfg, err = config.Load(); err != nil {
+			return err
+		}
+	} else {
+		w.cfg = config.Default()
+	}
+	if w.sec, err = config.LoadSecrets(); err != nil {
+		return err
+	}
+	if opts.NonInteractive {
+		return w.runNonInteractive()
+	}
+	return w.runInteractive()
+}
+
+func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+
+func (w *Wizard) detect() {
+	w.claude = DetectClaude(w.ctx, w.cfg.Claude.Binary)
+	w.codex = DetectCodex(w.ctx, w.cfg.Codex.Binary)
+}
+
+func line(s Status, label string) string {
+	mark := badS
+	if s.Path != "" && s.SignedIn {
+		mark = okS
+	}
+	ver := ""
+	if s.Version != "" {
+		ver = " " + s.Version
+	}
+	return fmt.Sprintf("  %s %-12s%s  %s", mark, label, dim.Render(ver), dim.Render(s.Detail))
+}
+
+func (w *Wizard) runInteractive() error {
+	fmt.Println()
+	say(title.Render("AgenticID setup"))
+	say("Connect your Claude Code, Codex and OpenRouter accounts, then create API keys for your own programs.")
+	say(dim.Render("At least one provider is required; the others are optional and can be added later with `agid providers`."))
+	fmt.Println()
+	w.detect()
+	say(bold.Render("Found on this machine"))
+	say(line(w.claude, "Claude Code"))
+	say(line(w.codex, "Codex"))
+	orMark := badS
+	if w.sec.OpenRouterKey != "" {
+		orMark = okS
+	}
+	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
+	fmt.Println()
+
+	chosen := []string{}
+	if w.cfg.Claude.Enabled || w.claude.Path != "" {
+		chosen = append(chosen, "claude-code")
+	}
+	if w.cfg.Codex.Enabled || w.codex.Path != "" {
+		chosen = append(chosen, "codex")
+	}
+	if w.cfg.OpenRouter.Enabled {
+		chosen = append(chosen, "openrouter")
+	}
+	if len(chosen) == 0 {
+		chosen = []string{"claude-code"}
+	}
+	if err := huh.NewForm(huh.NewGroup(
+		huh.NewMultiSelect[string]().
+			Title("Which providers do you want to use?").
+			Description("Space to toggle, Enter to continue. Pick at least one.").
+			Options(
+				huh.NewOption("Claude Code (your Claude subscription)", "claude-code"),
+				huh.NewOption("Codex (your ChatGPT subscription)", "codex"),
+				huh.NewOption("OpenRouter (API key, for other models)", "openrouter"),
+			).
+			Validate(func(v []string) error {
+				if len(v) == 0 {
+					return errors.New("pick at least one provider")
+				}
+				return nil
+			}).
+			Value(&chosen),
+	)).Run(); err != nil {
+		return err
+	}
+	has := func(n string) bool {
+		for _, c := range chosen {
+			if c == n {
+				return true
+			}
+		}
+		return false
+	}
+
+	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled = false, false, false
+	if has("claude-code") {
+		w.cfg.Claude.Enabled = w.setupCLI("claude-code")
+	}
+	if has("codex") {
+		w.cfg.Codex.Enabled = w.setupCLI("codex")
+	}
+	if has("openrouter") {
+		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
+	}
+	if len(w.cfg.EnabledProviders()) == 0 {
+		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
+	}
+
+	if err := w.askServer(); err != nil {
+		return err
+	}
+	if err := w.cfg.Save(); err != nil {
+		return err
+	}
+	if err := w.sec.Save(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(w.cfg.Workspace, 0o700); err != nil {
+		return err
+	}
+	fmt.Println()
+	say("%s Saved settings to %s", okS, config.Path("config.toml"))
+
+	runTest := true
+	_ = huh.NewConfirm().Title("Send a short test prompt to each provider?").Value(&runTest).Run()
+	if runTest {
+		w.testProviders()
+	}
+	if err := w.firstKey(); err != nil {
+		return err
+	}
+	return w.askService()
+}
+
+// setupCLI installs (if needed) and signs in to Claude Code or Codex.
+func (w *Wizard) setupCLI(name string) bool {
+	label, detect, install := "Claude Code", DetectClaude, InstallClaude
+	if name == "codex" {
+		label, detect, install = "Codex", DetectCodex, InstallCodex
+	}
+	st := w.claude
+	if name == "codex" {
+		st = w.codex
+	}
+	fmt.Println()
+	say(bold.Render(label))
+
+	if st.Path == "" {
+		if st.Detail != "" && st.Detail != "not installed" {
+			say("  %s %s", badS, st.Detail)
+		}
+		step, err := install()
+		if err != nil {
+			say("  %s %s", badS, err)
+			return false
+		}
+		doIt := true
+		if err := huh.NewConfirm().Title(label + " is not installed. Install it now?").
+			Description("This runs the official installer:\n  " + step.Display).Value(&doIt).Run(); err != nil || !doIt {
+			say("  %s Skipped. Install it yourself, then run `agid setup` again.", badS)
+			return false
+		}
+		if err := step.Run(); err != nil {
+			say("  %s Install failed: %v", badS, err)
+			return false
+		}
+		st = detect(w.ctx, "")
+		if st.Path == "" {
+			if st.Detail != "" && st.Detail != "not installed" {
+				say("  %s %s", badS, st.Detail)
+				return false
+			}
+			say("  %s Installed, but the command was not found. Open a new terminal (so PATH updates) and run `agid setup` again.", badS)
+			return false
+		}
+		say("  %s Installed %s %s", okS, label, st.Version)
+	}
+
+	auth := "subscription"
+	if name == "claude-code" && w.cfg.Claude.Auth != "" {
+		auth = w.cfg.Claude.Auth
+	} else if name == "codex" && w.cfg.Codex.Auth != "" {
+		auth = w.cfg.Codex.Auth
+	}
+	planLabel := "Sign in with my Claude subscription (recommended)"
+	keyLabel := "Use an Anthropic API key (billed per token)"
+	if name == "codex" {
+		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
+	}
+	_ = huh.NewSelect[string]().Title("How should "+label+" sign in?").
+		Options(huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key")).Value(&auth).Run()
+
+	if auth == "api_key" {
+		key := ""
+		if err := huh.NewInput().Title("Paste the API key").EchoMode(huh.EchoModePassword).Value(&key).
+			Validate(func(s string) error {
+				if strings.TrimSpace(s) == "" {
+					return errors.New("required")
+				}
+				return nil
+			}).Run(); err != nil {
+			return false
+		}
+		if name == "claude-code" {
+			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth, w.cfg.Claude.Binary = strings.TrimSpace(key), "api_key", st.Path
+		} else {
+			w.sec.CodexAPIKey, w.cfg.Codex.Auth, w.cfg.Codex.Binary = strings.TrimSpace(key), "api_key", st.Path
+		}
+		say("  %s %s will use the API key", okS, label)
+		return true
+	}
+
+	if name == "claude-code" {
+		w.cfg.Claude.Auth, w.cfg.Claude.Binary = "subscription", st.Path
+	} else {
+		w.cfg.Codex.Auth, w.cfg.Codex.Binary = "subscription", st.Path
+	}
+	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
+		headless := Headless()
+		step := LoginClaude(st.Path)
+		if name == "codex" {
+			step = LoginCodex(st.Path, headless)
+		}
+		hint := "Your browser will open the sign-in page."
+		if headless {
+			hint = "No browser here: open the link it prints on any device, sign in, and paste the code back if asked."
+		}
+		doIt := true
+		if err := huh.NewConfirm().Title("Sign in to " + label + " now?").
+			Description("Runs `" + step.Display + "`. " + hint).Value(&doIt).Run(); err != nil || !doIt {
+			break
+		}
+		if err := step.Run(); err != nil {
+			say("  %s Sign-in did not finish: %v", badS, err)
+		}
+		st = detect(w.ctx, st.Path)
+	}
+	if !st.SignedIn {
+		say("  %s %s is not signed in, so it stays off. Run `agid providers` after signing in.", badS, label)
+		return false
+	}
+	say("  %s %s %s", okS, label, st.Detail)
+	if name == "claude-code" {
+		w.claude = st
+	} else {
+		w.codex = st
+	}
+	return true
+}
+
+func (w *Wizard) setupOpenRouter() bool {
+	fmt.Println()
+	say(bold.Render("OpenRouter"))
+	method := "oauth"
+	if w.sec.OpenRouterKey != "" {
+		method = "keep"
+	}
+	opts := []huh.Option[string]{
+		huh.NewOption("Sign in with OpenRouter (creates a key for AgenticID)", "oauth"),
+		huh.NewOption("Paste an existing API key", "paste"),
+	}
+	if w.sec.OpenRouterKey != "" {
+		opts = append([]huh.Option[string]{huh.NewOption("Keep the saved key", "keep")}, opts...)
+	}
+	if err := huh.NewSelect[string]().Title("How do you want to connect OpenRouter?").Options(opts...).Value(&method).Run(); err != nil {
+		return false
+	}
+	key := w.sec.OpenRouterKey
+	switch method {
+	case "oauth":
+		k, err := OpenRouterOAuth(w.ctx, Headless(), func(url string) (string, error) {
+			say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
+			code := ""
+			err := huh.NewInput().Title("Paste the code").Value(&code).Run()
+			return strings.TrimSpace(code), err
+		})
+		if err != nil {
+			say("  %s %v", badS, err)
+			return false
+		}
+		key = k
+	case "paste":
+		if err := huh.NewInput().Title("Paste your OpenRouter API key").Description("Create one at https://openrouter.ai/keys").
+			EchoMode(huh.EchoModePassword).Value(&key).Run(); err != nil {
+			return false
+		}
+		key = strings.TrimSpace(key)
+	}
+	or := &provider.OpenRouter{BaseURL: w.cfg.OpenRouter.BaseURL, Key: key}
+	ctx, cancel := context.WithTimeout(w.ctx, 20*time.Second)
+	info, err := or.CheckKey(ctx)
+	cancel()
+	if err != nil {
+		say("  %s %v", badS, err)
+		return false
+	}
+	w.sec.OpenRouterKey = key
+	say("  %s Key works%s", okS, dim.Render(fmt.Sprintf(" (used $%.2f so far)", info.Usage)))
+
+	ctx, cancel = context.WithTimeout(w.ctx, 30*time.Second)
+	models, err := or.ListModels(ctx)
+	cancel()
+	if err != nil || len(models) == 0 {
+		say("  %s Could not load the model list (%v). Add model ids to config.toml under [openrouter] models.", badS, err)
+		return len(w.cfg.OpenRouter.Models) > 0
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	selected := append([]string{}, w.cfg.OpenRouter.Models...)
+	var options []huh.Option[string]
+	for _, m := range models {
+		label := m.ID
+		if p, err := strconv.ParseFloat(m.Pricing.Prompt, 64); err == nil {
+			c, _ := strconv.ParseFloat(m.Pricing.Completion, 64)
+			label += dim.Render(fmt.Sprintf("  $%.2f / $%.2f per M tokens", p*1e6, c*1e6))
+		}
+		options = append(options, huh.NewOption(label, m.ID))
+	}
+	if err := huh.NewMultiSelect[string]().
+		Title("Which OpenRouter models should your programs see?").
+		Description("Type / to search, Space to toggle, Enter when done.").
+		Options(options...).Filterable(true).Height(16).
+		Validate(func(v []string) error {
+			if len(v) == 0 {
+				return errors.New("pick at least one model")
+			}
+			return nil
+		}).
+		Value(&selected).Run(); err != nil {
+		return false
+	}
+	w.cfg.OpenRouter.Models = selected
+	say("  %s %d OpenRouter models exposed", okS, len(selected))
+	w.orReady = true
+	return true
+}
+
+func (w *Wizard) askServer() error {
+	fmt.Println()
+	say(bold.Render("Server"))
+	ws := w.cfg.Workspace
+	listen := w.cfg.Listen
+	mode := "local"
+	if host, _, _ := net.SplitHostPort(listen); host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		mode = "custom"
+	}
+	pw := ""
+	if err := huh.NewForm(
+		huh.NewGroup(
+			huh.NewInput().Title("Working folder for agent runs").
+				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws).
+				Validate(func(s string) error { return config.CheckRunFolder(strings.TrimSpace(s)) }),
+			huh.NewSelect[string]().Title("Who can reach the API?").Options(
+				huh.NewOption("Only this computer (127.0.0.1:8787, recommended)", "local"),
+				huh.NewOption("Another address (for example a Docker network or LAN, needs TLS)", "custom"),
+			).Value(&mode),
+		),
+		huh.NewGroup(
+			huh.NewInput().Title("Listen address").Description("host:port. Addresses other than localhost need tls_cert and tls_key in config.toml, or `agid serve --allow-insecure-remote` inside Docker.").
+				Value(&listen).Validate(func(s string) error { _, _, err := net.SplitHostPort(s); return err }),
+		).WithHideFunc(func() bool { return mode == "local" }),
+		huh.NewGroup(
+			huh.NewInput().Title("Dashboard password (optional)").
+				Description("Leave empty to sign in with one-time links from `agid dashboard` instead.").
+				EchoMode(huh.EchoModePassword).Value(&pw),
+		),
+	).WithShowHelp(true).Run(); err != nil {
+		return err
+	}
+	if abs, err := filepath.Abs(strings.TrimSpace(ws)); err == nil {
+		w.cfg.Workspace = abs
+	}
+	if mode == "local" {
+		listen = config.DefaultListen
+	}
+	w.cfg.Listen = listen
+	if pw != "" {
+		h, err := server.HashPassword(pw)
+		if err != nil {
+			return err
+		}
+		w.cfg.Dashboard.PasswordHash = h
+	}
+	return nil
+}
+
+func (w *Wizard) testProviders() {
+	sv, st, err := w.server()
+	if err != nil {
+		say("  %s %v", badS, err)
+		return
+	}
+	defer st.Close()
+	prof := config.DefaultProfiles()["readonly"]
+	perms := provider.Permissions{ClaudePermissionMode: prof.ClaudePermissionMode, ClaudeAllowedTools: prof.ClaudeAllowedTools, CodexSandbox: prof.CodexSandbox}
+	test := func(label string, a provider.Agent) {
+		if a == nil {
+			return
+		}
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(w.ctx, 3*time.Minute)
+		defer cancel()
+		res, err := a.Run(ctx, provider.Request{Prompt: "Reply with exactly one word: ready", Cwd: w.cfg.Workspace, Permissions: perms}, func(provider.Event) {})
+		if err != nil {
+			say("  %s %-11s %v", badS, label, err)
+			return
+		}
+		say("  %s %-11s replied %q in %.1fs", okS, label, strings.TrimSpace(res.Text), time.Since(start).Seconds())
+	}
+	test("Claude Code", sv.Claude)
+	test("Codex", sv.Codex)
+	if sv.OpenRouter != nil && len(w.cfg.OpenRouter.Models) > 0 {
+		say("  %s %-11s key verified", okS, "OpenRouter")
+	}
+}
+
+func (w *Wizard) server() (*server.Server, *store.Store, error) {
+	st, err := store.Open(config.Path("state.db"))
+	if err != nil {
+		return nil, nil, err
+	}
+	secret, err := config.ServerSecret()
+	if err != nil {
+		st.Close()
+		return nil, nil, err
+	}
+	return server.New(w.cfg, st, secret, w.sec, slog.Default()), st, nil
+}
+
+func (w *Wizard) firstKey() error {
+	st, err := store.Open(config.Path("state.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	existing, _ := st.ListKeys()
+	create := len(existing) == 0
+	if !create {
+		_ = huh.NewConfirm().Title(fmt.Sprintf("You have %d API keys. Create another?", len(existing))).Value(&create).Run()
+	}
+	if !create {
+		return nil
+	}
+	name, profile := "n8n", "readonly"
+	var popts []huh.Option[string]
+	names := make([]string, 0, len(w.cfg.Profiles))
+	for n := range w.cfg.Profiles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		popts = append(popts, huh.NewOption(n+dim.Render(" - "+w.cfg.Profiles[n].Description), n))
+	}
+	fmt.Println()
+	if err := huh.NewForm(huh.NewGroup(
+		huh.NewInput().Title("Name the program that will use the first API key").Value(&name),
+		huh.NewSelect[string]().Title("What may it do?").Options(popts...).Value(&profile),
+	)).Run(); err != nil {
+		return err
+	}
+	secret, err := config.ServerSecret()
+	if err != nil {
+		return err
+	}
+	full, _, err := server.CreateKey(st, secret, name, profile, 0)
+	if err != nil {
+		return err
+	}
+	PrintKey(w.cfg, name, full)
+	return nil
+}
+
+// PrintKey shows a new key once with connection details.
+func PrintKey(cfg *config.Config, name, full string) {
+	base := BaseURL(cfg)
+	fmt.Println()
+	say("%s API key for %s %s", okS, bold.Render(name), dim.Render("(shown once; copy it now)"))
+	fmt.Println()
+	say("  %s", bold.Render(full))
+	fmt.Println()
+	say("  Base URL   %s", base)
+	say("  Models     GET %s/models", base)
+	fmt.Println()
+	say(dim.Render("  n8n: add a \"Custom Model Endpoint\" (or OpenAI) credential with this base URL and key,"))
+	say(dim.Render("  then use the Custom Endpoint Chat Model node. If n8n runs in Docker on this machine,"))
+	say(dim.Render("  use http://host.docker.internal:" + port(cfg.Listen) + "/v1 instead."))
+}
+
+// BaseURL is the address clients should call.
+func BaseURL(cfg *config.Config) string {
+	host, p, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		return "http://127.0.0.1:8787/v1"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	scheme := "http"
+	if cfg.TLSCert != "" {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/v1", scheme, net.JoinHostPort(host, p))
+}
+
+func port(listen string) string {
+	_, p, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "8787"
+	}
+	return p
+}
+
+func (w *Wizard) askService() error {
+	if w.opts.ServiceInstall == nil {
+		return nil
+	}
+	fmt.Println()
+	install := true
+	if err := huh.NewConfirm().Title("Run AgenticID in the background and start it when you log in?").
+		Description("Otherwise start it yourself with `agid serve`.").Value(&install).Run(); err != nil {
+		return err
+	}
+	if !install {
+		say("Start the server with: %s", bold.Render("agid serve"))
+		return nil
+	}
+	if err := w.opts.ServiceInstall(); err != nil {
+		say("  %s Could not install the service: %v", badS, err)
+		say("Start the server with: %s", bold.Render("agid serve"))
+		return nil
+	}
+	say("  %s AgenticID is running. Open the dashboard with %s", okS, bold.Render("agid dashboard"))
+	return nil
+}
+
+// ---- non-interactive (Docker, scripts) ----
+
+func (w *Wizard) runNonInteractive() error {
+	env := func(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+	want := map[string]bool{}
+	for _, p := range strings.Split(env("AGID_PROVIDERS"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			want[p] = true
+		}
+	}
+	if len(want) == 0 {
+		want = map[string]bool{"claude-code": true, "codex": true, "openrouter": env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
+	}
+	if v := env("AGID_WORKSPACE"); v != "" {
+		w.cfg.Workspace = v
+	}
+	if err := config.CheckRunFolder(w.cfg.Workspace); err != nil {
+		return err
+	}
+	install := env("AGID_INSTALL") == "1"
+	w.detect()
+	setupOne := func(name string, st *Status, inst func() (Step, error), det func(context.Context, string) Status) bool {
+		if st.Path == "" && install {
+			if step, err := inst(); err == nil {
+				say("Installing %s: %s", name, step.Display)
+				if err := step.Run(); err != nil {
+					say("%s install failed: %v", badS, err)
+				}
+				*st = det(w.ctx, "")
+			}
+		}
+		say(line(*st, name))
+		return st.Path != "" && st.SignedIn
+	}
+	w.cfg.Claude.Enabled = want["claude-code"] && setupOne("claude-code", &w.claude, InstallClaude, DetectClaude)
+	if w.cfg.Claude.Enabled {
+		w.cfg.Claude.Binary = w.claude.Path
+	}
+	w.cfg.Codex.Enabled = want["codex"] && setupOne("codex", &w.codex, InstallCodex, DetectCodex)
+	if w.cfg.Codex.Enabled {
+		w.cfg.Codex.Binary = w.codex.Path
+	}
+	if want["openrouter"] {
+		if k := env("AGID_OPENROUTER_KEY"); k != "" {
+			w.sec.OpenRouterKey = k
+		}
+		if m := env("AGID_OPENROUTER_MODELS"); m != "" {
+			w.cfg.OpenRouter.Models = splitList(m)
+		}
+		w.cfg.OpenRouter.Enabled = w.sec.OpenRouterKey != "" && len(w.cfg.OpenRouter.Models) > 0
+		say("  %s openrouter", map[bool]string{true: okS, false: badS}[w.cfg.OpenRouter.Enabled])
+	}
+	if v := env("AGID_LISTEN"); v != "" {
+		w.cfg.Listen = v
+	}
+	if v := env("AGID_DASHBOARD_PASSWORD"); v != "" {
+		h, err := server.HashPassword(v)
+		if err != nil {
+			return err
+		}
+		w.cfg.Dashboard.PasswordHash = h
+	}
+	if err := w.cfg.Save(); err != nil {
+		return err
+	}
+	if err := w.sec.Save(); err != nil {
+		return err
+	}
+	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
+	if len(w.cfg.EnabledProviders()) == 0 {
+		return errors.New("no provider is ready. Sign in first (`claude auth login`, `codex login --device-auth`) or set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, then run setup again")
+	}
+	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
+	if name := env("AGID_FIRST_KEY_NAME"); name != "" {
+		st, err := store.Open(config.Path("state.db"))
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		secret, err := config.ServerSecret()
+		if err != nil {
+			return err
+		}
+		profile := env("AGID_FIRST_KEY_PROFILE")
+		if profile == "" {
+			profile = "readonly"
+		}
+		if _, ok := w.cfg.Profiles[profile]; !ok {
+			known := make([]string, 0, len(w.cfg.Profiles))
+			for n := range w.cfg.Profiles {
+				known = append(known, n)
+			}
+			sort.Strings(known)
+			return fmt.Errorf("unknown profile %q in AGID_FIRST_KEY_PROFILE (known: %s)", profile, strings.Join(known, ", "))
+		}
+		full, _, err := server.CreateKey(st, secret, name, profile, 0)
+		if err != nil {
+			return err
+		}
+		PrintKey(w.cfg, name, full)
+	}
+	return nil
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

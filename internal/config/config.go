@@ -111,11 +111,12 @@ func Home() string {
 
 func Path(name string) string { return filepath.Join(Home(), name) }
 
-// PrivatePaths lists the files and folders in the data folder that agent runs
-// must not read: settings, secrets, the key-hashing secret, their temporary
-// copies, the database (with SQLite's WAL and journal files) and service logs. The workspace folder is not in
-// the list, so the default workspace inside the data folder keeps working.
-func PrivatePaths() []string {
+// PrivatePaths lists the files and folders in the data folder dir that agent
+// runs must not read: settings, secrets, the key-hashing secret, their
+// temporary copies, the database (with SQLite's WAL and journal files) and
+// service logs. The workspace folder is not in the list, so the default
+// workspace inside the data folder keeps working.
+func PrivatePaths(dir string) []string {
 	var out []string
 	for _, n := range []string{
 		"config.toml", "secret", "secrets.json",
@@ -123,9 +124,50 @@ func PrivatePaths() []string {
 		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
 		"logs",
 	} {
-		out = append(out, Path(n))
+		out = append(out, filepath.Join(dir, n))
 	}
 	return out
+}
+
+// RealPath returns p made absolute, with symlinks resolved. When p does not
+// exist yet, its nearest existing parent is resolved and the rest kept, so a
+// folder and the folders it will hold compare correctly.
+func RealPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	rest := ""
+	for {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(p, rest)
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
+	}
+}
+
+// Within reports whether path is dir or lies inside it.
+func Within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// CheckRunFolder returns an error when dir is AgenticID's data folder or
+// contains it, since an agent run there could read the secrets. The default
+// workspace inside the data folder is fine.
+func CheckRunFolder(dir string) error { return CheckRunFolderIn(dir, RealPath(Home())) }
+
+// CheckRunFolderIn is CheckRunFolder for the data folder dataDir, given as a
+// RealPath.
+func CheckRunFolderIn(dir, dataDir string) error {
+	if dataDir != "" && Within(dataDir, RealPath(dir)) {
+		return fmt.Errorf("folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, dataDir)
+	}
+	return nil
 }
 
 // Default returns a fresh configuration with safe defaults.

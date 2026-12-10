@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -80,12 +79,8 @@ func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets
 		if cfg.Codex.Auth == "api_key" {
 			env["CODEX_API_KEY"] = sec.CodexAPIKey
 		}
-		var deny []string
-		for _, p := range config.PrivatePaths() {
-			deny = append(deny, filepath.Join(s.dataDir, filepath.Base(p)))
-		}
 		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env,
-			DenyRead: deny}
+			DenyRead: config.PrivatePaths(s.dataDir)}
 	}
 	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
 		s.OpenRouter = &provider.OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
@@ -93,22 +88,11 @@ func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets
 	return s
 }
 
-// realPath returns p made absolute, with symlinks resolved when it exists.
-func realPath(p string) string {
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
-	}
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		p = real
-	}
-	return p
-}
-
-// within reports whether path is dir or lies inside it.
-func within(path, dir string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
+// realPath and within are config.RealPath and config.Within.
+var (
+	realPath = config.RealPath
+	within   = config.Within
+)
 
 func orDefault(v, d string) string {
 	if v == "" {
@@ -535,8 +519,8 @@ func (s *Server) resolveCwd(want string, p config.Profile) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if s.dataDir != "" && within(s.dataDir, realPath(dir)) {
-		return "", fmt.Errorf("folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, s.dataDir)
+	if err := config.CheckRunFolderIn(dir, s.dataDir); err != nil {
+		return "", err
 	}
 	return dir, nil
 }

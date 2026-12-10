@@ -400,7 +400,8 @@ func (w *Wizard) askServer() error {
 	if err := huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().Title("Working folder for agent runs").
-				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws),
+				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws).
+				Validate(func(s string) error { return config.CheckRunFolder(strings.TrimSpace(s)) }),
 			huh.NewSelect[string]().Title("Who can reach the API?").Options(
 				huh.NewOption("Only this computer (127.0.0.1:8787, recommended)", "local"),
 				huh.NewOption("Another address (for example a Docker network or LAN, needs TLS)", "custom"),
@@ -597,6 +598,12 @@ func (w *Wizard) runNonInteractive() error {
 	if len(want) == 0 {
 		want = map[string]bool{"claude-code": true, "codex": true, "openrouter": env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
 	}
+	if v := env("AGID_WORKSPACE"); v != "" {
+		w.cfg.Workspace = v
+	}
+	if err := config.CheckRunFolder(w.cfg.Workspace); err != nil {
+		return err
+	}
 	install := env("AGID_INSTALL") == "1"
 	w.detect()
 	setupOne := func(name string, st *Status, inst func() (Step, error), det func(context.Context, string) Status) bool {
@@ -632,9 +639,6 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	if v := env("AGID_LISTEN"); v != "" {
 		w.cfg.Listen = v
-	}
-	if v := env("AGID_WORKSPACE"); v != "" {
-		w.cfg.Workspace = v
 	}
 	if v := env("AGID_DASHBOARD_PASSWORD"); v != "" {
 		h, err := server.HashPassword(v)

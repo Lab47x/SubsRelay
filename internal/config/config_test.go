@@ -51,14 +51,39 @@ func TestWriteFileAtomicCleansUp(t *testing.T) {
 }
 
 func TestPrivatePathsCoverTempCopies(t *testing.T) {
-	t.Setenv("AGID_HOME", "/data/.agenticid")
 	have := map[string]bool{}
-	for _, p := range PrivatePaths() {
+	for _, p := range PrivatePaths("/data/.agenticid") {
 		have[filepath.Base(p)] = true
 	}
 	for _, n := range []string{"secrets.json.tmp", "secret.tmp", "config.toml.tmp", "state.db-journal"} {
 		if !have[n] {
 			t.Errorf("PrivatePaths misses %s", n)
 		}
+	}
+}
+
+// TestCheckRunFolder checks that the data folder and its parents are refused
+// as run folders, through a symlink and before the data folder exists, while
+// the default workspace inside it and unrelated folders are allowed.
+func TestCheckRunFolder(t *testing.T) {
+	parent := RealPath(t.TempDir())
+	home := filepath.Join(parent, ".agenticid") // not created yet
+	t.Setenv("AGID_HOME", home)
+	for _, dir := range []string{parent, home} {
+		if err := CheckRunFolder(dir); err == nil || !strings.Contains(err.Error(), "contains AgenticID's data folder") {
+			t.Errorf("CheckRunFolder(%s) = %v, want a refusal", dir, err)
+		}
+	}
+	for _, dir := range []string{filepath.Join(home, "workspace"), filepath.Join(parent, "projects")} {
+		if err := CheckRunFolder(dir); err != nil {
+			t.Errorf("CheckRunFolder(%s) = %v, want nil", dir, err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(parent, link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	if err := CheckRunFolder(link); err == nil {
+		t.Errorf("CheckRunFolder(%s), a symlink to the data folder's parent, = nil, want a refusal", link)
 	}
 }

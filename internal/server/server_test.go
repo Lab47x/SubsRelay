@@ -692,7 +692,8 @@ func TestCodexDeniesPrivateFilesOnly(t *testing.T) {
 	s := New(cfg, nil, nil, &config.Secrets{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	deny := s.Codex.(*provider.Codex).DenyRead
 	want := map[string]bool{}
-	for _, n := range []string{"config.toml", "secret", "secrets.json", "state.db", "state.db-wal", "state.db-shm", "logs"} {
+	for _, n := range []string{"config.toml", "secret", "secrets.json", "config.toml.tmp", "secret.tmp", "secrets.json.tmp",
+		"state.db", "state.db-wal", "state.db-shm", "state.db-journal", "logs"} {
 		want[filepath.Join(realPath(home), n)] = true
 	}
 	if len(deny) != len(want) {

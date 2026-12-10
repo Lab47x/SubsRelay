@@ -112,12 +112,17 @@ func Home() string {
 func Path(name string) string { return filepath.Join(Home(), name) }
 
 // PrivatePaths lists the files and folders in the data folder that agent runs
-// must not read: settings, secrets, the key-hashing secret, the database
-// (with SQLite's WAL files) and service logs. The workspace folder is not in
+// must not read: settings, secrets, the key-hashing secret, their temporary
+// copies, the database (with SQLite's WAL and journal files) and service logs. The workspace folder is not in
 // the list, so the default workspace inside the data folder keeps working.
 func PrivatePaths() []string {
 	var out []string
-	for _, n := range []string{"config.toml", "secret", "secrets.json", "state.db", "state.db-wal", "state.db-shm", "logs"} {
+	for _, n := range []string{
+		"config.toml", "secret", "secrets.json",
+		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
+		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
+		"logs",
+	} {
 		out = append(out, Path(n))
 	}
 	return out
@@ -288,7 +293,12 @@ func (s *Secrets) Save() error {
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, mode); err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp) // a leftover copy of secrets would outlive the failed write
+		return err
+	}
+	return nil
 }

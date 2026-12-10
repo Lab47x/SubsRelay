@@ -34,3 +34,31 @@ func TestServerSecretDamaged(t *testing.T) {
 		t.Fatalf("the damaged file was replaced: %q", b)
 	}
 }
+
+// TestWriteFileAtomicCleansUp checks that a failed rename leaves no .tmp copy
+// behind, since a leftover copy of secrets.json would hold every provider key.
+func TestWriteFileAtomicCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "secrets.json")
+	// A non-empty folder at the target path makes the rename fail.
+	os.MkdirAll(filepath.Join(target, "x"), 0o700)
+	if err := writeFileAtomic(target, []byte(`{"k":"v"}`), 0o600); err == nil {
+		t.Fatal("rename onto a folder should fail")
+	}
+	if _, err := os.Stat(target + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temp copy left behind: %v", err)
+	}
+}
+
+func TestPrivatePathsCoverTempCopies(t *testing.T) {
+	t.Setenv("AGID_HOME", "/data/.agenticid")
+	have := map[string]bool{}
+	for _, p := range PrivatePaths() {
+		have[filepath.Base(p)] = true
+	}
+	for _, n := range []string{"secrets.json.tmp", "secret.tmp", "config.toml.tmp", "state.db-journal"} {
+		if !have[n] {
+			t.Errorf("PrivatePaths misses %s", n)
+		}
+	}
+}

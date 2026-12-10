@@ -84,7 +84,7 @@ Optional request headers for Claude Code and Codex models:
 | --- | --- |
 | `X-Agid-Session: <id>` | Continue a specific agent session (also `metadata.session_id` in the body). The response's `X-Agid-Session` header returns the id. |
 | `X-Agid-New-Session: true` | Always start a fresh session |
-| `X-Agid-Cwd: <path>` | Run in this folder; it must be inside the profile's folders |
+| `X-Agid-Cwd: <path>` | Run in this folder; it must be an absolute path inside the profile's folders. A resumed session keeps its own folder, so asking it for another one is refused. |
 | `X-Agid-Events: summary` | Stream tool activity as `delta.reasoning_content` |
 
 **Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt.
@@ -109,7 +109,7 @@ Keys are shown once and stored only as an HMAC. Each key has a **profile** that 
 | `workspace-write` | `acceptEdits`; adds Edit, Write | `workspace-write` sandbox | 2 at once, 60/h, 20 min |
 | `chat-only` | – | – | OpenRouter models only |
 
-Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Unattended runs never wait for a person: anything a profile does not allow is denied.
+Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Folders must be absolute paths; `~` stands for your home folder. Unattended runs never wait for a person: anything a profile does not allow is denied. `agid serve` and `agid doctor` check every profile's folders when they start, and warn about settings that let runs reach AgenticID's private files.
 
 ## Dashboard
 
@@ -149,9 +149,9 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 
 - Listens on `127.0.0.1:8787` by default. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
 - On a loopback address, requests must use `127.0.0.1`, `localhost`, `[::1]` or `host.docker.internal` with the server's port in the `Host` header; anything else gets 421. This stops web pages from reaching the server through DNS rebinding.
-- Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`; a profile with no tools gets none) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool.
-- A run folder that is AgenticID's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there; `agid setup` refuses such a working folder too. The default workspace inside the data folder is fine.
-- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, and `logs`), so API keys and the server secret stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models.
+- Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`; a profile with no tools gets none) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool; `agid doctor` and `agid serve` warn about such profiles.
+- A run folder that is AgenticID's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there. `agid setup`, `agid doctor` and `agid serve` check the workspace and every profile's folders, and the server will not start while one of them is refused. The default workspace inside the data folder is fine.
+- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, and `logs`), so API keys and the server secret stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models. A profile with `codex_sandbox = "danger-full-access"` runs without that deny list, and `agid doctor` warns about it.
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.

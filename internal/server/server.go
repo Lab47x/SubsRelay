@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -38,6 +38,7 @@ type Server struct {
 	Claude       provider.Agent
 	Codex        provider.Agent
 	OpenRouter   *provider.OpenRouter
+	Policy       *policy.Policy
 	Log          *slog.Logger
 	// ProviderStatus is shown on the dashboard; set by the caller at start.
 	ProviderStatus func(ctx context.Context) []ProviderInfo
@@ -48,7 +49,6 @@ type Server struct {
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
-	dataDir    string        // AgenticID's data folder, symlinks resolved
 }
 
 type sessionLock struct{ ch chan struct{} }
@@ -62,11 +62,11 @@ type ProviderInfo struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
-// New builds a server from config and secrets.
-func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets, log *slog.Logger) *Server {
-	s := &Server{Cfg: cfg, Store: st, ServerSecret: secret, Log: log,
+// New builds a server from config and secrets. pol is the run policy.
+func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets, pol *policy.Policy, log *slog.Logger) *Server {
+	s := &Server{Cfg: cfg, Store: st, ServerSecret: secret, Policy: pol, Log: log,
 		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
-		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond, dataDir: realPath(config.Home())}
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 	if cfg.Claude.Enabled {
 		env := map[string]string{}
 		if cfg.Claude.Auth == "api_key" {
@@ -79,20 +79,13 @@ func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets
 		if cfg.Codex.Auth == "api_key" {
 			env["CODEX_API_KEY"] = sec.CodexAPIKey
 		}
-		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env,
-			DenyRead: config.PrivatePaths(s.dataDir)}
+		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env}
 	}
 	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
 		s.OpenRouter = &provider.OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
 	}
 	return s
 }
-
-// realPath and within are config.RealPath and config.Within.
-var (
-	realPath = config.RealPath
-	within   = config.Within
-)
 
 func orDefault(v, d string) string {
 	if v == "" {
@@ -251,19 +244,6 @@ func (s *Server) ResolveModel(id string) (Model, bool) {
 	return Model{}, false
 }
 
-// Allowed reports whether a profile may use a model id.
-func Allowed(p config.Profile, id string) bool {
-	for _, pat := range p.Models {
-		if pat == "*" || pat == id {
-			return true
-		}
-		if pre, ok := strings.CutSuffix(pat, "*"); ok && strings.HasPrefix(id, pre) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed) {
 	type entry struct {
 		ID      string `json:"id"`
@@ -273,7 +253,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 	}
 	data := []entry{}
 	for _, m := range s.AllModels() {
-		if Allowed(a.Profile, m.ID) {
+		if policy.AllowsModel(a.Profile, m.ID) {
 			data = append(data, entry{m.ID, "model", 0, m.Provider})
 		}
 	}
@@ -310,7 +290,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		return
 	}
 	cl.rec.Provider = model.Provider
-	if !Allowed(a.Profile, model.ID) {
+	if !policy.AllowsModel(a.Profile, model.ID) {
 		s.fail(w, cl, 403, "permission_denied", fmt.Sprintf("This key's profile %q does not allow model %q.", a.Key.Profile, model.ID))
 		return
 	}
@@ -361,22 +341,23 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		s.fail(w, cl, 400, "invalid_request_error", "the last message must be a user message")
 		return
 	}
-	cwd, err := s.resolveCwd(r.Header.Get("X-Agid-Cwd"), a.Profile)
+	folder := r.Header.Get("X-Agid-Cwd")
+	grant, err := s.Policy.Grant(a.Profile, folder, "")
 	if err != nil {
-		s.fail(w, cl, 400, "invalid_request_error", err.Error())
+		s.denied(w, cl, err)
 		return
 	}
 
-	sess, status, msg := s.resolveSession(r, req, a, model, convo, cwd)
+	sess, status, msg := s.resolveSession(r, req, a, model, convo, grant.Folder)
 	if status != 0 {
 		s.fail(w, cl, status, "invalid_request_error", msg)
 		return
 	}
 	cl.rec.SessionID = sess.ID
-	// A resumed session keeps the folder it started in: check it against the
+	// A resumed session keeps the folder it started in, checked against the
 	// key's profile as it is now, which may have been narrowed since.
-	if _, err := s.resolveCwd(sess.Cwd, a.Profile); err != nil {
-		s.fail(w, cl, 403, "permission_denied", fmt.Sprintf("This session's folder %s is no longer allowed by the key's profile; start a new session with `x-agid-new-session: true`.", sess.Cwd))
+	if grant, err = s.Policy.Grant(a.Profile, folder, sess.Cwd); err != nil {
+		s.denied(w, cl, err)
 		return
 	}
 	unlock, ok := s.lockSession(r.Context(), sess.ID)
@@ -390,15 +371,7 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 	if sess.NativeID != "" {
 		prompt = convo[len(convo)-1].Text()
 	}
-	preq := provider.Request{
-		Model: model.Sub, Prompt: prompt, System: system, ResumeID: sess.NativeID, Cwd: sess.Cwd,
-		Timeout: time.Duration(a.Profile.TimeoutSeconds) * time.Second,
-		Permissions: provider.Permissions{
-			ClaudePermissionMode: a.Profile.ClaudePermissionMode,
-			ClaudeAllowedTools:   a.Profile.ClaudeAllowedTools,
-			CodexSandbox:         a.Profile.CodexSandbox,
-		},
-	}
+	preq := provider.Request{Model: model.Sub, Prompt: prompt, System: system, ResumeID: sess.NativeID, Grant: grant}
 	if req.ResponseFormat != nil && req.ResponseFormat.JSONSchema != nil && len(req.ResponseFormat.JSONSchema.Schema) > 0 {
 		preq.JSONSchema = string(req.ResponseFormat.JSONSchema.Schema)
 	}
@@ -511,42 +484,16 @@ func statusFor(typ string) int {
 	}
 }
 
-// resolveCwd checks the requested folder against the profile. A folder that
-// is AgenticID's data folder or contains it is refused, so a run cannot read
-// the secrets kept there; the default workspace inside it is fine.
-func (s *Server) resolveCwd(want string, p config.Profile) (string, error) {
-	dir, err := s.pickCwd(want, p)
-	if err != nil {
-		return "", err
+// denied reports a run the policy refused. A resumed session whose folder
+// the profile no longer allows is a permission error; the rest are bad
+// requests.
+func (s *Server) denied(w http.ResponseWriter, cl *callLog, err error) {
+	var d *policy.Denied
+	if errors.As(err, &d) && d.Kind == policy.Revoked {
+		s.fail(w, cl, 403, "permission_denied", d.Message)
+		return
 	}
-	if err := config.CheckRunFolderIn(dir, s.dataDir); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
-func (s *Server) pickCwd(want string, p config.Profile) (string, error) {
-	roots := p.Folders
-	if len(roots) == 0 {
-		roots = []string{s.Cfg.Workspace}
-	}
-	if want == "" {
-		dir := roots[0]
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", fmt.Errorf("cannot create workspace %s: %v", dir, err)
-		}
-		return dir, nil
-	}
-	abs := realPath(want)
-	for _, root := range roots {
-		if within(abs, realPath(root)) {
-			if st, err := os.Stat(abs); err != nil || !st.IsDir() {
-				return "", fmt.Errorf("x-agid-cwd %q is not a folder", want)
-			}
-			return abs, nil
-		}
-	}
-	return "", fmt.Errorf("x-agid-cwd %q is outside the folders this key's profile allows", want)
+	s.fail(w, cl, 400, "invalid_request_error", err.Error())
 }
 
 // resolveSession picks the explicit, matched or new session for a request.

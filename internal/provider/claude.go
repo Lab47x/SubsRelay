@@ -19,20 +19,24 @@ func (c *Claude) Name() string { return "claude-code" }
 // Args builds the command line for a request. Exported for tests.
 //
 // Every run uses Claude Code's restricted mode: built-in file tools stay in
-// the working folder, the folder's settings, hooks and MCP servers are not
+// the run folder, the folder's settings, hooks and MCP servers are not
 // loaded, and WebFetch and command tools are removed unless --tools names
-// them. --tools then limits the run to the profile's tools, and --allowedTools
+// them. --tools then limits the run to the grant's tools, and --allowedTools
 // pre-approves them for dontAsk. Needs Claude Code v2.1.259 or later (for
 // --permission-prompts; --restricted needs v2.1.248).
+//
+// Claude Code has no deny list: the grant's DenyRead stays out of reach
+// because the run folder never contains the data folder. The run policy
+// warns about profiles that add command tools, which give that up.
 func (c *Claude) Args(req Request) []string {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		"--restricted", "--strict-mcp-config"}
-	mode := req.Permissions.ClaudePermissionMode
+	mode := req.Grant.ClaudePermissionMode
 	if mode == "" {
 		mode = "dontAsk"
 	}
 	args = append(args, "--permission-mode", mode, "--permission-prompts", "none")
-	if tools := strings.Join(req.Permissions.ClaudeAllowedTools, ","); tools != "" {
+	if tools := strings.Join(req.Grant.ClaudeTools, ","); tools != "" {
 		args = append(args, "--tools", tools, "--allowedTools", tools)
 	} else {
 		args = append(args, "--tools", "") // no built-in tools at all
@@ -91,13 +95,10 @@ type claudeUsage struct {
 }
 
 func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
+	ctx, cancel := withTimeout(ctx, req.Grant.Timeout)
+	defer cancel()
 	p := &ClaudeParser{Emit: emit}
-	stderr, err := runJSONL(ctx, c.Binary, c.Args(req), req.Cwd, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
+	stderr, err := runJSONL(ctx, c.Binary, c.Args(req), req.Grant.Folder, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
 	return p.Finish(stderr, err)
 }
 

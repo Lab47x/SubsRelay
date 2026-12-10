@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -72,6 +73,7 @@ func (f *fakeAgent) last() provider.Request {
 
 type env struct {
 	t        *testing.T
+	dir      string // temp folder holding the data folder and the workspace
 	srv      *Server
 	ts       *httptest.Server
 	claude   *fakeAgent
@@ -102,7 +104,8 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 		mutate(cfg)
 	}
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	s := New(cfg, st, secret, &config.Secrets{OpenRouterKey: "or-key"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pol := policy.New(cfg, filepath.Join(dir, ".agenticid"))
+	s := New(cfg, st, secret, &config.Secrets{OpenRouterKey: "or-key"}, pol, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	fa := &fakeAgent{name: "claude-code"}
 	s.Claude = fa
 	s.loginDelay = 0
@@ -116,7 +119,7 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, srv: s, ts: ts, claude: fa, key: full, store: st, upstream: upstream}
+	return &env{t: t, dir: dir, srv: s, ts: ts, claude: fa, key: full, store: st, upstream: upstream}
 }
 
 func fakeOpenRouter(w http.ResponseWriter, r *http.Request) {
@@ -399,22 +402,41 @@ func TestOpenRouterForward(t *testing.T) {
 	}
 }
 
-func TestCwdInsideWorkspace(t *testing.T) {
+// TestRunFolder checks that the run policy's folder reaches the agent and
+// that its refusals map to HTTP statuses. The rules themselves are tested in
+// the policy package.
+func TestRunFolder(t *testing.T) {
 	e := newEnv(t, nil)
 	sub := filepath.Join(e.srv.Cfg.Workspace, "proj")
 	os.MkdirAll(sub, 0o700)
-	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")},
-		map[string]string{"X-Agid-Cwd": sub})
-	if r.StatusCode != 200 {
-		t.Fatalf("status %d", r.StatusCode)
+	chat := func(hdr map[string]string) (int, map[string]any) {
+		r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}, hdr)
+		return r.StatusCode, decode(t, r)
 	}
-	if got, _ := filepath.EvalSymlinks(sub); e.claude.last().Cwd != got {
-		t.Fatalf("cwd = %q want %q", e.claude.last().Cwd, got)
+	if code, m := chat(map[string]string{"X-Agid-Cwd": sub, "X-Agid-Session": "ses-a"}); code != 200 {
+		t.Fatalf("folder inside the workspace: %d %v", code, m)
 	}
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")},
-		map[string]string{"X-Agid-Cwd": filepath.Join(e.srv.Cfg.Workspace, "..")})
-	if r.StatusCode != 400 {
-		t.Fatalf("escape: %d", r.StatusCode)
+	if got, _ := filepath.EvalSymlinks(sub); e.claude.last().Grant.Folder != got {
+		t.Fatalf("folder = %q want %q", e.claude.last().Grant.Folder, got)
+	}
+	if code, _ := chat(map[string]string{"X-Agid-Cwd": filepath.Join(e.srv.Cfg.Workspace, "..")}); code != 400 {
+		t.Fatalf("escape: %d, want 400", code)
+	}
+	if code, _ := chat(map[string]string{"X-Agid-Cwd": e.srv.Cfg.Workspace, "X-Agid-Session": "ses-a"}); code != 400 {
+		t.Fatalf("resumed session asked for another folder: %d, want 400", code)
+	}
+	// A folder holding the data folder is refused.
+	p := e.srv.Cfg.Profiles["readonly"]
+	p.Folders = []string{e.dir}
+	e.srv.Cfg.Profiles["readonly"] = p
+	if code, m := chat(map[string]string{"X-Agid-New-Session": "true"}); code != 400 || !strings.Contains(fmt.Sprint(m), "data folder") {
+		t.Fatalf("folder holding the data folder: %d %v, want 400", code, m)
+	}
+	// A resumed session whose folder the profile no longer allows is a 403.
+	p.Folders = []string{t.TempDir()}
+	e.srv.Cfg.Profiles["readonly"] = p
+	if code, _ := chat(map[string]string{"X-Agid-Session": "ses-a"}); code != 403 {
+		t.Fatalf("resume outside the profile's folders: %d, want 403", code)
 	}
 }
 
@@ -579,24 +601,6 @@ func TestPasswordLoginLimitedWithoutPassword(t *testing.T) {
 	}
 }
 
-func TestResumedSessionRechecksFolder(t *testing.T) {
-	e := newEnv(t, nil)
-	hdr := map[string]string{"X-Agid-Session": "ses-folder"}
-	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}, hdr)
-	if r.StatusCode != 200 {
-		t.Fatalf("first turn: %d", r.StatusCode)
-	}
-	other := t.TempDir()
-	p := e.srv.Cfg.Profiles["readonly"]
-	p.Folders = []string{other}
-	e.srv.Cfg.Profiles["readonly"] = p
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "again")}, hdr)
-	m := decode(t, r)
-	if r.StatusCode != 403 {
-		t.Fatalf("resume outside the profile's folders: %d %v, want 403", r.StatusCode, m)
-	}
-}
-
 // TestHourlyLimitIgnoresRejections checks that calls the hourly limit turned
 // away do not count toward it, so a retrying client recovers.
 func TestHourlyLimitIgnoresRejections(t *testing.T) {
@@ -644,67 +648,5 @@ func TestStreamedReplyResumesSession(t *testing.T) {
 	}
 	if got := e.claude.last().Prompt; got != "next" {
 		t.Fatalf("second turn prompt = %q, want only the new message", got)
-	}
-}
-
-// TestCwdContainingDataFolder checks that a run folder that contains the data
-// folder is refused, with and without X-Agid-Cwd, while the default
-// workspace inside the data folder still works.
-func TestCwdContainingDataFolder(t *testing.T) {
-	parent := t.TempDir()
-	data := filepath.Join(parent, ".agenticid")
-	os.MkdirAll(data, 0o700)
-	e := newEnv(t, func(c *config.Config) {
-		p := c.Profiles["readonly"]
-		p.Folders = []string{parent}
-		c.Profiles["readonly"] = p
-	})
-	e.srv.dataDir = realPath(data)
-	body := map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}
-	for _, hdr := range []map[string]string{nil, {"X-Agid-Cwd": parent}} {
-		r := e.do("POST", "/v1/chat/completions", e.key, body, hdr)
-		m := decode(t, r)
-		if r.StatusCode != 400 {
-			t.Fatalf("folder containing the data folder (%v): %d %v, want 400", hdr, r.StatusCode, m)
-		}
-	}
-	// The default workspace inside the data folder is allowed.
-	p := e.srv.Cfg.Profiles["readonly"]
-	p.Folders = nil
-	e.srv.Cfg.Profiles["readonly"] = p
-	e.srv.Cfg.Workspace = filepath.Join(data, "workspace")
-	r := e.do("POST", "/v1/chat/completions", e.key, body, map[string]string{"X-Agid-New-Session": "true"})
-	r.Body.Close()
-	if r.StatusCode != 200 {
-		t.Fatalf("default workspace inside the data folder: %d, want 200", r.StatusCode)
-	}
-}
-
-// TestCodexDeniesPrivateFilesOnly checks that Codex is denied AgenticID's
-// private files rather than the whole data folder, so the default workspace
-// inside the data folder stays usable (a deny on the folder stops Codex's
-// read-only runs from starting there).
-func TestCodexDeniesPrivateFilesOnly(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("AGID_HOME", home)
-	cfg := config.Default()
-	cfg.Codex.Enabled = true
-	s := New(cfg, nil, nil, &config.Secrets{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	deny := s.Codex.(*provider.Codex).DenyRead
-	want := map[string]bool{}
-	for _, n := range []string{"config.toml", "secret", "secrets.json", "config.toml.tmp", "secret.tmp", "secrets.json.tmp",
-		"state.db", "state.db-wal", "state.db-shm", "state.db-journal", "logs"} {
-		want[filepath.Join(realPath(home), n)] = true
-	}
-	if len(deny) != len(want) {
-		t.Fatalf("DenyRead = %v", deny)
-	}
-	for _, d := range deny {
-		if !want[d] {
-			t.Errorf("unexpected deny entry %s", d)
-		}
-		if within(realPath(cfg.Workspace), d) {
-			t.Errorf("deny entry %s covers the default workspace %s", d, cfg.Workspace)
-		}
 	}
 }

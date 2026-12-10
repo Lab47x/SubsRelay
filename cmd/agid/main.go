@@ -24,6 +24,7 @@ import (
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
@@ -206,6 +207,10 @@ func serve(ctx context.Context, args []string) error {
 	if len(cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is enabled; run `agid setup`")
 	}
+	pol := policy.New(cfg, config.Home())
+	if err := pol.CheckConfig(); err != nil {
+		return fmt.Errorf("%s: %w", config.Path("config.toml"), err)
+	}
 	host, _, err := net.SplitHostPort(cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen address %q: %w", cfg.Listen, err)
@@ -221,7 +226,10 @@ func serve(ctx context.Context, args []string) error {
 		handler = slog.NewJSONHandler(os.Stderr, nil)
 	}
 	log := slog.New(handler)
-	srv := server.New(cfg, st, secret, sec, log)
+	for _, w := range pol.Warnings() {
+		log.Warn(w)
+	}
+	srv := server.New(cfg, st, secret, sec, pol, log)
 	srv.ProviderStatus = func(ctx context.Context) []server.ProviderInfo {
 		c := setup.DetectClaude(ctx, cfg.Claude.Binary)
 		x := setup.DetectCodex(ctx, cfg.Codex.Binary)
@@ -295,6 +303,14 @@ func doctor(ctx context.Context) error {
 	fmt.Printf("  %s %-12s %-4s %d models\n", orMark, "OpenRouter", map[bool]string{true: "on", false: "off"}[cfg.OpenRouter.Enabled], len(cfg.OpenRouter.Models))
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
 	fmt.Println("  workspace ", cfg.Workspace)
+	pol := policy.New(cfg, config.Home())
+	folderErr := pol.CheckConfig()
+	if folderErr != nil {
+		fmt.Println("  " + bad + " run folders: " + strings.ReplaceAll(folderErr.Error(), "\n", "\n      "))
+	}
+	for _, w := range pol.Warnings() {
+		fmt.Println("  ! " + w)
+	}
 	if len(cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is enabled")
 	}
@@ -304,6 +320,9 @@ func doctor(ctx context.Context) error {
 		fmt.Println("  " + ok + " server is running")
 	} else {
 		fmt.Println("  " + bad + " server is not running: start it with `agid serve` or `agid service install`")
+	}
+	if folderErr != nil {
+		return errors.New("fix the run folders in config.toml; the server will not start until then")
 	}
 	return nil
 }

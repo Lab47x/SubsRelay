@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/store"
@@ -69,6 +70,9 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+
+// policy is the run policy for the configuration being edited.
+func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
 	w.claude = DetectClaude(w.ctx, w.cfg.Claude.Binary)
@@ -161,6 +165,9 @@ func (w *Wizard) runInteractive() error {
 
 	if err := w.askServer(); err != nil {
 		return err
+	}
+	if err := w.policy().CheckConfig(); err != nil {
+		return fmt.Errorf("config.toml: %w", err)
 	}
 	if err := w.cfg.Save(); err != nil {
 		return err
@@ -401,7 +408,7 @@ func (w *Wizard) askServer() error {
 		huh.NewGroup(
 			huh.NewInput().Title("Working folder for agent runs").
 				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws).
-				Validate(func(s string) error { return config.CheckRunFolder(strings.TrimSpace(s)) }),
+				Validate(func(s string) error { return w.policy().CheckFolder(s) }),
 			huh.NewSelect[string]().Title("Who can reach the API?").Options(
 				huh.NewOption("Only this computer (127.0.0.1:8787, recommended)", "local"),
 				huh.NewOption("Another address (for example a Docker network or LAN, needs TLS)", "custom"),
@@ -419,7 +426,7 @@ func (w *Wizard) askServer() error {
 	).WithShowHelp(true).Run(); err != nil {
 		return err
 	}
-	if abs, err := filepath.Abs(strings.TrimSpace(ws)); err == nil {
+	if abs, err := filepath.Abs(policy.ExpandHome(strings.TrimSpace(ws))); err == nil {
 		w.cfg.Workspace = abs
 	}
 	if mode == "local" {
@@ -443,8 +450,11 @@ func (w *Wizard) testProviders() {
 		return
 	}
 	defer st.Close()
-	prof := config.DefaultProfiles()["readonly"]
-	perms := provider.Permissions{ClaudePermissionMode: prof.ClaudePermissionMode, ClaudeAllowedTools: prof.ClaudeAllowedTools, CodexSandbox: prof.CodexSandbox}
+	grant, err := w.policy().Grant(config.DefaultProfiles()["readonly"], "", "")
+	if err != nil {
+		say("  %s %v", badS, err)
+		return
+	}
 	test := func(label string, a provider.Agent) {
 		if a == nil {
 			return
@@ -452,7 +462,7 @@ func (w *Wizard) testProviders() {
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(w.ctx, 3*time.Minute)
 		defer cancel()
-		res, err := a.Run(ctx, provider.Request{Prompt: "Reply with exactly one word: ready", Cwd: w.cfg.Workspace, Permissions: perms}, func(provider.Event) {})
+		res, err := a.Run(ctx, provider.Request{Prompt: "Reply with exactly one word: ready", Grant: grant}, func(provider.Event) {})
 		if err != nil {
 			say("  %s %-11s %v", badS, label, err)
 			return
@@ -476,7 +486,7 @@ func (w *Wizard) server() (*server.Server, *store.Store, error) {
 		st.Close()
 		return nil, nil, err
 	}
-	return server.New(w.cfg, st, secret, w.sec, slog.Default()), st, nil
+	return server.New(w.cfg, st, secret, w.sec, w.policy(), slog.Default()), st, nil
 }
 
 func (w *Wizard) firstKey() error {
@@ -599,10 +609,10 @@ func (w *Wizard) runNonInteractive() error {
 		want = map[string]bool{"claude-code": true, "codex": true, "openrouter": env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
-		w.cfg.Workspace = v
+		w.cfg.Workspace = policy.ExpandHome(v)
 	}
-	if err := config.CheckRunFolder(w.cfg.Workspace); err != nil {
-		return err
+	if err := w.policy().CheckConfig(); err != nil {
+		return fmt.Errorf("config.toml: %w", err)
 	}
 	install := env("AGID_INSTALL") == "1"
 	w.detect()

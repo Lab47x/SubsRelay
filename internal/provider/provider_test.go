@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/policy"
 )
 
 func collect() (*[]Event, func(Event)) {
@@ -66,7 +67,7 @@ func TestClaudeParserAuthError(t *testing.T) {
 func TestClaudeArgs(t *testing.T) {
 	c := &Claude{Binary: "claude"}
 	args := strings.Join(c.Args(Request{Model: "opus", ResumeID: "abc", System: "be brief",
-		Permissions: Permissions{ClaudePermissionMode: "acceptEdits", ClaudeAllowedTools: []string{"Read", "Edit"}}}), " ")
+		Grant: policy.Grant{ClaudePermissionMode: "acceptEdits", ClaudeTools: []string{"Read", "Edit"}}}), " ")
 	for _, want := range []string{"-p", "--output-format stream-json", "--permission-mode acceptEdits", "--permission-prompts none",
 		"--allowedTools Read,Edit", "--model opus", "--resume abc", "--append-system-prompt be brief"} {
 		if !strings.Contains(args, want) {
@@ -84,8 +85,8 @@ func TestClaudeArgs(t *testing.T) {
 func TestClaudeArgsRestricted(t *testing.T) {
 	for _, name := range []string{"readonly", "workspace-write"} {
 		prof := config.DefaultProfiles()[name]
-		args := (&Claude{Binary: "claude"}).Args(Request{Permissions: Permissions{
-			ClaudePermissionMode: prof.ClaudePermissionMode, ClaudeAllowedTools: prof.ClaudeAllowedTools}})
+		args := (&Claude{Binary: "claude"}).Args(Request{Grant: policy.Grant{
+			ClaudePermissionMode: prof.ClaudePermissionMode, ClaudeTools: prof.ClaudeAllowedTools}})
 		flags := map[string]string{}
 		for i, a := range args {
 			if strings.HasPrefix(a, "--") {
@@ -179,19 +180,20 @@ func TestCodexParserFailure(t *testing.T) {
 
 func TestCodexArgsResume(t *testing.T) {
 	c := &Codex{Binary: "codex"}
-	args := c.Args(Request{ResumeID: "th-1", Cwd: "/w", Permissions: Permissions{CodexSandbox: "workspace-write"}}, "")
+	args := c.Args(Request{ResumeID: "th-1", Grant: policy.Grant{Folder: "/w", CodexSandbox: "workspace-write"}}, "")
 	got := strings.Join(args, " ")
 	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -C /w resume th-1 -" {
 		t.Fatalf("args = %q", got)
 	}
 }
 
-// TestCodexArgsDenyRead checks that the data folder is denied through a
-// permissions profile built on the matching built-in sandbox.
+// TestCodexArgsDenyRead checks that the grant's private files are denied
+// through a permissions profile built on the matching built-in sandbox.
 func TestCodexArgsDenyRead(t *testing.T) {
-	c := &Codex{Binary: "codex", DenyRead: []string{"/home/u/.agenticid"}}
+	c := &Codex{Binary: "codex"}
+	deny := []string{"/home/u/.agenticid"}
 	for sandbox, base := range map[string]string{"read-only": ":read-only", "workspace-write": ":workspace", "": ":read-only"} {
-		args := c.Args(Request{Cwd: "/w", Permissions: Permissions{CodexSandbox: sandbox}}, "")
+		args := c.Args(Request{Grant: policy.Grant{Folder: "/w", CodexSandbox: sandbox, DenyRead: deny}}, "")
 		got := strings.Join(args, " ")
 		want := `exec --json --skip-git-repo-check -c default_permissions="agid" ` +
 			`-c permissions.agid={extends="` + base + `", filesystem={"/home/u/.agenticid"="deny"}} -C /w -`
@@ -204,14 +206,14 @@ func TestCodexArgsDenyRead(t *testing.T) {
 	}
 	// A run folder inside the data folder needs no extra entry: only the
 	// private files are denied, so the folder itself stays readable.
-	files := &Codex{Binary: "codex", DenyRead: []string{"/home/u/.agenticid/secrets.json", "/home/u/.agenticid/secret"}}
-	got := strings.Join(files.Args(Request{Cwd: "/home/u/.agenticid/workspace"}, ""), " ")
+	files := policy.Grant{Folder: "/home/u/.agenticid/workspace", DenyRead: []string{"/home/u/.agenticid/secrets.json", "/home/u/.agenticid/secret"}}
+	got := strings.Join(c.Args(Request{Grant: files}, ""), " ")
 	if !strings.Contains(got, `filesystem={"/home/u/.agenticid/secrets.json"="deny", "/home/u/.agenticid/secret"="deny"}`) ||
 		strings.Contains(got, `"/home/u/.agenticid/workspace"=`) {
 		t.Errorf("workspace inside the data folder: %s", got)
 	}
 	// danger-full-access cannot be extended; it keeps the legacy flag.
-	got = strings.Join(c.Args(Request{Permissions: Permissions{CodexSandbox: "danger-full-access"}}, ""), " ")
+	got = strings.Join(c.Args(Request{Grant: policy.Grant{CodexSandbox: "danger-full-access", DenyRead: deny}}, ""), " ")
 	if !strings.Contains(got, "--sandbox danger-full-access") || strings.Contains(got, "default_permissions") {
 		t.Errorf("danger-full-access: %q", got)
 	}
@@ -244,8 +246,8 @@ func TestCodexVersionGate(t *testing.T) {
 		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '" + tc.version + "'; exit 0; fi\ncat >/dev/null\ncat " + out + "\n"
 		bin := filepath.Join(dir, "codex")
 		os.WriteFile(bin, []byte(script), 0o755)
-		c := &Codex{Binary: bin, DenyRead: []string{dir}}
-		res, err := c.Run(context.Background(), Request{Prompt: "hi", Cwd: dir}, func(Event) {})
+		c := &Codex{Binary: bin}
+		res, err := c.Run(context.Background(), Request{Prompt: "hi", Grant: policy.Grant{Folder: dir, DenyRead: []string{dir}}}, func(Event) {})
 		if tc.ok && (err != nil || res.Text == "") {
 			t.Errorf("%s: %v", tc.version, err)
 		}
@@ -271,7 +273,7 @@ func TestClaudeRunWithFakeCLI(t *testing.T) {
 	bin := filepath.Join(dir, "claude")
 	os.WriteFile(bin, []byte(script), 0o755)
 	c := &Claude{Binary: bin}
-	res, err := c.Run(context.Background(), Request{Prompt: "hi there", Cwd: dir}, func(Event) {})
+	res, err := c.Run(context.Background(), Request{Prompt: "hi there", Grant: policy.Grant{Folder: dir}}, func(Event) {})
 	if err != nil {
 		t.Fatal(err)
 	}

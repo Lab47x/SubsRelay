@@ -1,0 +1,198 @@
+package policy
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lab47x/agenticid/internal/config"
+)
+
+// layout is a home folder holding AgenticID's data folder, its default
+// workspace, and two project folders.
+type layout struct {
+	home, data, workspace, projA, projB string
+}
+
+func newLayout(t *testing.T) layout {
+	t.Helper()
+	home := RealPath(t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	l := layout{home: home, data: filepath.Join(home, ".agenticid"), projA: filepath.Join(home, "a"), projB: filepath.Join(home, "b")}
+	l.workspace = filepath.Join(l.data, "workspace")
+	for _, d := range []string{l.data, l.projA, l.projB} {
+		os.MkdirAll(d, 0o700)
+	}
+	return l
+}
+
+func (l layout) policy(folders ...string) (*Policy, config.Profile) {
+	cfg := config.Default()
+	cfg.Workspace = l.workspace
+	prof := cfg.Profiles["readonly"]
+	prof.Folders = folders
+	cfg.Profiles["readonly"] = prof
+	return New(cfg, l.data), prof
+}
+
+func kindOf(err error) (Kind, bool) {
+	var d *Denied
+	if errors.As(err, &d) {
+		return d.Kind, true
+	}
+	return 0, false
+}
+
+// TestGrant is the run policy's table: which folder a run gets, and why one
+// is refused, for new and resumed sessions.
+func TestGrant(t *testing.T) {
+	l := newLayout(t)
+	link := filepath.Join(t.TempDir(), "link-to-home")
+	symlinks := os.Symlink(l.home, link) == nil
+	file := filepath.Join(l.projA, "notes.txt")
+	os.WriteFile(file, []byte("x"), 0o600)
+	os.MkdirAll(filepath.Join(l.projA, "sub"), 0o700)
+
+	cases := []struct {
+		name    string
+		folders []string
+		folder  string // X-Agid-Cwd
+		resumed string // the session's folder
+		want    string // granted folder, or ""
+		kind    Kind   // refusal kind when want is ""
+	}{
+		{name: "default workspace inside the data folder", want: l.workspace},
+		{name: "first profile folder", folders: []string{l.projA, l.projB}, want: l.projA},
+		{name: "requested subfolder", folders: []string{l.projA}, folder: filepath.Join(l.projA, "sub"), want: filepath.Join(l.projA, "sub")},
+		{name: "second root", folders: []string{l.projA, l.projB}, folder: l.projB, want: l.projB},
+		{name: "~ expands", folders: []string{"~/a"}, folder: "~/a/sub", want: filepath.Join(l.projA, "sub")},
+		{name: "escape with ..", folders: []string{l.projA}, folder: filepath.Join(l.projA, ".."), kind: Outside},
+		{name: "relative folder", folders: []string{l.projA}, folder: "a", kind: Outside},
+		{name: "a file", folders: []string{l.projA}, folder: file, kind: NotFolder},
+		{name: "missing folder", folders: []string{l.projA}, folder: filepath.Join(l.projA, "nope"), kind: NotFolder},
+		{name: "home holds the data folder", folders: []string{l.home}, kind: HoldsData},
+		{name: "~ holds the data folder", folders: []string{"~"}, kind: HoldsData},
+		{name: "asked for home", folders: []string{l.home}, folder: l.home, kind: HoldsData},
+		{name: "the data folder itself", folders: []string{l.data}, folder: l.data, kind: HoldsData},
+		{name: "resume keeps its folder", folders: []string{l.projA, l.projB}, resumed: l.projB, want: l.projB},
+		{name: "resume, same folder asked", folders: []string{l.projA}, resumed: l.projA, folder: l.projA, want: l.projA},
+		{name: "resume, other folder asked", folders: []string{l.projA, l.projB}, resumed: l.projA, folder: l.projB, kind: Moved},
+		{name: "resume after the profile narrowed", folders: []string{l.projB}, resumed: l.projA, kind: Revoked},
+		{name: "resume after the folder was removed", folders: []string{l.projA}, resumed: filepath.Join(l.projA, "gone"), kind: NotFolder},
+	}
+	if symlinks {
+		cases = append(cases, struct {
+			name    string
+			folders []string
+			folder  string
+			resumed string
+			want    string
+			kind    Kind
+		}{name: "symlink to home", folders: []string{link}, kind: HoldsData})
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pol, prof := l.policy(c.folders...)
+			g, err := pol.Grant(prof, c.folder, c.resumed)
+			if c.want != "" {
+				if err != nil || g.Folder != RealPath(c.want) {
+					t.Fatalf("Grant = %q, %v; want %q", g.Folder, err, c.want)
+				}
+				return
+			}
+			if k, ok := kindOf(err); !ok || k != c.kind {
+				t.Fatalf("Grant = %q, %v; want refusal kind %d", g.Folder, err, c.kind)
+			}
+		})
+	}
+}
+
+// TestGrantCarriesProfile checks the grant's tools, sandbox, time limit and
+// deny list, and the defaults for an empty profile.
+func TestGrantCarriesProfile(t *testing.T) {
+	l := newLayout(t)
+	pol, prof := l.policy()
+	g, err := pol.Grant(prof, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.ClaudePermissionMode != "dontAsk" || g.CodexSandbox != "read-only" || g.Timeout != 600*time.Second ||
+		!slices.Equal(g.ClaudeTools, prof.ClaudeAllowedTools) {
+		t.Fatalf("grant = %+v", g)
+	}
+	want := config.PrivatePaths(RealPath(l.data))
+	if !slices.Equal(g.DenyRead, want) {
+		t.Fatalf("DenyRead = %v, want %v", g.DenyRead, want)
+	}
+	// Only the private files are denied, never a folder holding the run
+	// folder: Codex will not start read-only runs inside a denied folder.
+	for _, d := range g.DenyRead {
+		if Within(g.Folder, d) {
+			t.Errorf("deny entry %s covers the run folder %s", d, g.Folder)
+		}
+	}
+	empty, err := pol.Grant(config.Profile{}, "", "")
+	if err != nil || empty.ClaudePermissionMode != "dontAsk" || empty.CodexSandbox != "read-only" || len(empty.ClaudeTools) != 0 || empty.Timeout != 0 {
+		t.Fatalf("empty profile grant = %+v, %v", empty, err)
+	}
+}
+
+// TestCheckConfig checks that setup and the server refuse a configuration
+// with a folder no run could use, before any run.
+func TestCheckConfig(t *testing.T) {
+	l := newLayout(t)
+	pol, _ := l.policy(l.projA)
+	if err := pol.CheckConfig(); err != nil {
+		t.Fatalf("good config: %v", err)
+	}
+	for _, bad := range [][]string{{"~"}, {l.home}, {"projects"}, {l.projA, l.data}} {
+		pol, _ := l.policy(bad...)
+		err := pol.CheckConfig()
+		if err == nil || !strings.Contains(err.Error(), `profile "readonly"`) {
+			t.Errorf("folders %q: %v, want a refusal naming the profile", bad, err)
+		}
+	}
+	pol, _ = l.policy()
+	pol.cfg.Workspace = l.home
+	if err := pol.CheckConfig(); err == nil || !strings.Contains(err.Error(), "workspace") {
+		t.Errorf("workspace = home: %v, want a refusal", err)
+	}
+	if err := pol.CheckFolder("~/a"); err != nil {
+		t.Errorf("CheckFolder(~/a) = %v", err)
+	}
+}
+
+func TestWarnings(t *testing.T) {
+	l := newLayout(t)
+	pol, _ := l.policy()
+	if w := pol.Warnings(); len(w) != 0 {
+		t.Fatalf("built-in profiles: %v, want none", w)
+	}
+	pol.cfg.Profiles["shell"] = config.Profile{Models: []string{"claude-code/*"}, ClaudeAllowedTools: []string{"Read", "Bash(git:*)"}, CodexSandbox: "danger-full-access"}
+	pol.cfg.Profiles["full"] = config.Profile{Models: []string{"*"}, CodexSandbox: "danger-full-access"}
+	pol.cfg.Profiles["chat"] = config.Profile{Models: []string{"openrouter/*"}, ClaudeAllowedTools: []string{"Bash"}}
+	w := strings.Join(pol.Warnings(), "\n")
+	if !strings.Contains(w, `profile "shell" lets Claude Code run Bash(git:*)`) || !strings.Contains(w, `profile "full" runs Codex with danger-full-access`) {
+		t.Fatalf("warnings:\n%s", w)
+	}
+	if strings.Contains(w, `"chat"`) || strings.Contains(w, `profile "shell" runs Codex`) {
+		t.Fatalf("warned about a provider the profile cannot use:\n%s", w)
+	}
+}
+
+func TestAllowsModel(t *testing.T) {
+	p := config.Profile{Models: []string{"openrouter/*", "claude-code/sonnet"}}
+	for id, want := range map[string]bool{"openrouter/x/y": true, "claude-code/sonnet": true, "claude-code": false, "codex": false} {
+		if AllowsModel(p, id) != want {
+			t.Errorf("AllowsModel(%q) = %v", id, !want)
+		}
+	}
+	if !AllowsModel(config.Profile{Models: []string{"*"}}, "codex/o3") {
+		t.Error("* should allow everything")
+	}
+}

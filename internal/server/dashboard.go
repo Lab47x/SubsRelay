@@ -310,11 +310,11 @@ func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 		list = s.ProviderStatus(ctx)
 	}
 	var orInfo *provider.KeyInfo
-	if s.OpenRouter != nil {
-		orInfo, _ = s.OpenRouter.CheckKey(ctx)
+	if or := s.Providers.OpenRouter(); or != nil {
+		orInfo, _ = or.CheckKey(ctx)
 	}
 	models := []map[string]string{}
-	for _, m := range s.AllModels() {
+	for _, m := range s.Providers.Models() {
 		models = append(models, map[string]string{"id": m.ID, "provider": m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"providers": list, "openrouter_key": orInfo, "models": models,

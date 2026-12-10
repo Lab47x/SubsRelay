@@ -27,7 +27,9 @@ func (o *OpenRouter) client() *http.Client {
 	return &http.Client{Timeout: 0}
 }
 
-// ForwardResult describes a forwarded call for the request log.
+// ForwardResult describes a forwarded call for the request log. When ErrType
+// is set, nothing was written to the client: the caller reports the error in
+// its own format.
 type ForwardResult struct {
 	Status   int
 	Usage    Usage
@@ -39,6 +41,7 @@ type ForwardResult struct {
 
 // Forward sends body (an OpenAI chat request) with its model replaced by
 // upstreamModel, and writes OpenRouter's answer to w, streaming if asked.
+// Failures before the answer starts are returned, not written.
 func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, upstreamModel string) ForwardResult {
 	start := time.Now()
 	body["model"] = upstreamModel
@@ -148,8 +151,7 @@ func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body ma
 	return res
 }
 
-func (o *OpenRouter) fail(w http.ResponseWriter, status int, typ, msg string) ForwardResult {
-	WriteOpenAIError(w, status, typ, msg)
+func (o *OpenRouter) fail(_ http.ResponseWriter, status int, typ, msg string) ForwardResult {
 	return ForwardResult{Status: status, ErrType: typ, ErrMsg: msg}
 }
 
@@ -187,15 +189,6 @@ func extractErrorMessage(b []byte) string {
 		s = s[:300]
 	}
 	return s
-}
-
-// WriteOpenAIError writes an OpenAI-style error body.
-func WriteOpenAIError(w http.ResponseWriter, status int, typ, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{"message": msg, "type": typ, "code": typ},
-	})
 }
 
 // ORModel is an entry of OpenRouter's model list.

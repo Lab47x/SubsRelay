@@ -35,10 +35,8 @@ type Server struct {
 	Cfg          *config.Config
 	Store        *store.Store
 	ServerSecret []byte
-	Claude       provider.Agent
-	Codex        provider.Agent
-	OpenRouter   *provider.OpenRouter
 	Policy       *policy.Policy
+	Providers    *provider.Registry
 	Log          *slog.Logger
 	// ProviderStatus is shown on the dashboard; set by the caller at start.
 	ProviderStatus func(ctx context.Context) []ProviderInfo
@@ -62,36 +60,21 @@ type ProviderInfo struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
-// New builds a server from config and secrets. pol is the run policy.
-func New(cfg *config.Config, st *store.Store, secret []byte, sec *config.Secrets, pol *policy.Policy, log *slog.Logger) *Server {
-	s := &Server{Cfg: cfg, Store: st, ServerSecret: secret, Policy: pol, Log: log,
-		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
-		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
-	if cfg.Claude.Enabled {
-		env := map[string]string{}
-		if cfg.Claude.Auth == "api_key" {
-			env["ANTHROPIC_API_KEY"] = sec.AnthropicAPIKey
-		}
-		s.Claude = &provider.Claude{Binary: orDefault(cfg.Claude.Binary, "claude"), ExtraArgs: cfg.Claude.ExtraArgs, ExtraEnv: env}
-	}
-	if cfg.Codex.Enabled {
-		env := map[string]string{}
-		if cfg.Codex.Auth == "api_key" {
-			env["CODEX_API_KEY"] = sec.CodexAPIKey
-		}
-		s.Codex = &provider.Codex{Binary: orDefault(cfg.Codex.Binary, "codex"), ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: env}
-	}
-	if cfg.OpenRouter.Enabled && sec.OpenRouterKey != "" {
-		s.OpenRouter = &provider.OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
-	}
-	return s
+// Options are what a server is built from.
+type Options struct {
+	Config    *config.Config
+	Store     *store.Store
+	Secret    []byte             // the server secret that hashes API keys
+	Policy    *policy.Policy     // what agent runs may touch
+	Providers *provider.Registry // the providers and their model ids
+	Log       *slog.Logger
 }
 
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
+// New builds a server.
+func New(o Options) *Server {
+	return &Server{Cfg: o.Config, Store: o.Store, ServerSecret: o.Secret, Policy: o.Policy, Providers: o.Providers, Log: o.Log,
+		inFlight: map[string]int{}, locks: map[string]*sessionLock{},
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
 // Handler returns the HTTP routes.
@@ -173,21 +156,21 @@ func (s *Server) withKey(h keyHandler) http.HandlerFunc {
 		}
 		id, secret, err := keys.Parse(raw)
 		if err != nil {
-			provider.WriteOpenAIError(w, 401, "invalid_api_key", "Missing or malformed API key. Send `Authorization: Bearer agid_sk_...`.")
+			writeError(w, 401, "invalid_api_key", "Missing or malformed API key. Send `Authorization: Bearer agid_sk_...`.")
 			return
 		}
 		k, err := s.Store.GetKey(id)
 		if err != nil || !keys.Equal(k.Hash, keys.Hash(s.ServerSecret, secret)) {
-			provider.WriteOpenAIError(w, 401, "invalid_api_key", "Unknown API key.")
+			writeError(w, 401, "invalid_api_key", "Unknown API key.")
 			return
 		}
 		if !k.Active(time.Now()) {
-			provider.WriteOpenAIError(w, 401, "invalid_api_key", "This API key was revoked or has expired.")
+			writeError(w, 401, "invalid_api_key", "This API key was revoked or has expired.")
 			return
 		}
 		prof, ok := s.Cfg.Profiles[k.Profile]
 		if !ok {
-			provider.WriteOpenAIError(w, 403, "permission_denied", fmt.Sprintf("Profile %q no longer exists; edit the key's profile.", k.Profile))
+			writeError(w, 403, "permission_denied", fmt.Sprintf("Profile %q no longer exists; edit the key's profile.", k.Profile))
 			return
 		}
 		s.Store.TouchKey(k.ID)
@@ -197,53 +180,6 @@ func (s *Server) withKey(h keyHandler) http.HandlerFunc {
 
 // ---- models ----
 
-// Model is a resolved model id.
-type Model struct {
-	ID       string // as the client names it
-	Provider string // claude-code | codex | openrouter
-	Sub      string // CLI model or OpenRouter id
-}
-
-// AllModels lists every model the configuration exposes.
-func (s *Server) AllModels() []Model {
-	var out []Model
-	if s.Claude != nil {
-		out = append(out, Model{"claude-code", "claude-code", ""})
-		for _, m := range s.Cfg.Claude.Models {
-			out = append(out, Model{"claude-code/" + m, "claude-code", m})
-		}
-	}
-	if s.Codex != nil {
-		out = append(out, Model{"codex", "codex", ""})
-		for _, m := range s.Cfg.Codex.Models {
-			out = append(out, Model{"codex/" + m, "codex", m})
-		}
-	}
-	if s.OpenRouter != nil {
-		for _, m := range s.Cfg.OpenRouter.Models {
-			out = append(out, Model{"openrouter/" + m, "openrouter", m})
-		}
-	}
-	return out
-}
-
-// ResolveModel maps a client model id to a provider.
-func (s *Server) ResolveModel(id string) (Model, bool) {
-	for _, m := range s.AllModels() {
-		if m.ID == id {
-			return m, true
-		}
-	}
-	// Claude Code and Codex accept model names not listed in the config.
-	if sub, ok := strings.CutPrefix(id, "claude-code/"); ok && s.Claude != nil && sub != "" {
-		return Model{id, "claude-code", sub}, true
-	}
-	if sub, ok := strings.CutPrefix(id, "codex/"); ok && s.Codex != nil && sub != "" {
-		return Model{id, "codex", sub}, true
-	}
-	return Model{}, false
-}
-
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed) {
 	type entry struct {
 		ID      string `json:"id"`
@@ -252,7 +188,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 		OwnedBy string `json:"owned_by"`
 	}
 	data := []entry{}
-	for _, m := range s.AllModels() {
+	for _, m := range s.Providers.Models() {
 		if policy.AllowsModel(a.Profile, m.ID) {
 			data = append(data, entry{m.ID, "model", 0, m.Provider})
 		}
@@ -284,7 +220,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		return
 	}
 	cl.rec.Model, cl.rec.Streamed = req.Model, req.Stream
-	model, ok := s.ResolveModel(req.Model)
+	model, ok := s.Providers.Resolve(req.Model)
 	if !ok {
 		s.fail(w, cl, 404, "model_not_found", fmt.Sprintf("Unknown model %q. GET /v1/models lists the models this key can use.", req.Model))
 		return
@@ -305,20 +241,25 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 	}
 	defer release()
 
-	if model.Provider == "openrouter" {
+	if model.Provider == provider.NameOpenRouter {
 		s.chatOpenRouter(w, r, cl, body, model, req)
 		return
 	}
 	s.chatAgent(w, r, cl, a, model, req)
 }
 
-func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, body []byte, model Model, req ChatRequest) {
+// chatOpenRouter passes the raw request through, so OpenRouter sees fields
+// AgenticID does not read, such as tools.
+func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, body []byte, model provider.Model, req ChatRequest) {
 	var m map[string]any
 	_ = json.Unmarshal(body, &m)
 	delete(m, "metadata") // AgenticID-only fields stay here
-	res := s.OpenRouter.Forward(r.Context(), w, m, model.Sub)
+	res := s.Providers.OpenRouter().Forward(r.Context(), w, m, model.Sub)
+	if res.ErrType != "" {
+		s.fail(w, cl, res.Status, res.ErrType, res.ErrMsg)
+		return
+	}
 	cl.rec.Status, cl.ttft = res.Status, res.TTFT
-	cl.rec.ErrorType, cl.rec.ErrorMessage = res.ErrType, res.ErrMsg
 	cl.rec.InputTokens, cl.rec.OutputTokens, cl.rec.CachedTokens = res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens
 	cl.rec.CostUSD = res.Usage.CostUSD
 	if s.Cfg.LogContent {
@@ -330,7 +271,7 @@ func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *call
 	}
 }
 
-func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, model Model, req ChatRequest) {
+func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, model provider.Model, req ChatRequest) {
 	if len(req.Tools) > 0 && string(req.Tools) != "null" && string(req.Tools) != "[]" {
 		s.fail(w, cl, 400, "unsupported_parameter",
 			"Client-defined tools are not supported for Claude Code and Codex models, which use their own tools. Use an openrouter/* model for function calling, or remove `tools`.")
@@ -375,10 +316,7 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 	if req.ResponseFormat != nil && req.ResponseFormat.JSONSchema != nil && len(req.ResponseFormat.JSONSchema.Schema) > 0 {
 		preq.JSONSchema = string(req.ResponseFormat.JSONSchema.Schema)
 	}
-	agent := s.Claude
-	if model.Provider == "codex" {
-		agent = s.Codex
-	}
+	agent := s.Providers.Agent(model.Provider)
 
 	w.Header().Set("X-Agid-Session", sess.ID)
 	id := "chatcmpl-" + keys.RandomToken(24)
@@ -416,7 +354,7 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		if sw != nil {
 			sw.fail(typ, msg)
 		} else {
-			provider.WriteOpenAIError(w, code, typ, msg)
+			writeError(w, code, typ, msg)
 		}
 		return
 	}
@@ -497,7 +435,7 @@ func (s *Server) denied(w http.ResponseWriter, cl *callLog, err error) {
 }
 
 // resolveSession picks the explicit, matched or new session for a request.
-func (s *Server) resolveSession(r *http.Request, req ChatRequest, a *authed, model Model, convo []ChatMessage, cwd string) (*store.Session, int, string) {
+func (s *Server) resolveSession(r *http.Request, req ChatRequest, a *authed, model provider.Model, convo []ChatMessage, cwd string) (*store.Session, int, string) {
 	explicit := r.Header.Get("X-Agid-Session")
 	if explicit == "" {
 		if v, ok := req.Metadata["session_id"].(string); ok {
@@ -585,7 +523,7 @@ func (s *Server) acquire(a *authed) (release func(), status int, msg string) {
 
 func (s *Server) fail(w http.ResponseWriter, cl *callLog, status int, typ, msg string) {
 	cl.rec.Status, cl.rec.ErrorType, cl.rec.ErrorMessage = status, typ, msg
-	provider.WriteOpenAIError(w, status, typ, msg)
+	writeError(w, status, typ, msg)
 }
 
 func (s *Server) finishLog(cl *callLog) {
@@ -607,7 +545,7 @@ func (s *Server) finishLog(cl *callLog) {
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request, a *authed) {
 	list, err := s.Store.ListSessions(a.Key.ID)
 	if err != nil {
-		provider.WriteOpenAIError(w, 500, "server_error", err.Error())
+		writeError(w, 500, "server_error", err.Error())
 		return
 	}
 	out := []map[string]any{}
@@ -623,7 +561,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request, a *
 	id := r.PathValue("id")
 	sess, err := s.Store.GetSession(id)
 	if err != nil || sess.KeyID != a.Key.ID {
-		provider.WriteOpenAIError(w, 404, "not_found", "session not found")
+		writeError(w, 404, "not_found", "session not found")
 		return
 	}
 	_ = s.Store.DeleteSession(id)
@@ -636,6 +574,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeError writes an OpenAI-style error body.
+func writeError(w http.ResponseWriter, status int, typ, msg string) {
+	writeJSON(w, status, map[string]any{"error": map[string]any{"message": msg, "type": typ, "code": typ}})
 }
 
 func mustJSON(v any) json.RawMessage {

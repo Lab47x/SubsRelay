@@ -72,9 +72,8 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Type + ": " + e.Message }
 
-// Agent is a CLI-backed provider.
+// Agent is a CLI-backed provider: Claude Code or Codex.
 type Agent interface {
-	Name() string
 	Run(ctx context.Context, req Request, emit func(Event)) (*Result, error)
 }
 

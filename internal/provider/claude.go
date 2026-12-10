@@ -14,8 +14,6 @@ type Claude struct {
 	ExtraEnv  map[string]string // e.g. ANTHROPIC_API_KEY when the user chose API-key auth
 }
 
-func (c *Claude) Name() string { return "claude-code" }
-
 // Args builds the command line for a request. Exported for tests.
 //
 // Every run uses Claude Code's restricted mode: built-in file tools stay in

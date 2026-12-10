@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -110,25 +109,25 @@ func (w *Wizard) runInteractive() error {
 
 	chosen := []string{}
 	if w.cfg.Claude.Enabled || w.claude.Path != "" {
-		chosen = append(chosen, "claude-code")
+		chosen = append(chosen, provider.NameClaude)
 	}
 	if w.cfg.Codex.Enabled || w.codex.Path != "" {
-		chosen = append(chosen, "codex")
+		chosen = append(chosen, provider.NameCodex)
 	}
 	if w.cfg.OpenRouter.Enabled {
-		chosen = append(chosen, "openrouter")
+		chosen = append(chosen, provider.NameOpenRouter)
 	}
 	if len(chosen) == 0 {
-		chosen = []string{"claude-code"}
+		chosen = []string{provider.NameClaude}
 	}
 	if err := huh.NewForm(huh.NewGroup(
 		huh.NewMultiSelect[string]().
 			Title("Which providers do you want to use?").
 			Description("Space to toggle, Enter to continue. Pick at least one.").
 			Options(
-				huh.NewOption("Claude Code (your Claude subscription)", "claude-code"),
-				huh.NewOption("Codex (your ChatGPT subscription)", "codex"),
-				huh.NewOption("OpenRouter (API key, for other models)", "openrouter"),
+				huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
+				huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
+				huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
 			).
 			Validate(func(v []string) error {
 				if len(v) == 0 {
@@ -150,13 +149,13 @@ func (w *Wizard) runInteractive() error {
 	}
 
 	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled = false, false, false
-	if has("claude-code") {
-		w.cfg.Claude.Enabled = w.setupCLI("claude-code")
+	if has(provider.NameClaude) {
+		w.cfg.Claude.Enabled = w.setupCLI(provider.NameClaude)
 	}
-	if has("codex") {
-		w.cfg.Codex.Enabled = w.setupCLI("codex")
+	if has(provider.NameCodex) {
+		w.cfg.Codex.Enabled = w.setupCLI(provider.NameCodex)
 	}
-	if has("openrouter") {
+	if has(provider.NameOpenRouter) {
 		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
 	}
 	if len(w.cfg.EnabledProviders()) == 0 {
@@ -195,11 +194,11 @@ func (w *Wizard) runInteractive() error {
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
 func (w *Wizard) setupCLI(name string) bool {
 	label, detect, install := "Claude Code", DetectClaude, InstallClaude
-	if name == "codex" {
+	if name == provider.NameCodex {
 		label, detect, install = "Codex", DetectCodex, InstallCodex
 	}
 	st := w.claude
-	if name == "codex" {
+	if name == provider.NameCodex {
 		st = w.codex
 	}
 	fmt.Println()
@@ -237,14 +236,14 @@ func (w *Wizard) setupCLI(name string) bool {
 	}
 
 	auth := "subscription"
-	if name == "claude-code" && w.cfg.Claude.Auth != "" {
+	if name == provider.NameClaude && w.cfg.Claude.Auth != "" {
 		auth = w.cfg.Claude.Auth
-	} else if name == "codex" && w.cfg.Codex.Auth != "" {
+	} else if name == provider.NameCodex && w.cfg.Codex.Auth != "" {
 		auth = w.cfg.Codex.Auth
 	}
 	planLabel := "Sign in with my Claude subscription (recommended)"
 	keyLabel := "Use an Anthropic API key (billed per token)"
-	if name == "codex" {
+	if name == provider.NameCodex {
 		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
 	}
 	_ = huh.NewSelect[string]().Title("How should "+label+" sign in?").
@@ -261,7 +260,7 @@ func (w *Wizard) setupCLI(name string) bool {
 			}).Run(); err != nil {
 			return false
 		}
-		if name == "claude-code" {
+		if name == provider.NameClaude {
 			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth, w.cfg.Claude.Binary = strings.TrimSpace(key), "api_key", st.Path
 		} else {
 			w.sec.CodexAPIKey, w.cfg.Codex.Auth, w.cfg.Codex.Binary = strings.TrimSpace(key), "api_key", st.Path
@@ -270,7 +269,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		return true
 	}
 
-	if name == "claude-code" {
+	if name == provider.NameClaude {
 		w.cfg.Claude.Auth, w.cfg.Claude.Binary = "subscription", st.Path
 	} else {
 		w.cfg.Codex.Auth, w.cfg.Codex.Binary = "subscription", st.Path
@@ -278,7 +277,7 @@ func (w *Wizard) setupCLI(name string) bool {
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
 		headless := Headless()
 		step := LoginClaude(st.Path)
-		if name == "codex" {
+		if name == provider.NameCodex {
 			step = LoginCodex(st.Path, headless)
 		}
 		hint := "Your browser will open the sign-in page."
@@ -300,7 +299,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		return false
 	}
 	say("  %s %s %s", okS, label, st.Detail)
-	if name == "claude-code" {
+	if name == provider.NameClaude {
 		w.claude = st
 	} else {
 		w.codex = st
@@ -444,12 +443,7 @@ func (w *Wizard) askServer() error {
 }
 
 func (w *Wizard) testProviders() {
-	sv, st, err := w.server()
-	if err != nil {
-		say("  %s %v", badS, err)
-		return
-	}
-	defer st.Close()
+	reg := provider.NewRegistry(w.cfg, w.sec)
 	grant, err := w.policy().Grant(config.DefaultProfiles()["readonly"], "", "")
 	if err != nil {
 		say("  %s %v", badS, err)
@@ -469,24 +463,11 @@ func (w *Wizard) testProviders() {
 		}
 		say("  %s %-11s replied %q in %.1fs", okS, label, strings.TrimSpace(res.Text), time.Since(start).Seconds())
 	}
-	test("Claude Code", sv.Claude)
-	test("Codex", sv.Codex)
-	if sv.OpenRouter != nil && len(w.cfg.OpenRouter.Models) > 0 {
+	test("Claude Code", reg.Agent(provider.NameClaude))
+	test("Codex", reg.Agent(provider.NameCodex))
+	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
 		say("  %s %-11s key verified", okS, "OpenRouter")
 	}
-}
-
-func (w *Wizard) server() (*server.Server, *store.Store, error) {
-	st, err := store.Open(config.Path("state.db"))
-	if err != nil {
-		return nil, nil, err
-	}
-	secret, err := config.ServerSecret()
-	if err != nil {
-		st.Close()
-		return nil, nil, err
-	}
-	return server.New(w.cfg, st, secret, w.sec, w.policy(), slog.Default()), st, nil
 }
 
 func (w *Wizard) firstKey() error {
@@ -606,7 +587,7 @@ func (w *Wizard) runNonInteractive() error {
 		}
 	}
 	if len(want) == 0 {
-		want = map[string]bool{"claude-code": true, "codex": true, "openrouter": env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
+		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
 		w.cfg.Workspace = policy.ExpandHome(v)
@@ -629,15 +610,15 @@ func (w *Wizard) runNonInteractive() error {
 		say(line(*st, name))
 		return st.Path != "" && st.SignedIn
 	}
-	w.cfg.Claude.Enabled = want["claude-code"] && setupOne("claude-code", &w.claude, InstallClaude, DetectClaude)
+	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude, DetectClaude)
 	if w.cfg.Claude.Enabled {
 		w.cfg.Claude.Binary = w.claude.Path
 	}
-	w.cfg.Codex.Enabled = want["codex"] && setupOne("codex", &w.codex, InstallCodex, DetectCodex)
+	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex, InstallCodex, DetectCodex)
 	if w.cfg.Codex.Enabled {
 		w.cfg.Codex.Binary = w.codex.Path
 	}
-	if want["openrouter"] {
+	if want[provider.NameOpenRouter] {
 		if k := env("AGID_OPENROUTER_KEY"); k != "" {
 			w.sec.OpenRouterKey = k
 		}

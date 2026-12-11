@@ -82,12 +82,12 @@ Optional request headers for Claude Code and Codex models:
 
 | Header | Effect |
 | --- | --- |
-| `X-Agid-Session: <id>` | Continue a specific agent session (also `metadata.session_id` in the body). The response's `X-Agid-Session` header returns the id. |
+| `X-Agid-Session: <id>` | Continue a specific agent session (also `metadata.session_id` in the body). An unknown id of up to 128 characters starts a session with that name. The response's `X-Agid-Session` header returns the id. |
 | `X-Agid-New-Session: true` | Always start a fresh session |
 | `X-Agid-Cwd: <path>` | Run in this folder; it must be an absolute path inside the profile's folders. A resumed session keeps its own folder, so asking it for another one is refused. |
 | `X-Agid-Events: summary` | Stream tool activity as `delta.reasoning_content` |
 
-**Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt.
+**Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
 
 **Not supported for agent models:** client-defined `tools` (the agents use their own tools; use an `openrouter/*` model for function calling). `temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
 

@@ -1,4 +1,5 @@
-// Package keys creates, parses and hashes AgenticID API keys.
+// Package keys holds AgenticID's API keys: the Keyring issues, checks,
+// rotates and revokes them, and this file makes, parses and hashes them.
 //
 // A key looks like agid_sk_<id>_<secret>. The id is a short public lookup
 // prefix that may appear in logs; the secret never does. Only an HMAC of the

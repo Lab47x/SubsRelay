@@ -7,11 +7,8 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
@@ -23,27 +20,6 @@ const (
 	adminCookie = "agid_admin"
 	adminTTL    = 12 * time.Hour
 )
-
-// CreateKey makes a new API key and returns the full secret once.
-func CreateKey(st *store.Store, secret []byte, name, profile string, expires time.Duration) (string, *store.APIKey, error) {
-	id, full, err := keys.Generate()
-	if err != nil {
-		return "", nil, err
-	}
-	_, sec, _ := keys.Parse(full)
-	k := &store.APIKey{ID: id, Name: name, Hash: keys.Hash(secret, sec), Profile: profile, CreatedAt: time.Now()}
-	if expires > 0 {
-		t := time.Now().Add(expires)
-		k.ExpiresAt = &t
-	}
-	return full, k, st.CreateKey(k)
-}
-
-// HashPassword returns a bcrypt hash for the dashboard password.
-func HashPassword(pw string) (string, error) {
-	b, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
-	return string(b), err
-}
 
 func (s *Server) mountDashboard(mux *http.ServeMux) {
 	static, _ := fs.Sub(dashboard.Files, "static")
@@ -71,6 +47,7 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard/api/keys", s.admin(s.apiKeys))
 	mux.HandleFunc("POST /dashboard/api/keys", s.admin(s.apiCreateKey))
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/revoke", s.admin(s.apiRevokeKey))
+	mux.HandleFunc("POST /dashboard/api/keys/{id}/rotate", s.admin(s.apiRotateKey))
 	mux.HandleFunc("GET /dashboard/api/providers", s.admin(s.apiProviders))
 }
 
@@ -165,8 +142,7 @@ func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
-	if s.Cfg.Dashboard.PasswordHash == "" ||
-		bcrypt.CompareHashAndPassword([]byte(s.Cfg.Dashboard.PasswordHash), []byte(body.Password)) != nil {
+	if !dashboard.CheckPassword(s.Cfg.Dashboard.PasswordHash, body.Password) {
 		time.Sleep(s.loginDelay)
 		writeJSON(w, 401, map[string]any{"error": "wrong password"})
 		return
@@ -239,7 +215,7 @@ func (s *Server) apiLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListKeys()
+	list, err := s.Keys.List()
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
@@ -273,33 +249,42 @@ func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "invalid JSON"})
 		return
 	}
-	body.Name = strings.TrimSpace(body.Name)
-	if body.Name == "" || len(body.Name) > 64 {
-		writeJSON(w, 400, map[string]any{"error": "name is required (up to 64 characters)"})
-		return
-	}
-	if _, ok := s.Cfg.Profiles[body.Profile]; !ok {
-		writeJSON(w, 400, map[string]any{"error": "unknown profile"})
-		return
-	}
-	full, k, err := CreateKey(s.Store, s.ServerSecret, body.Name, body.Profile, time.Duration(body.ExpiresDays)*24*time.Hour)
+	full, k, err := s.Keys.Issue(body.Name, body.Profile, time.Duration(body.ExpiresDays)*24*time.Hour)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		keyError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
 }
 
 func (s *Server) apiRevokeKey(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.RevokeKey(r.PathValue("id")); err != nil {
-		code := 500
-		if errors.Is(err, store.ErrNotFound) {
-			code = 404
-		}
-		writeJSON(w, code, map[string]any{"error": err.Error()})
+	if err := s.Keys.Revoke(r.PathValue("id")); err != nil {
+		keyError(w, err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) apiRotateKey(w http.ResponseWriter, r *http.Request) {
+	full, k, err := s.Keys.Rotate(r.PathValue("id"))
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
+}
+
+// keyError writes a keyring refusal for the dashboard.
+func keyError(w http.ResponseWriter, err error) {
+	var inv *keys.Invalid
+	switch {
+	case errors.As(err, &inv):
+		writeJSON(w, 400, map[string]any{"error": inv.Reason})
+	case errors.Is(err, keys.ErrUnknown):
+		writeJSON(w, 404, map[string]any{"error": "no such key"})
+	default:
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+	}
 }
 
 func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {

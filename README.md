@@ -101,7 +101,7 @@ agid keys revoke <id>
 agid profiles
 ```
 
-Keys are shown once and stored only as an HMAC. Each key has a **profile** that limits it:
+Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile and lifetime and revokes the old one in the same step. Each key has a **profile** that limits it:
 
 | Profile | Claude Code | Codex | Limits |
 | --- | --- | --- | --- |
@@ -181,6 +181,19 @@ go test ./...
 go build -o agid ./cmd/agid
 ```
 
-Layout: `cmd/agid` (CLI), `internal/server` (HTTP API and dashboard API), `internal/provider` (Claude Code, Codex and OpenRouter adapters), `internal/setup` (wizard and detection), `internal/store` (SQLite), `internal/dashboard` (embedded web UI), `internal/service` (background service).
+Layout:
+
+- `cmd/agid`: the CLI
+- `internal/server`: the HTTP API and dashboard API, and the session turn (`sessions.go`)
+- `internal/policy`: the run policy, which decides the run folder and what a run may do
+- `internal/provider`: the provider registry, the Claude Code, Codex and OpenRouter adapters, and the CLI check
+- `internal/keys`: the keyring, which issues, checks, rotates and revokes API keys
+- `internal/limits`: per-key concurrency and hourly limits
+- `internal/setup`: the setup wizard
+- `internal/store`: SQLite
+- `internal/dashboard`: the embedded web UI and its password
+- `internal/service`: the background service
+
+[GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use (key, profile, run, session, turn, run folder).
 
 The design document behind this project covers the research into T3 Code and Codenine, the API, and the roadmap (Codex app-server adapter, warm Claude processes, `/v1/runs` with webhooks, `/v1/responses`).

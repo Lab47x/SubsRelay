@@ -359,35 +359,33 @@ func keysCmd(args []string) error {
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
 	}
-	cfg, st, secret, err := openStore()
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	defer st.Close()
+	kr, err := keys.Open(cfg)
+	if err != nil {
+		return err
+	}
+	defer kr.Close()
 	switch sub {
 	case "create":
 		fs := flag.NewFlagSet("keys create", flag.ExitOnError)
 		name := fs.String("name", "", "who will use the key, e.g. n8n")
-		profile := fs.String("profile", "readonly", "profile that limits what the key can do")
+		profile := fs.String("profile", "readonly", "profile that limits what the key can do (see `agid profiles`)")
 		expires := fs.String("expires", "", "lifetime such as 90d or 720h; empty = never")
 		fs.Parse(args)
-		if *name == "" {
-			return errors.New("--name is required")
-		}
-		if _, ok := cfg.Profiles[*profile]; !ok {
-			return fmt.Errorf("unknown profile %q (see `agid profiles`)", *profile)
-		}
 		d, err := parseDuration(*expires)
 		if err != nil {
 			return err
 		}
-		full, _, err := server.CreateKey(st, secret, *name, *profile, d)
+		full, k, err := kr.Issue(*name, *profile, d)
 		if err != nil {
 			return err
 		}
-		setup.PrintKey(cfg, *name, full)
+		setup.PrintKey(cfg, k.Name, full)
 	case "list":
-		list, err := st.ListKeys()
+		list, err := kr.List()
 		if err != nil {
 			return err
 		}
@@ -411,7 +409,7 @@ func keysCmd(args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: agid keys revoke <id>")
 		}
-		if err := st.RevokeKey(args[0]); err != nil {
+		if err := kr.Revoke(args[0]); err != nil {
 			return err
 		}
 		fmt.Println("Revoked", args[0])
@@ -419,23 +417,12 @@ func keysCmd(args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: agid keys rotate <id>")
 		}
-		old, err := st.GetKey(args[0])
+		full, k, err := kr.Rotate(args[0])
 		if err != nil {
 			return err
 		}
-		var d time.Duration
-		if old.ExpiresAt != nil {
-			d = old.ExpiresAt.Sub(old.CreatedAt)
-		}
-		full, _, err := server.CreateKey(st, secret, old.Name, old.Profile, d)
-		if err != nil {
-			return err
-		}
-		if err := st.RevokeKey(old.ID); err != nil {
-			return err
-		}
-		fmt.Println("Revoked", old.ID)
-		setup.PrintKey(cfg, old.Name, full)
+		fmt.Println("Revoked", args[0])
+		setup.PrintKey(cfg, k.Name, full)
 	default:
 		return fmt.Errorf("unknown keys command %q", sub)
 	}
@@ -458,12 +445,7 @@ func interactiveKey() error {
 		opts = append(opts, huh.NewOption(n+" - "+cfg.Profiles[n].Description, n))
 	}
 	if err := huh.NewForm(huh.NewGroup(
-		huh.NewInput().Title("Which program is this key for?").Value(&name).Validate(func(s string) error {
-			if strings.TrimSpace(s) == "" {
-				return errors.New("required")
-			}
-			return nil
-		}),
+		huh.NewInput().Title("Which program is this key for?").Value(&name).Validate(keys.CheckName),
 		huh.NewSelect[string]().Title("What may it do?").Options(opts...).Value(&profile),
 	)).Run(); err != nil {
 		return err

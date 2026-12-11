@@ -18,6 +18,8 @@
 # is masked in the report.
 #
 #   SBX_VERSION=0.56.0   sbx version to install and hold (default 0.56.0)
+#   --recheck            the next day: check the sign-ins still work after
+#                        their tokens have had to refresh
 #   --cleanup            remove the test sandboxes and the two test accounts
 # SC2016: the sh -c scripts are meant to expand inside the sandbox.
 # SC2054: Claude takes its tool list comma-separated.
@@ -113,6 +115,46 @@ run_codex() {
 	return "${PIPESTATUS[1]}"
 }
 
+# --- recheck mode ----------------------------------------------------------
+# Run a day later: provider sign-ins must survive a token refresh on a Host.
+
+if [ "${1:-}" = "--recheck" ]; then
+	[ "$(id -u)" -eq 0 ] || { echo "Run this as root."; exit 1; }
+	REPORT=/root/agid-sandbox-recheck.txt
+	: >"$REPORT"
+	say "AgenticID sandbox recheck, $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	say "First run's report is dated: $(head -n1 /root/agid-sandbox-report.txt 2>/dev/null)"
+	if sbxq "$U1" exec --help 2>&1 | grep -qE -- '(^|[[:space:],])(-i|--interactive)([[:space:],]|$)'; then
+		EXEC_I=(-i)
+	fi
+	st=$(sbxq "$U1" exec --no-progress t1-claude -- claude auth status 2>&1)
+	if signed_in "$st"; then
+		result recheck-claude-auth PASS "still signed in"
+	else
+		result recheck-claude-auth FAIL "not signed in any more: $(printf '%s' "$st" | head -n1)"
+	fi
+	run_claude "$U1" t1-claude "$LOGS/recheck-claude.log" "Reply with OK only."
+	rc=$?
+	out=$(result_text "$LOGS/recheck-claude.log")
+	if [ "$rc" = 0 ] && printf '%s' "$out" | grep -qi ok; then
+		result recheck-claude-run PASS "a Claude run still works"
+	else
+		result recheck-claude-run FAIL "exit $rc: ${out:0:120} $(tail -n1 "$LOGS/recheck-claude.log.err")"
+	fi
+	run_codex "$U1" t1-codex "$LOGS/recheck-codex.log" "Reply with OK only." \
+		"${CODEX_ARGS[@]}" -C "/home/$U1/work" -
+	rc=$?
+	if [ "$rc" = 0 ] && grep -q agent_message "$LOGS/recheck-codex.log"; then
+		result recheck-codex-run PASS "a Codex run still works"
+	else
+		result recheck-codex-run FAIL "exit $rc: $(tail -n2 "$LOGS/recheck-codex.log.err" | tr '\n' ' ')"
+	fi
+	result recheck-memory INFO "a day on: $U1 $(user_rss_mb "$U1") MB, $U2 $(user_rss_mb "$U2") MB"
+	echo
+	echo "Send back $REPORT as well."
+	exit 0
+fi
+
 # --- cleanup mode ----------------------------------------------------------
 
 if [ "${1:-}" = "--cleanup" ]; then
@@ -143,6 +185,8 @@ say "OS:      $PRETTY_NAME, kernel $(uname -r)"
 say "CPU:     $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs), $(nproc) threads"
 say "Memory:  $(free -g | awk '/^Mem:/{print $2}') GB total, $(used_mb) MB in use"
 say "KSM:     run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo n/a)"
+say "Disk:    $(df -BG --output=size,used,avail / | tail -n1 | xargs) (size used free, root filesystem)"
+say "KVM:     $(grep -m1 -oE 'GenuineIntel|AuthenticAMD' /proc/cpuinfo); nested kvm_intel=$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || echo n/a) kvm_amd=$(cat /sys/module/kvm_amd/parameters/nested 2>/dev/null || echo n/a)"
 if [ "$ID" = ubuntu ] && version_ge "$VERSION_ID" 24.04; then
 	result os PASS "$PRETTY_NAME"
 else
@@ -243,16 +287,18 @@ keep "$LOGS/settings.txt"
 
 section "4. One sandbox per agent CLI"
 m0=$(used_mb)
+d0=$(df -BM --output=used / | tail -n1 | tr -dc 0-9)
 create() {
-	local u=$1 name=$2 mem=$3 agent=$4 t0
+	local u=$1 name=$2 mem=$3 agent=$4 t0 cpus=1
 	if sbxq "$u" ls 2>/dev/null | grep -qw -- "$name"; then
 		result "create-$name" INFO "already exists from an earlier run, reusing it"
 		return 0
 	fi
 	t0=$(now)
-	if sbxq "$u" create --name "$name" -m "$mem" --no-progress "$agent" "/home/$u/work" \
+	# sbx would otherwise give each sandbox half the machine's memory and every CPU.
+	if sbxq "$u" create --name "$name" -m "$mem" --cpus "$cpus" --no-progress "$agent" "/home/$u/work" \
 		>"$LOGS/create-$name.log" 2>&1; then
-		result "create-$name" PASS "$agent with $mem memory in $(elapsed "$t0" "$(now)")s (includes the first image pull)"
+		result "create-$name" PASS "$agent with $mem memory and $cpus CPU in $(elapsed "$t0" "$(now)")s (includes the first image pull)"
 		return 0
 	fi
 	result "create-$name" FAIL "$(tail -n1 "$LOGS/create-$name.log")"
@@ -264,6 +310,11 @@ if create "$U1" t1-codex 1g codex; then HAVE_T1X=1; fi
 if create "$U2" t2-claude 2g claude; then HAVE_T2C=1; fi
 sbxq "$U1" ls --json >"$LOGS/ls-$U1.json" 2>&1
 sbxq "$U2" ls --json >"$LOGS/ls-$U2.json" 2>&1
+d1=$(df -BM --output=used / | tail -n1 | tr -dc 0-9)
+result disk-create INFO "3 new sandboxes took $((d1 - d0)) MB of disk"
+sbxq "$U1" df >"$LOGS/df-$U1.txt" 2>&1
+say "  sbx df ($U1):"
+keep "$LOGS/df-$U1.txt"
 
 start() {
 	[ "$3" = 1 ] || return 0
@@ -529,6 +580,13 @@ if [ "$HAVE_T2C" = 1 ]; then
 	fi
 fi
 
+# --- 9. after the runs ----------------------------------------------------
+
+section "9. After the runs"
+# Guest file caches grow with use, so idle memory right after start is too low.
+result mem-after INFO "after the runs: machine $(printf %+d $(($(used_mb) - m0))) MB; $U1 $(user_rss_mb "$U1") MB; $U2 $(user_rss_mb "$U2") MB"
+result disk-after INFO "sandboxes now use $(($(df -BM --output=used / | tail -n1 | tr -dc 0-9) - d0)) MB of disk"
+
 # --- summary ---------------------------------------------------------------
 
 section "Summary"
@@ -538,4 +596,5 @@ printf '%s\n' "${SUMMARY[@]}"
 fails=$(printf '%s\n' "${SUMMARY[@]}" | grep -c '^FAIL')
 echo
 echo "Done: $fails check(s) failed. Report: $REPORT (raw logs in $LOGS)."
-echo "Send the report back. To remove the test accounts later: bash $0 --cleanup"
+echo "Send the report back. Tomorrow, run: bash $0 --recheck (checks the sign-ins survive a token refresh)."
+echo "To remove the test accounts afterwards: bash $0 --cleanup"

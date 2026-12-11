@@ -24,9 +24,9 @@ import (
 	"github.com/lab47x/agenticid/internal/store"
 )
 
-// fakeAgent records requests and replies with canned text.
+// fakeAgent is the test adapter at the provider seam: it records requests
+// and replies with canned text.
 type fakeAgent struct {
-	name  string
 	mu    sync.Mutex
 	reqs  []provider.Request
 	block chan struct{}
@@ -35,8 +35,6 @@ type fakeAgent struct {
 	deltas []string
 	text   string
 }
-
-func (f *fakeAgent) Name() string { return f.name }
 
 func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(provider.Event)) (*provider.Result, error) {
 	f.mu.Lock()
@@ -104,10 +102,11 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 		mutate(cfg)
 	}
 	secret := []byte("0123456789abcdef0123456789abcdef")
-	pol := policy.New(cfg, filepath.Join(dir, ".agenticid"))
-	s := New(cfg, st, secret, &config.Secrets{OpenRouterKey: "or-key"}, pol, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	fa := &fakeAgent{name: "claude-code"}
-	s.Claude = fa
+	reg := provider.NewRegistry(cfg, &config.Secrets{OpenRouterKey: "or-key"})
+	fa := &fakeAgent{}
+	reg.Use(provider.NameClaude, fa)
+	s := New(Options{Config: cfg, Store: st, Secret: secret, Policy: policy.New(cfg, filepath.Join(dir, ".agenticid")),
+		Providers: reg, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	s.loginDelay = 0
 	// The Host check uses the listen address, so listen first.
 	ts := httptest.NewUnstartedServer(nil)

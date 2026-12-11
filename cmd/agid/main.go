@@ -25,6 +25,7 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
+	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
@@ -229,7 +230,8 @@ func serve(ctx context.Context, args []string) error {
 	for _, w := range pol.Warnings() {
 		log.Warn(w)
 	}
-	srv := server.New(cfg, st, secret, sec, pol, log)
+	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
+		Providers: provider.NewRegistry(cfg, sec), Log: log})
 	srv.ProviderStatus = func(ctx context.Context) []server.ProviderInfo {
 		c := setup.DetectClaude(ctx, cfg.Claude.Binary)
 		x := setup.DetectCodex(ctx, cfg.Codex.Binary)

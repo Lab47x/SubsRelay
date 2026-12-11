@@ -28,8 +28,6 @@ type Codex struct {
 // extend the built-in sandboxes, which DenyRead relies on.
 const MinCodexVersion = "0.133.0"
 
-func (c *Codex) Name() string { return "codex" }
-
 // Args builds the command line. schemaFile is a path or "".
 //
 // Codex's sandboxes limit writes but let commands read the whole disk, so for

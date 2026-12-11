@@ -14,25 +14,21 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/lab47x/agenticid/internal/policy"
 )
 
 // Request is one agent turn.
 type Request struct {
-	Model       string // sub-model, e.g. "opus"; empty = the CLI's default
-	Prompt      string // text sent for this turn
-	System      string // extra system instructions
-	ResumeID    string // native session/thread id to continue; empty = new
-	Cwd         string
-	JSONSchema  string // optional JSON Schema for structured output
-	Permissions Permissions
-	Timeout     time.Duration
-}
-
-// Permissions come from the API key's profile.
-type Permissions struct {
-	ClaudePermissionMode string
-	ClaudeAllowedTools   []string
-	CodexSandbox         string
+	Model      string // sub-model, e.g. "opus"; empty = the CLI's default
+	Prompt     string // text sent for this turn
+	System     string // extra system instructions
+	ResumeID   string // native session/thread id to continue; empty = new
+	JSONSchema string // optional JSON Schema for structured output
+	// Grant is what the run may do, from the run policy: its folder,
+	// tools, sandbox, private files and time limit. Adapters translate it
+	// into flags and decide nothing themselves.
+	Grant policy.Grant
 }
 
 // EventType is the kind of a streamed event.
@@ -83,6 +79,14 @@ type Agent interface {
 }
 
 // ---- shared process plumbing ----
+
+// withTimeout applies a run's time limit; zero means none.
+func withTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, d)
+}
 
 // SafeEnv builds a minimal environment for child CLIs: enough for them to find
 // their own install, config and sign-in, and nothing else from AgenticID's
@@ -163,7 +167,7 @@ func runJSONL(ctx context.Context, bin string, args []string, dir string, env []
 	waitErr := cmd.Wait()
 	if ctx.Err() != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return errBuf.String(), &Error{Type: "timeout", Message: "the run took longer than the profile's time limit"}
+			return errBuf.String(), &Error{Type: "timeout", Message: "the run took longer than its time limit"}
 		}
 		return errBuf.String(), ctx.Err()
 	}

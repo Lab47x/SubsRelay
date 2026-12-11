@@ -19,12 +19,6 @@ type Codex struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. CODEX_API_KEY when the user chose API-key auth
-	// DenyRead lists files and folders that sandboxed commands may not read,
-	// such as AgenticID's secrets. Codex's sandboxes limit writes but can read
-	// the whole disk, so these are denied through a permissions profile. Deny
-	// files rather than the data folder itself: a denied folder that holds the
-	// run's folder stops Codex's read-only runs from starting.
-	DenyRead []string
 
 	mu        sync.Mutex
 	versionOK bool
@@ -38,20 +32,23 @@ func (c *Codex) Name() string { return "codex" }
 
 // Args builds the command line. schemaFile is a path or "".
 //
-// For the read-only and workspace-write sandboxes, AgenticID passes a
-// permissions profile, "agid", that extends Codex's built-in :read-only or
-// :workspace profile and denies DenyRead. Command-line -c settings win over
-// the user's config.toml, including its sandbox_mode.
+// Codex's sandboxes limit writes but let commands read the whole disk, so for
+// the read-only and workspace-write sandboxes AgenticID passes a permissions
+// profile, "agid", that extends Codex's built-in :read-only or :workspace
+// profile and denies the grant's DenyRead. Command-line -c settings win over
+// the user's config.toml, including its sandbox_mode. danger-full-access
+// cannot be extended, so it runs without the deny list; the run policy warns
+// about profiles that use it.
 func (c *Codex) Args(req Request, schemaFile string) []string {
-	sandbox := req.Permissions.CodexSandbox
+	sandbox := req.Grant.CodexSandbox
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
 	args := []string{"exec", "--json", "--skip-git-repo-check"}
 	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
-	if base != "" && len(c.DenyRead) > 0 {
+	if base != "" && len(req.Grant.DenyRead) > 0 {
 		var fs []string
-		for _, d := range c.DenyRead {
+		for _, d := range req.Grant.DenyRead {
 			fs = append(fs, tomlString(d)+"="+tomlString("deny"))
 		}
 		args = append(args,
@@ -60,8 +57,8 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 	} else {
 		args = append(args, "--sandbox", sandbox)
 	}
-	if req.Cwd != "" {
-		args = append(args, "-C", req.Cwd)
+	if req.Grant.Folder != "" {
+		args = append(args, "-C", req.Grant.Folder)
 	}
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
@@ -186,11 +183,8 @@ type codexItem struct {
 }
 
 func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
+	ctx, cancel := withTimeout(ctx, req.Grant.Timeout)
+	defer cancel()
 	schemaFile := ""
 	if req.JSONSchema != "" {
 		f, err := os.CreateTemp("", "agid-schema-*.json")
@@ -210,7 +204,7 @@ func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result
 		return nil, err
 	}
 	p := &CodexParser{Emit: emit}
-	stderr, err := runJSONL(ctx, c.Binary, c.Args(req, schemaFile), req.Cwd, SafeEnv(c.ExtraEnv), prompt, p.Line)
+	stderr, err := runJSONL(ctx, c.Binary, c.Args(req, schemaFile), req.Grant.Folder, SafeEnv(c.ExtraEnv), prompt, p.Line)
 	return p.Finish(stderr, err)
 }
 

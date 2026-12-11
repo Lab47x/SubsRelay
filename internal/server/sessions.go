@@ -217,7 +217,9 @@ func (t *turn) end() {
 	})
 }
 
-// lock takes the session's lock, waiting up to the module's wait.
+// lock takes the session's lock, waiting up to the module's wait. Only one
+// turn may wait behind the running one: waiting turns do not count toward
+// the key's concurrency limit, so a longer queue is refused at once.
 func (t *turn) lock(ctx context.Context, id string) error {
 	s := t.s
 	s.mu.Lock()
@@ -225,6 +227,10 @@ func (t *turn) lock(ctx context.Context, id string) error {
 	if l == nil {
 		l = &sessionLock{ch: make(chan struct{}, 1)}
 		s.locks[id] = l
+	}
+	if l.refs >= 2 {
+		s.mu.Unlock()
+		return busy()
 	}
 	l.refs++
 	s.mu.Unlock()
@@ -244,11 +250,15 @@ func (t *turn) lock(ctx context.Context, id string) error {
 		return nil
 	case <-timer.C:
 		drop()
-		return refuse(409, "session_busy", "This session is already running a turn. Retry later, or start a new session with `x-agid-new-session: true`.")
+		return busy()
 	case <-ctx.Done():
 		drop()
 		return refuse(499, "client_closed", "the client disconnected")
 	}
+}
+
+func busy() error {
+	return refuse(409, "session_busy", "This session is already running a turn. Retry later, or start a new session with `x-agid-new-session: true`.")
 }
 
 func newSessionID() string { return "ses_" + keys.RandomToken(20) }

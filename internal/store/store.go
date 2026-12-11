@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS requests (
 	streamed      INTEGER NOT NULL DEFAULT 0,
 	tool_calls    INTEGER NOT NULL DEFAULT 0,
 	prompt        TEXT NOT NULL DEFAULT '',
-	response      TEXT NOT NULL DEFAULT ''
+	response      TEXT NOT NULL DEFAULT '',
+	started       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS requests_key_ts ON requests(key_id, ts);
@@ -84,11 +85,46 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	return &Store{db: db}, nil
+}
+
+// migrate creates the tables, and adds the columns that later versions
+// introduced to a database an earlier version created.
+func migrate(db *sql.DB) error {
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+	cols, err := columns(db, "requests")
+	if err != nil {
+		return err
+	}
+	if !cols["started"] {
+		if _, err := db.Exec(`ALTER TABLE requests ADD COLUMN started INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func columns(db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out[name] = true
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -307,15 +343,18 @@ type Request struct {
 	ToolCalls    int
 	Prompt       string
 	Response     string
+	// Started is true when the request ran: it passed every check and the
+	// key's limits counted it.
+	Started bool
 }
 
 func (s *Store) LogRequest(r *Request) error {
 	_, err := s.db.Exec(`INSERT INTO requests(ts,key_id,key_name,provider,model,endpoint,status,error_type,error_message,
-		latency_ms,ttft_ms,input_tokens,output_tokens,cached_tokens,cost_usd,session_id,streamed,tool_calls,prompt,response)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		latency_ms,ttft_ms,input_tokens,output_tokens,cached_tokens,cost_usd,session_id,streamed,tool_calls,prompt,response,started)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.TS.UnixMilli(), r.KeyID, r.KeyName, r.Provider, r.Model, r.Endpoint, r.Status, r.ErrorType, r.ErrorMessage,
 		r.LatencyMS, r.TTFTMS, r.InputTokens, r.OutputTokens, r.CachedTokens, r.CostUSD, r.SessionID, boolInt(r.Streamed),
-		r.ToolCalls, r.Prompt, r.Response)
+		r.ToolCalls, r.Prompt, r.Response, boolInt(r.Started))
 	return err
 }
 
@@ -326,14 +365,24 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// CountRecent counts a key's requests since t (for hourly limits). Requests
-// that AgenticID's own limits turned away are left out, so a client that keeps
-// retrying does not extend its own lockout.
-func (s *Store) CountRecent(keyID string, since time.Time) (int, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM requests WHERE key_id=? AND ts>=? AND error_type != 'rate_limit_exceeded'`,
-		keyID, since.UnixMilli()).Scan(&n)
-	return n, err
+// RunStarts returns when a key's runs started since a moment, oldest
+// first. Requests that were refused before they ran are left out.
+func (s *Store) RunStarts(keyID string, since time.Time) ([]time.Time, error) {
+	rows, err := s.db.Query(`SELECT ts FROM requests WHERE key_id=? AND ts>=? AND started=1 ORDER BY ts`,
+		keyID, since.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []time.Time
+	for rows.Next() {
+		var ms int64
+		if err := rows.Scan(&ms); err != nil {
+			return nil, err
+		}
+		out = append(out, time.UnixMilli(ms))
+	}
+	return out, rows.Err()
 }
 
 // Prune deletes request rows older than the retention window and expired

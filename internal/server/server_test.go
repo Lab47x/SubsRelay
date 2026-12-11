@@ -27,9 +27,10 @@ import (
 // fakeAgent is the test adapter at the provider seam: it records requests
 // and replies with canned text.
 type fakeAgent struct {
-	mu    sync.Mutex
-	reqs  []provider.Request
-	block chan struct{}
+	mu      sync.Mutex
+	reqs    []provider.Request
+	block   chan struct{} // when set, runs wait for it to close
+	started chan struct{} // when set, gets a value as each run starts
 	// deltas and text, when set, replace the canned streamed text and the
 	// final result text.
 	deltas []string
@@ -41,6 +42,9 @@ func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(pro
 	f.reqs = append(f.reqs, req)
 	n := len(f.reqs)
 	f.mu.Unlock()
+	if f.started != nil {
+		f.started <- struct{}{}
+	}
 	if f.block != nil {
 		select {
 		case <-f.block:
@@ -350,36 +354,38 @@ func TestChatErrors(t *testing.T) {
 	}
 }
 
+// TestConcurrencyLimit checks that a running agent run holds the key's
+// slot for every provider, and frees it when it ends. The counting rules are
+// tested in the limits package.
 func TestConcurrencyLimit(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) {
 		p := c.Profiles["readonly"]
 		p.MaxConcurrent = 1
 		c.Profiles["readonly"] = p
 	})
-	e.claude.block = make(chan struct{})
+	e.claude.block, e.claude.started = make(chan struct{}), make(chan struct{}, 1)
 	done := make(chan int)
 	go func() {
-		r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "one")},
-			map[string]string{"X-Agid-New-Session": "true"})
+		r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "one")}, nil)
+		r.Body.Close()
 		done <- r.StatusCode
 	}()
-	for i := 0; i < 100; i++ {
-		e.claude.mu.Lock()
-		n := len(e.claude.reqs)
-		e.claude.mu.Unlock()
-		if n == 1 {
-			break
+	<-e.claude.started
+	for _, model := range []string{"claude-code", "openrouter/google/gemini-2.5-pro"} {
+		r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": model, "messages": msgs("user", "two")},
+			map[string]string{"X-Agid-New-Session": "true"})
+		if m := decode(t, r); r.StatusCode != 429 || m["error"].(map[string]any)["type"] != "rate_limit_exceeded" {
+			t.Fatalf("%s while a run is going: %d %v", model, r.StatusCode, m)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "two")},
-		map[string]string{"X-Agid-New-Session": "true"})
-	if r.StatusCode != 429 {
-		t.Fatalf("second concurrent request: %d", r.StatusCode)
 	}
 	close(e.claude.block)
 	if code := <-done; code != 200 {
 		t.Fatalf("first request: %d", code)
+	}
+	e.claude.started = nil
+	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "three")}, nil)
+	if r.Body.Close(); r.StatusCode != 200 {
+		t.Fatalf("after the run ended: %d", r.StatusCode)
 	}
 }
 
@@ -602,28 +608,59 @@ func TestPasswordLoginLimitedWithoutPassword(t *testing.T) {
 	}
 }
 
-// TestHourlyLimitIgnoresRejections checks that calls the hourly limit turned
-// away do not count toward it, so a retrying client recovers.
-func TestHourlyLimitIgnoresRejections(t *testing.T) {
+// TestHourlyLimit checks that only requests that ran count toward the
+// hourly limit, that a refusal says when to retry, and that the count
+// survives a restart.
+func TestHourlyLimit(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) {
 		p := c.Profiles["readonly"]
 		p.RunsPerHour = 2
 		c.Profiles["readonly"] = p
 	})
-	body := map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}
-	for i, want := range []int{200, 200, 429, 429, 429} {
-		r := e.do("POST", "/v1/chat/completions", e.key, body, map[string]string{"X-Agid-New-Session": "true"})
-		r.Body.Close()
-		if r.StatusCode != want {
-			t.Fatalf("request %d: %d, want %d", i+1, r.StatusCode, want)
+	post := func(srv http.Handler, body map[string]any, hdr map[string]string) *http.Response {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(string(b)))
+		req.Host = e.srv.Cfg.Listen
+		req.Header.Set("Authorization", "Bearer "+e.key)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Result()
+	}
+	h := e.srv.Handler()
+	ok := map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}
+	// Requests refused before they ran: unknown model, run folder outside
+	// the profile, client tools, no messages.
+	for i, c := range []struct {
+		body map[string]any
+		hdr  map[string]string
+	}{
+		{map[string]any{"model": "claude-cod", "messages": msgs("user", "hi")}, nil},
+		{ok, map[string]string{"X-Agid-Cwd": os.TempDir()}},
+		{map[string]any{"model": "claude-code", "messages": msgs("user", "hi"), "tools": []any{map[string]any{"type": "function"}}}, nil},
+		{map[string]any{"model": "openrouter/google/gemini-2.5-pro", "messages": []any{}}, nil},
+		{ok, map[string]string{"X-Agid-Cwd": os.TempDir()}},
+	} {
+		if r := post(h, c.body, c.hdr); r.StatusCode == 200 || r.StatusCode == 429 {
+			t.Fatalf("bad request %d: %d", i+1, r.StatusCode)
 		}
 	}
-	keys, err := e.store.ListKeys()
-	if err != nil || len(keys) != 1 {
-		t.Fatalf("keys: %v %v", keys, err)
+	for i, want := range []int{200, 200, 429, 429} {
+		r := post(h, ok, map[string]string{"X-Agid-New-Session": "true"})
+		if r.StatusCode != want {
+			t.Fatalf("run %d: %d, want %d", i+1, r.StatusCode, want)
+		}
+		if want == 429 && r.Header.Get("Retry-After") == "" {
+			t.Fatalf("run %d: no Retry-After", i+1)
+		}
 	}
-	if n, err := e.store.CountRecent(keys[0].ID, time.Now().Add(-time.Hour)); err != nil || n != 2 {
-		t.Fatalf("CountRecent = %d, %v; want 2", n, err)
+	// A new server reads the two runs back from the request log.
+	o := Options{Config: e.srv.Cfg, Store: e.store, Secret: e.srv.ServerSecret, Policy: e.srv.Policy,
+		Providers: e.srv.Providers, Log: e.srv.Log}
+	if r := post(New(o).Handler(), ok, map[string]string{"X-Agid-New-Session": "true"}); r.StatusCode != 429 {
+		t.Fatalf("after a restart: %d, want 429", r.StatusCode)
 	}
 }
 

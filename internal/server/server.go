@@ -9,15 +9,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/limits"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
@@ -38,9 +40,7 @@ type Server struct {
 	Log          *slog.Logger
 
 	sessions *sessions
-
-	mu       sync.Mutex
-	inFlight map[string]int // key id -> running requests
+	limits   *limits.Limiter
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
@@ -59,7 +59,7 @@ type Options struct {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, ServerSecret: o.Secret, Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		sessions: newSessions(o.Store, o.Policy), inFlight: map[string]int{},
+		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
@@ -220,23 +220,38 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		s.fail(w, cl, 400, "invalid_request_error", "messages must be a non-empty array")
 		return
 	}
-	release, status, msg := s.acquire(a)
-	if status != 0 {
-		s.fail(w, cl, status, "rate_limit_exceeded", msg)
-		return
-	}
-	defer release()
-
 	if model.Provider == provider.NameOpenRouter {
-		s.chatOpenRouter(w, r, cl, body, model, req)
+		s.chatOpenRouter(w, r, cl, a, body, model, req)
 		return
 	}
 	s.chatAgent(w, r, cl, a, model, req)
 }
 
+// startRun counts a run against the key's limits, once the request has
+// passed every other check. When a limit is reached it writes the 429 and
+// returns false.
+func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (release func(), ok bool) {
+	release, err := s.limits.Start(a.Key.ID, limits.Limits{MaxConcurrent: a.Profile.MaxConcurrent, RunsPerHour: a.Profile.RunsPerHour})
+	if err != nil {
+		var ex *limits.Exceeded
+		if errors.As(err, &ex) && ex.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(ex.RetryAfter.Seconds()))))
+		}
+		s.fail(w, cl, 429, "rate_limit_exceeded", err.Error())
+		return nil, false
+	}
+	cl.rec.Started = true
+	return release, true
+}
+
 // chatOpenRouter passes the raw request through, so OpenRouter sees fields
 // AgenticID does not read, such as tools.
-func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, body []byte, model provider.Model, req ChatRequest) {
+func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, body []byte, model provider.Model, req ChatRequest) {
+	release, ok := s.startRun(w, cl, a)
+	if !ok {
+		return
+	}
+	defer release()
 	var m map[string]any
 	_ = json.Unmarshal(body, &m)
 	delete(m, "metadata") // AgenticID-only fields stay here
@@ -279,6 +294,11 @@ func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, 
 	}
 	defer t.end()
 	cl.rec.SessionID = t.ID()
+	release, ok := s.startRun(w, cl, a)
+	if !ok {
+		return
+	}
+	defer release()
 
 	preq := provider.Request{Model: model.Sub, Prompt: t.Prompt, System: system, ResumeID: t.ResumeID, Grant: t.Grant}
 	if req.ResponseFormat != nil && req.ResponseFormat.JSONSchema != nil && len(req.ResponseFormat.JSONSchema.Schema) > 0 {
@@ -402,27 +422,6 @@ func requestedSession(r *http.Request, req ChatRequest) string {
 	}
 	id, _ := req.Metadata["session_id"].(string)
 	return id
-}
-
-// acquire applies the profile's concurrency and hourly limits.
-func (s *Server) acquire(a *authed) (release func(), status int, msg string) {
-	if a.Profile.RunsPerHour > 0 {
-		n, err := s.Store.CountRecent(a.Key.ID, time.Now().Add(-time.Hour))
-		if err == nil && n >= a.Profile.RunsPerHour {
-			return nil, 429, fmt.Sprintf("This key reached its limit of %d requests per hour.", a.Profile.RunsPerHour)
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if a.Profile.MaxConcurrent > 0 && s.inFlight[a.Key.ID] >= a.Profile.MaxConcurrent {
-		return nil, 429, fmt.Sprintf("This key already has %d requests running, its limit.", a.Profile.MaxConcurrent)
-	}
-	s.inFlight[a.Key.ID]++
-	return func() {
-		s.mu.Lock()
-		s.inFlight[a.Key.ID]--
-		s.mu.Unlock()
-	}, 0, ""
 }
 
 func (s *Server) fail(w http.ResponseWriter, cl *callLog, status int, typ, msg string) {

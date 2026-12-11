@@ -1,6 +1,6 @@
 # AgenticID
 
-AgenticID is a gateway that lets the owner's own programs use the owner's Claude Code, Codex and OpenRouter through one OpenAI-compatible API, under keys the owner issues. Each owner runs their own copy, on their own machine or as an instance in their own cloud account.
+AgenticID is a gateway that lets the owner's own programs use the owner's Claude Code, Codex and OpenRouter through one OpenAI-compatible API, under keys the owner issues. Each owner has their own copy, either on their own machine or as an instance the operator hosts for them alone.
 
 ## Language
 
@@ -33,7 +33,7 @@ _Avoid_: healthy, available, detected
 ### Hosting
 
 **Operator**:
-The person who runs the sign-up website and the one-click deploy that creates **Instances**. Not the **Owner** of any **Instance** but their own.
+The person who runs the sign-up website and hosts every **Instance** on their own machines. The **Operator** is not the **Owner** of the **Instances** they host.
 _Avoid_: admin, host, provider
 
 **Account**:
@@ -41,7 +41,7 @@ An **Owner**'s sign-in on the **Operator**'s website.
 _Avoid_: user, profile, login
 
 **Instance**:
-One **Owner**'s own AgenticID, on a machine in that **Owner**'s cloud account, with a **Sandbox** for each **Agent CLI** they picked.
+One **Owner**'s own AgenticID, on a machine the **Operator** runs for that **Owner** alone, with a **Sandbox** for each **Agent CLI** they picked.
 _Avoid_: environment, deployment, VM, tenant
 
 **Instance ID**:

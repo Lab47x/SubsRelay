@@ -48,6 +48,29 @@ func kindOf(err error) (Kind, bool) {
 	return 0, false
 }
 
+// TestGrantLongFolder checks that a very long x-agid-cwd is refused at
+// once, for new and resumed sessions, without echoing it back.
+func TestGrantLongFolder(t *testing.T) {
+	l := newLayout(t)
+	p, prof := l.policy(l.projA)
+	long := "/" + strings.Repeat("a/", 1<<19)
+	for _, resumed := range []string{"", l.projA} {
+		start := time.Now()
+		_, err := p.Grant(prof, long, resumed)
+		if k, ok := kindOf(err); !ok || k != Outside || len(err.Error()) > 100 {
+			t.Fatalf("resumed %q: %v, want a short Outside denial", resumed, err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("resumed %q: took %v", resumed, d)
+		}
+	}
+	if _, err := p.Grant(prof, l.projA+"/"+strings.Repeat("x", 100), ""); err == nil {
+		t.Fatal("a missing folder under the limit was allowed")
+	} else if k, _ := kindOf(err); k == Outside && strings.Contains(err.Error(), "longer than") {
+		t.Fatalf("a short folder hit the length limit: %v", err)
+	}
+}
+
 // TestGrant is the run policy's table: which folder a run gets, and why one
 // is refused, for new and resumed sessions.
 func TestGrant(t *testing.T) {

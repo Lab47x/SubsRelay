@@ -134,12 +134,20 @@ func (p *Policy) Warnings() []string {
 	return out
 }
 
+// maxFolderBytes is the longest folder a client may ask for. Resolving a
+// path that does not exist takes time that grows with the square of its
+// length, so longer ones are refused before any work is done.
+const maxFolderBytes = 4096
+
 // Grant decides what one run may do. folder is the folder the client asked
 // for (X-Agid-Cwd), or empty for the profile's first folder. resumed is the
 // folder of the session being resumed, or empty for a new session: a resumed
 // session keeps its folder, which is checked again against the profile as it
 // is now.
 func (p *Policy) Grant(prof config.Profile, folder, resumed string) (Grant, error) {
+	if len(folder) > maxFolderBytes {
+		return Grant{}, deny(Outside, "x-agid-cwd is longer than %d bytes", maxFolderBytes)
+	}
 	roots := p.roots(prof)
 	var dir string
 	switch {

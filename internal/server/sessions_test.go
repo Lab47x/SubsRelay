@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -313,5 +314,37 @@ func TestTurnLock(t *testing.T) {
 	e.s.mu.Unlock()
 	if n != 0 {
 		t.Fatalf("%d session locks left after every turn ended", n)
+	}
+}
+
+// TestTurnQueue checks that only one turn waits behind a running one: a
+// third is refused at once instead of holding a connection for the wait.
+func TestTurnQueue(t *testing.T) {
+	e := newTurnEnv(t)
+	e.s.wait = time.Minute
+	a := e.ask("user", "hi")
+	a.SessionID = "queued"
+	first := e.begin(a)
+	waiting := make(chan error, 1)
+	go func() {
+		x, err := e.s.begin(context.Background(), a)
+		if err == nil {
+			x.end()
+		}
+		waiting <- err
+	}()
+	for queued := false; !queued; {
+		e.s.mu.Lock()
+		queued = e.s.locks["queued"].refs == 2
+		e.s.mu.Unlock()
+		runtime.Gosched()
+	}
+	start := time.Now()
+	if _, err := e.s.begin(context.Background(), a); status(err) != 409 || time.Since(start) > time.Second {
+		t.Fatalf("third turn: %v after %v, want 409 at once", err, time.Since(start))
+	}
+	first.end()
+	if err := <-waiting; err != nil {
+		t.Fatalf("the waiting turn: %v", err)
 	}
 }

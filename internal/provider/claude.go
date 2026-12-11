@@ -95,8 +95,12 @@ type claudeUsage struct {
 func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
 	ctx, cancel := withTimeout(ctx, req.Grant.Timeout)
 	defer cancel()
+	bin, why := resolveCLI(c.Binary, "claude")
+	if bin == "" {
+		return nil, &Error{Type: "not_installed", Message: "claude: " + why + "; run `agid setup`"}
+	}
 	p := &ClaudeParser{Emit: emit}
-	stderr, err := runJSONL(ctx, c.Binary, c.Args(req), req.Grant.Folder, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
+	stderr, err := runJSONL(ctx, bin, c.Args(req), req.Grant.Folder, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
 	return p.Finish(stderr, err)
 }
 

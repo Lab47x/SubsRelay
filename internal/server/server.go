@@ -38,8 +38,6 @@ type Server struct {
 	Policy       *policy.Policy
 	Providers    *provider.Registry
 	Log          *slog.Logger
-	// ProviderStatus is shown on the dashboard; set by the caller at start.
-	ProviderStatus func(ctx context.Context) []ProviderInfo
 
 	mu       sync.Mutex
 	inFlight map[string]int          // key id -> running requests
@@ -50,15 +48,6 @@ type Server struct {
 }
 
 type sessionLock struct{ ch chan struct{} }
-
-// ProviderInfo is a provider's state for the dashboard.
-type ProviderInfo struct {
-	Name     string `json:"name"`
-	Enabled  bool   `json:"enabled"`
-	Version  string `json:"version,omitempty"`
-	SignedIn bool   `json:"signed_in"`
-	Detail   string `json:"detail,omitempty"`
-}
 
 // Options are what a server is built from.
 type Options struct {

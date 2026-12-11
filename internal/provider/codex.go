@@ -5,12 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 )
 
 // Codex runs turns on the local `codex` CLI with `codex exec --json`.
@@ -23,10 +19,6 @@ type Codex struct {
 	mu        sync.Mutex
 	versionOK bool
 }
-
-// MinCodexVersion is the first Codex release whose permission profiles can
-// extend the built-in sandboxes, which DenyRead relies on.
-const MinCodexVersion = "0.133.0"
 
 // Args builds the command line. schemaFile is a path or "".
 //
@@ -92,67 +84,24 @@ func tomlString(s string) string {
 
 // checkVersion refuses Codex releases older than MinCodexVersion, which would
 // ignore the permissions profile and fall back to the user's own sandbox
-// settings. A version it cannot read is allowed.
-func (c *Codex) checkVersion(ctx context.Context) error {
+// settings. A version it cannot read is allowed. It returns the program to
+// run.
+func (c *Codex) checkVersion(ctx context.Context) (string, error) {
+	path, why := resolveCLI(c.Binary, "codex")
+	if path == "" {
+		return "", &Error{Type: "not_installed", Message: "codex: " + why + "; run `agid setup`"}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.versionOK {
-		return nil
+		return path, nil
 	}
-	bin, err := exec.LookPath(c.Binary)
-	if err != nil {
-		return &Error{Type: "not_installed", Message: fmt.Sprintf("%s not found; run `agid setup`", c.Binary)}
-	}
-	if err := CheckLauncher(bin, runtime.GOOS); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Env = SafeEnv(c.ExtraEnv)
-	out, err := cmd.Output()
-	if err != nil {
-		return nil // the run itself will report what is wrong
-	}
-	v := codexVersion(string(out))
-	if v != "" && versionLess(v, MinCodexVersion) {
-		return &Error{Type: "not_installed", Message: fmt.Sprintf(
-			"Codex %s is too old: AgenticID needs %s or later for its sandbox settings; run `codex update`", v, MinCodexVersion)}
+	r := Readiness{Path: path}
+	if !gate(ctx, &r, SafeEnv(c.ExtraEnv), "Codex", MinCodexVersion, "codex update") {
+		return "", &Error{Type: "not_installed", Message: r.Detail}
 	}
 	c.versionOK = true
-	return nil
-}
-
-// codexVersion reads "codex-cli 0.175.0" and returns "0.175.0".
-func codexVersion(out string) string {
-	for _, f := range strings.Fields(out) {
-		if f != "" && f[0] >= '0' && f[0] <= '9' && strings.Count(f, ".") >= 1 {
-			return f
-		}
-	}
-	return ""
-}
-
-// versionLess compares dotted numeric versions; a pre-release suffix such as
-// "-alpha.1" is ignored.
-func versionLess(a, b string) bool {
-	pa, pb := versionParts(a), versionParts(b)
-	for i := 0; i < 3; i++ {
-		if pa[i] != pb[i] {
-			return pa[i] < pb[i]
-		}
-	}
-	return false
-}
-
-func versionParts(v string) [3]int {
-	var out [3]int
-	v, _, _ = strings.Cut(v, "-")
-	for i, p := range strings.SplitN(v, ".", 3) {
-		n, _ := strconv.Atoi(p)
-		out[i] = n
-	}
-	return out
+	return path, nil
 }
 
 type codexLine struct {
@@ -198,11 +147,12 @@ func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result
 	if req.System != "" {
 		prompt = "Instructions from the calling application:\n" + req.System + "\n\n---\n\n" + req.Prompt
 	}
-	if err := c.checkVersion(ctx); err != nil {
+	bin, err := c.checkVersion(ctx)
+	if err != nil {
 		return nil, err
 	}
 	p := &CodexParser{Emit: emit}
-	stderr, err := runJSONL(ctx, c.Binary, c.Args(req, schemaFile), req.Grant.Folder, SafeEnv(c.ExtraEnv), prompt, p.Line)
+	stderr, err := runJSONL(ctx, bin, c.Args(req, schemaFile), req.Grant.Folder, SafeEnv(c.ExtraEnv), prompt, p.Line)
 	return p.Finish(stderr, err)
 }
 

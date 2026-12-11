@@ -74,7 +74,11 @@ func (e *Error) Error() string { return e.Type + ": " + e.Message }
 
 // Agent is a CLI-backed provider: Claude Code or Codex.
 type Agent interface {
+	// Run runs one turn, streaming events to emit.
 	Run(ctx context.Context, req Request, emit func(Event)) (*Result, error)
+	// Check reports whether runs can use the CLI: found, new enough and
+	// signed in, under the environment its runs get.
+	Check(ctx context.Context) Readiness
 }
 
 // ---- shared process plumbing ----
@@ -117,17 +121,11 @@ func SafeEnv(extra map[string]string) []string {
 // lineHandler gets each stdout line; returning an error stops the run.
 type lineHandler func(line []byte) error
 
-// runJSONL starts a CLI, writes stdin, and feeds stdout lines to handle.
-// On context cancel it interrupts the process, then kills it after 10s.
+// runJSONL starts a CLI (a path from resolveCLI), writes stdin, and feeds
+// stdout lines to handle. On context cancel it interrupts the process, then
+// kills it after 10s.
 func runJSONL(ctx context.Context, bin string, args []string, dir string, env []string, stdin string, handle lineHandler) (stderr string, err error) {
-	resolved, err := exec.LookPath(bin)
-	if err != nil {
-		return "", &Error{Type: "not_installed", Message: fmt.Sprintf("%s not found; run `agid setup`", bin)}
-	}
-	if err := CheckLauncher(resolved, runtime.GOOS); err != nil {
-		return "", err
-	}
-	cmd := exec.CommandContext(ctx, resolved, args...)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)

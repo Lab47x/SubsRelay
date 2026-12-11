@@ -43,8 +43,8 @@ type Wizard struct {
 	cfg     *config.Config
 	sec     *config.Secrets
 	ctx     context.Context
-	claude  Status
-	codex   Status
+	claude  provider.Readiness
+	codex   provider.Readiness
 	orReady bool
 }
 
@@ -74,13 +74,13 @@ func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
-	w.claude = DetectClaude(w.ctx, w.cfg.Claude.Binary)
-	w.codex = DetectCodex(w.ctx, w.cfg.Codex.Binary)
+	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary)
+	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary)
 }
 
-func line(s Status, label string) string {
+func line(s provider.Readiness, label string) string {
 	mark := badS
-	if s.Path != "" && s.SignedIn {
+	if s.Ready {
 		mark = okS
 	}
 	ver := ""
@@ -193,10 +193,11 @@ func (w *Wizard) runInteractive() error {
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
 func (w *Wizard) setupCLI(name string) bool {
-	label, detect, install := "Claude Code", DetectClaude, InstallClaude
+	label, install := "Claude Code", InstallClaude
 	if name == provider.NameCodex {
-		label, detect, install = "Codex", DetectCodex, InstallCodex
+		label, install = "Codex", InstallCodex
 	}
+	detect := func(ctx context.Context, bin string) provider.Readiness { return provider.CheckCLI(ctx, name, bin) }
 	st := w.claude
 	if name == provider.NameCodex {
 		st = w.codex
@@ -233,6 +234,10 @@ func (w *Wizard) setupCLI(name string) bool {
 			return false
 		}
 		say("  %s Installed %s %s", okS, label, st.Version)
+	}
+	if st.TooOld {
+		say("  %s %s", badS, st.Detail)
+		return false
 	}
 
 	auth := "subscription"
@@ -597,24 +602,24 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	install := env("AGID_INSTALL") == "1"
 	w.detect()
-	setupOne := func(name string, st *Status, inst func() (Step, error), det func(context.Context, string) Status) bool {
+	setupOne := func(name string, st *provider.Readiness, inst func() (Step, error)) bool {
 		if st.Path == "" && install {
 			if step, err := inst(); err == nil {
 				say("Installing %s: %s", name, step.Display)
 				if err := step.Run(); err != nil {
 					say("%s install failed: %v", badS, err)
 				}
-				*st = det(w.ctx, "")
+				*st = provider.CheckCLI(w.ctx, name, "")
 			}
 		}
 		say(line(*st, name))
-		return st.Path != "" && st.SignedIn
+		return st.Ready
 	}
-	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude, DetectClaude)
+	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude)
 	if w.cfg.Claude.Enabled {
 		w.cfg.Claude.Binary = w.claude.Path
 	}
-	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex, InstallCodex, DetectCodex)
+	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex, InstallCodex)
 	if w.cfg.Codex.Enabled {
 		w.cfg.Codex.Binary = w.codex.Path
 	}

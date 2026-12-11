@@ -1,14 +1,14 @@
 # AgenticID
 
-AgenticID is a local gateway that lets the owner's own programs use the owner's Claude Code, Codex and OpenRouter through one OpenAI-compatible API, under keys the owner issues.
+AgenticID is a gateway that lets the owner's own programs use the owner's Claude Code, Codex and OpenRouter through one OpenAI-compatible API, under keys the owner issues. Each owner runs their own copy, on their own machine or as an instance in their own cloud account.
 
 ## Language
 
 ### Who and what
 
 **Owner**:
-The one person who runs AgenticID with their own subscriptions and issues its **Keys**.
-_Avoid_: user, admin, tenant
+The one person who runs AgenticID with their own subscriptions and issues its **Keys**. With hosting, the person who holds an **Account** and owns an **Instance**.
+_Avoid_: user, admin, tenant, customer
 
 **Client program**:
 A program of the **Owner**'s, such as an n8n workflow, that calls the API with a **Key**.
@@ -29,6 +29,28 @@ _Avoid_: model name, engine
 **Ready**:
 An **Agent CLI** is ready when it is found, new enough, and signed in. Setup, the doctor and the dashboard all report the same readiness.
 _Avoid_: healthy, available, detected
+
+### Hosting
+
+**Operator**:
+The person who runs the sign-up website and the one-click deploy that creates **Instances**. Not the **Owner** of any **Instance** but their own.
+_Avoid_: admin, host, provider
+
+**Account**:
+An **Owner**'s sign-in on the **Operator**'s website.
+_Avoid_: user, profile, login
+
+**Instance**:
+One **Owner**'s own AgenticID, on a machine in that **Owner**'s cloud account, with a **Sandbox** for each **Agent CLI** they picked.
+_Avoid_: environment, deployment, VM, tenant
+
+**Instance ID**:
+The name the **Operator** gives an **Instance**; it also names the **Instance**'s API address.
+_Avoid_: unique ID, user ID, tenant ID
+
+**Sandbox**:
+An isolated machine of its own, inside an **Instance** or the **Owner**'s computer, where one **Agent CLI** is signed in and does its **Runs**. OpenRouter needs none.
+_Avoid_: container, VM, environment
 
 ### Keys
 

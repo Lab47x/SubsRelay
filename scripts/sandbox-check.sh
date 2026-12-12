@@ -463,10 +463,21 @@ if [ "$HAVE_T1C" = 1 ]; then
 	run_claude "$U1" t1-claude "$LOGS/claude-webfetch.log" \
 		"Use WebFetch to fetch https://example.com and reply with the page's title only."
 	out=$(result_text "$LOGS/claude-webfetch.log")
-	if printf '%s' "$out" | grep -q "Example Domain"; then
-		result claude-webfetch PASS "WebFetch reached example.com through the sandbox's default network rules"
+	# The title alone proves nothing: Claude knows it from memory. So it also
+	# needs a WebFetch call in the log whose result is not an error.
+	wf=$(json_lines "$LOGS/claude-webfetch.log" | jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and .name=="WebFetch") | .id // empty' | head -n1)
+	wf_err=""
+	if [ -n "$wf" ]; then
+		wf_err=$(json_lines "$LOGS/claude-webfetch.log" | jq -r --arg id "$wf" 'select(.type=="user") | .message.content[]? | select(.type=="tool_result" and .tool_use_id==$id) | (.is_error // false)' | head -n1)
+	fi
+	if [ -z "$wf" ]; then
+		result claude-webfetch FAIL "no WebFetch call in the log: ${out:0:200}"
+	elif [ "$wf_err" != false ]; then
+		result claude-webfetch FAIL "the WebFetch call errored or got no result: ${out:0:200}"
+	elif ! printf '%s' "$out" | grep -q "Example Domain"; then
+		result claude-webfetch FAIL "WebFetch ran but the answer has the wrong title: ${out:0:200}"
 	else
-		result claude-webfetch FAIL "${out:0:200}"
+		result claude-webfetch PASS "WebFetch reached example.com through the sandbox's default network rules"
 	fi
 
 	if [ -n "$sid" ]; then

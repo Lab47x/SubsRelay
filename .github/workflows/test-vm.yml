@@ -1,0 +1,61 @@
+name: Test VM
+# Creates, shows, stops, starts and deletes the Google Cloud VM that runs the
+# sandbox check, and fetches its reports: see scripts/test-vm.sh. Started by
+# hand (Run workflow) or through the GitHub API. It signs in to Google Cloud
+# with Workload Identity Federation, so no key is stored, and Google only
+# accepts runs of this repository on main.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        required: true
+        type: choice
+        options: [status, up, report, recheck, stop, start, down]
+      vm:
+        description: VM name
+        default: agid-test
+        type: string
+      machine:
+        description: Machine type (Intel N2, for nested virtualization)
+        default: n2-highmem-8
+        type: string
+      hours:
+        description: Hours after each start until the VM deletes itself (up only)
+        default: "12"
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: test-vm-${{ inputs.vm }}
+  cancel-in-progress: false
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDSDK_CORE_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      VM: ${{ inputs.vm }}
+      MACHINE: ${{ inputs.machine }}
+      HOURS: ${{ inputs.hours }}
+      ZONE: ${{ vars.GCP_ZONE || 'europe-west4-a' }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: test-vm.sh ${{ inputs.action }}
+        run: |
+          set -o pipefail
+          mkdir -p out
+          scripts/test-vm.sh "$ACTION" | tee "out/$ACTION.txt"
+      - if: always() && (inputs.action == 'report' || inputs.action == 'recheck')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.vm }}-${{ inputs.action }}
+          path: out/
+          retention-days: 7

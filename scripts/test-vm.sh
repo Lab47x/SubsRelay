@@ -23,8 +23,10 @@
 #
 # One-time setup, as the project's owner, in Cloud Shell (PROJECT is the
 # project ID). The workflow signs in with no stored key: GitHub vouches that
-# the run is Lab47x/AgenticID on main, and Google lends it a service account
-# that may only manage VMs, for an hour.
+# the run is the Test VM workflow, started by hand or through the API, from
+# main of this repository (checked by its numeric IDs, which a renamed or
+# re-created repository can't take over), and Google lends it a service
+# account that may only manage VMs, for an hour.
 #
 #   gcloud config set project PROJECT
 #   gcloud services enable compute.googleapis.com iamcredentials.googleapis.com sts.googleapis.com
@@ -36,11 +38,11 @@
 #   gcloud iam workload-identity-pools providers create-oidc agenticid \
 #     --location=global --workload-identity-pool=github \
 #     --issuer-uri=https://token.actions.githubusercontent.com \
-#     --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref \
-#     --attribute-condition="assertion.repository == 'Lab47x/AgenticID' && assertion.ref == 'refs/heads/main'"
+#     --attribute-mapping=google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref \
+#     --attribute-condition="assertion.repository_owner_id == '222079908' && assertion.repository_id == '1475066091' && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == 'Lab47x/AgenticID/.github/workflows/test-vm.yml@refs/heads/main' && assertion.event_name == 'workflow_dispatch'"
 #   gcloud iam service-accounts add-iam-policy-binding \
 #     agid-test-vms@PROJECT.iam.gserviceaccount.com --role=roles/iam.workloadIdentityUser \
-#     --member="principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/Lab47x/AgenticID"
+#     --member="principalSet://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/1475066091"
 #
 # Then set the repository's Actions variables GCP_PROJECT_ID,
 # GCP_SERVICE_ACCOUNT (the email above) and GCP_WIF_PROVIDER

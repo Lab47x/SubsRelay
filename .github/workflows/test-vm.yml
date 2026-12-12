@@ -3,7 +3,7 @@ name: Test VM
 # sandbox check, and fetches its reports: see scripts/test-vm.sh. Started by
 # hand (Run workflow) or through the GitHub API. It signs in to Google Cloud
 # with Workload Identity Federation, so no key is stored, and Google only
-# accepts runs of this repository on main.
+# accepts this workflow, dispatched on main of this repository.
 on:
   workflow_dispatch:
     inputs:

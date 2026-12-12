@@ -529,6 +529,55 @@ if [ "$HAVE_T1X" = 1 ]; then
 	fi
 fi
 
+# --- 6b. idling -------------------------------------------------------------
+# Smart idling stops an Owner's sandboxes while they're unused and starts them
+# on the next request. How much a stop frees and how long the first answer
+# then takes decide how many Owners fit on a Host.
+
+section "6b. Idling: what a stop frees, and how long a woken sandbox takes to answer"
+# idle_cycle USER SANDBOX AGENT N: stop a warm sandbox, then time one run that
+# has to wake it, from the request to its first text and to its end.
+idle_cycle() {
+	local u=$1 sb=$2 agent=$3 n=$4 m_on r_on m_off r_off log t0 rc first last
+	m_on=$(used_mb)
+	r_on=$(user_rss_mb "$u")
+	sbxq "$u" stop "$sb" >/dev/null 2>&1
+	sleep 5
+	m_off=$(used_mb)
+	r_off=$(user_rss_mb "$u")
+	log="$LOGS/wake-$sb-$n.log"
+	t0=$(now)
+	if [ "$agent" = claude ]; then
+		run_claude "$u" "$sb" "$log" "Reply with the single word ready."
+		rc=$?
+		first=$(awk -F'\t' 'index($2, "\"text_delta\"") {print $1; exit}' "$log")
+	else
+		run_codex "$u" "$sb" "$log" "Reply with the single word ready." \
+			"${CODEX_ARGS[@]}" -C "/home/$u/work" -
+		rc=$?
+		first=$(awk -F'\t' 'index($2, "agent_message") {print $1; exit}' "$log")
+	fi
+	last=$(tail -n1 "$log" | cut -f1)
+	if [ "$rc" = 0 ] && [ -n "$first" ]; then
+		result "wake-$sb-$n" INFO "the stop freed $((m_on - m_off)) MB on the machine ($((r_on - r_off)) MB of $u's processes); woken by a run: first text after $(elapsed "$t0" "$first")s, done after $(elapsed "$t0" "$last")s"
+	else
+		result "wake-$sb-$n" FAIL "a run after a stop failed with exit $rc: $(tail -n1 "$log.err")"
+	fi
+}
+if [ "$HAVE_T1C" = 1 ]; then
+	for n in 1 2 3; do idle_cycle "$U1" t1-claude claude "$n"; done
+fi
+if [ "$HAVE_T1X" = 1 ]; then
+	for n in 1 2 3; do idle_cycle "$U1" t1-codex codex "$n"; done
+fi
+if [ "$HAVE_T1C" = 1 ] || [ "$HAVE_T1X" = 1 ]; then
+	r_on=$(user_rss_mb "$U1")
+	sbxq "$U1" stop t1-claude >/dev/null 2>&1
+	sbxq "$U1" stop t1-codex >/dev/null 2>&1
+	sleep 5
+	result mem-owner-stopped INFO "one Owner with both agent CLIs: $U1's processes use $r_on MB with both sandboxes warm, $(user_rss_mb "$U1") MB with both stopped"
+fi
+
 # --- 7. what a sandbox can see ---------------------------------------------
 
 section "7. What a sandbox can see (Q10), and where the sign-ins sit"

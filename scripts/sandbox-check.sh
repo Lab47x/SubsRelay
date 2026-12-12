@@ -2,11 +2,16 @@
 # sandbox-check.sh: checks that Docker Sandboxes (sbx) can carry AgenticID's
 # agent runs on a Host, before and while the sandbox runner is built.
 #
-# Run it as root on an Ubuntu 24.04+ machine with KVM (a dedicated server, not
-# a cloud VM without nested virtualization):
+# Run it as root on an Ubuntu 24.04+ machine with KVM: a dedicated server, or
+# a cloud VM with nested virtualization turned on (on Google Cloud, an Intel
+# machine such as N2 created with --enable-nested-virtualization):
 #
 #   scp scripts/sandbox-check.sh root@HOST:
 #   ssh -t root@HOST bash sandbox-check.sh
+#
+# On a cloud VM you sign in as your own user, so run it with sudo instead:
+#
+#   gcloud compute ssh VM -- -t sudo bash sandbox-check.sh
 #
 # Don't pipe it into `bash -s`: the sign-in steps need the terminal.
 #
@@ -198,6 +203,11 @@ say "Memory:  $(free -g | awk '/^Mem:/{print $2}') GB total, $(used_mb) MB in us
 say "KSM:     run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo n/a)"
 say "Disk:    $(df -BG --output=size,used,avail / | tail -n1 | xargs) (size used free, root filesystem)"
 say "KVM:     $(grep -m1 -oE 'GenuineIntel|AuthenticAMD' /proc/cpuinfo); nested kvm_intel=$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || echo n/a) kvm_amd=$(cat /sys/module/kvm_amd/parameters/nested 2>/dev/null || echo n/a)"
+# Which kind of machine ran the check: a cloud VM's timings and network differ
+# from a dedicated Host's (on Google Cloud: "Google Compute Engine", MTU 1460).
+say "Machine: $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+netdev=$(ip -o route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
+say "Network: ${netdev:-unknown} MTU $(cat "/sys/class/net/${netdev:-none}/mtu" 2>/dev/null || echo unknown)"
 if [ "$ID" = ubuntu ] && version_ge "$VERSION_ID" 24.04; then
 	result os PASS "$PRETTY_NAME"
 else
@@ -215,7 +225,30 @@ fi
 
 section "1. Install sbx $SBX_VERSION"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq curl ca-certificates jq >/dev/null
+# A fresh machine runs cloud-init and the daily apt jobs (unattended-upgrades)
+# in its first minutes, and they hold apt's lock. Wait for them, then let every
+# apt-get below, get.docker.com's included, wait for the lock as well.
+if command -v cloud-init >/dev/null; then
+	say "Waiting for cloud-init to finish..."
+	timeout 900 cloud-init status --wait >/dev/null 2>&1
+fi
+apt_busy() {
+	systemctl show -p ActiveState --value apt-daily.service apt-daily-upgrade.service 2>/dev/null |
+		grep -qx activating
+}
+for i in $(seq 180); do
+	apt_busy || break
+	[ "$i" = 1 ] && say "Waiting for the daily apt jobs (unattended-upgrades) to finish..."
+	sleep 5
+done
+printf 'DPkg::Lock::Timeout "600";\n' >"$LOGS/apt.conf"
+export APT_CONFIG="$LOGS/apt.conf"
+{ apt-get update -qq && apt-get install -y -qq curl ca-certificates jq; } >"$LOGS/apt-base.log" 2>&1
+if ! command -v curl >/dev/null || ! command -v jq >/dev/null; then
+	result apt-base FAIL "curl or jq did not install, see $LOGS/apt-base.log"
+	keep "$LOGS/apt-base.log"
+	exit 1
+fi
 if ! command -v sbx >/dev/null; then
 	curl -fsSL https://get.docker.com | REPO_ONLY=1 sh >"$LOGS/get-docker.log" 2>&1
 	apt-get update -qq

@@ -8,7 +8,7 @@
 #   test-vm.sh status    list the test VMs and when each deletes itself
 #   test-vm.sh report    print the check's report (/root/agid-sandbox-report.txt)
 #   test-vm.sh recheck   run the check's next-day recheck and print its report
-#   test-vm.sh stop      stop the VM: only its disk is billed while stopped
+#   test-vm.sh stop      stop the VM: its disk stays billed until down
 #   test-vm.sh start     start it again
 #   test-vm.sh down      delete the VM and its disk
 #
@@ -16,10 +16,11 @@
 #
 # The sandboxes are VMs inside this VM, so it needs nested virtualization,
 # which Google offers on Intel machines such as N2 (not E2, and not most AMD
-# ones). Every VM deletes itself HOURS after its latest start, so a forgotten
-# one can't use up the credit. The Claude, ChatGPT and Docker sign-ins inside
-# the check stay manual: open the VM with the SSH button in the console and
-# run `sudo agid-sandbox-check` there.
+# ones). A running VM deletes itself HOURS after its latest start, so one
+# left running can't use up the credit. A stopped VM never deletes itself:
+# it stays, with its disk billed, until down. The Claude, ChatGPT and Docker
+# sign-ins inside the check stay manual: open the VM with the SSH button in
+# the console and run `sudo agid-sandbox-check` there.
 #
 # One-time setup, as the project's owner, in Cloud Shell (PROJECT is the
 # project ID). The workflow signs in with no stored key: GitHub vouches that
@@ -124,6 +125,8 @@ recheck)
 stop)
 	gcloud compute instances stop "$VM" --zone "$ZONE"
 	status
+	echo
+	echo "A stopped VM doesn't delete itself: run down once the recheck is done."
 	;;
 start)
 	gcloud compute instances start "$VM" --zone "$ZONE"
@@ -138,7 +141,7 @@ down)
 	status
 	;;
 *)
-	sed -n '2,22p' "$0"
+	sed -n '2,23p' "$0"
 	exit 2
 	;;
 esac

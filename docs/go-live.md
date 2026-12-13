@@ -168,10 +168,13 @@ From `portal/`:
 
 ## 9. First agid release
 
-1. **(owner)** In GitHub, go to **Settings > Secrets and variables > Actions** and add:
-   - variable `AGID_ACCOUNT_KEYS`, from step 3;
-   - secret `CLOUDFLARE_API_TOKEN`, an API token with **Workers R2 Storage: Edit** on the account;
-   - secret `CLOUDFLARE_ACCOUNT_ID`.
+1. **(owner)** In GitHub, in this order. The Cloudflare token can replace the public installer, so it must never be a repository secret: every pull request run can read those.
+   1. **Settings > Environments > New environment**, named `downloads`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add a tag rule `v*`. Do this before adding any secret: a release run that names a missing environment creates it with no rules.
+   2. In that environment, under **Environment secrets**, add `CLOUDFLARE_API_TOKEN` (an API token with **Workers R2 Storage: Edit** on the account) and `CLOUDFLARE_ACCOUNT_ID`.
+   3. **Settings > Rules > Rulesets > New ruleset > New tag ruleset**: target tags matching `v*`, restrict creations, updates and deletions, and put only yourself in the bypass list. Then only you can start a release.
+   4. **Settings > Secrets and variables > Actions > Variables**: add the repository variable `AGID_ACCOUNT_KEYS`, from step 3. It is public, so a variable is right.
+
+   Environment secrets, tag rules and rulesets in a private repository need a paid GitHub plan for the organization (Team or Enterprise). Keep that plan once any trial ends, or the release job loses the token.
 2. Tag and push from `main`:
    ```sh
    git tag v1.0.0 && git push origin v1.0.0
@@ -179,6 +182,7 @@ From `portal/`:
    The workflow refuses to run without the key, builds every platform with it, uploads the downloads, and attaches the machine service archives to the GitHub release. To try the pipeline first, push `v1.0.0-rc.1`: a pre-release uploads its files but does not become `latest`.
 
 **Check:**
+- **Settings > Secrets and variables > Actions** lists no `CLOUDFLARE_*` repository secret; both are under the `downloads` environment.
 - `curl -fsSL https://subsrelay.com/download/latest` prints the tag.
 - `curl -fsSL https://subsrelay.com/install.sh | sh` installs agid on a clean Mac or Linux machine.
 - `irm https://subsrelay.com/install.ps1 | iex` installs it on Windows.

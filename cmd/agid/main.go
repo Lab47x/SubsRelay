@@ -49,6 +49,8 @@ Usage:
   agid profiles                List key profiles
   agid sources [list | find | add <name> <url> | remove <name>]
                                Local model sources such as Ollama or LM Studio
+  agid cli [list | install <claude-code|codex> | update [name] | remove <name>]
+                               SubsRelay's own copies of Claude Code and Codex
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
   agid service install | uninstall | status
@@ -88,6 +90,8 @@ func main() {
 		err = profilesCmd()
 	case "sources":
 		err = sourcesCmd(ctx, args)
+	case "cli":
+		err = cliCmd(ctx, args)
 	case "sessions":
 		err = sessionsCmd(args)
 	case "logs":
@@ -239,6 +243,7 @@ func serve(ctx context.Context, args []string) error {
 	}
 	reg := provider.NewRegistry(cfg, sec)
 	go warnNotReady(ctx, log, reg)
+	go keepCLIsUpdated(ctx, log, cfg)
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
 		Providers: reg, Log: log})
 	srv.StartMaintenance(ctx)
@@ -312,6 +317,9 @@ func doctor(ctx context.Context) error {
 			label = s.Name
 		}
 		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, label, state, s.Version, s.Detail)
+		if s.Managed && s.Path != "" {
+			fmt.Printf("      SubsRelay's own copy, %s\n", s.Path)
+		}
 		if s.Settings != "" {
 			fmt.Printf("      settings folder %s\n", s.Settings)
 		}
@@ -319,8 +327,12 @@ func doctor(ctx context.Context) error {
 		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
 		case reg.Local(s.Name) != nil:
 			fmt.Println("      start the model server, or fix its URL with `agid sources`")
+		case s.Path == "" && s.Managed:
+			fmt.Printf("      run `agid cli install %s`\n", s.Name)
 		case s.Path == "":
 			fmt.Println("      not installed: run `agid setup` to install it")
+		case s.TooOld && s.Managed:
+			fmt.Printf("      too old: run `agid cli update %s`, then restart the server\n", s.Name)
 		case s.TooOld:
 			fmt.Println("      too old: update it, then restart the server")
 		default:
@@ -374,14 +386,14 @@ func loginCmd(args []string) error {
 	switch args[0] {
 	case provider.NameClaude, "claude":
 		dir = cfg.ClaudeSettingsDir()
-		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, dir)
+		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, cfg.ClaudeManaged(), dir)
 		if bin = st.Path; bin == "" {
 			return fmt.Errorf("Claude Code: %s; run `agid setup` to install it", st.Detail)
 		}
 		step = setup.LoginClaude(bin, dir)
 	case provider.NameCodex:
 		dir = cfg.CodexSettingsDir()
-		st := provider.CheckCLI(context.Background(), provider.NameCodex, cfg.Codex.Binary, dir)
+		st := provider.CheckCLI(context.Background(), provider.NameCodex, cfg.Codex.Binary, cfg.CodexManaged(), dir)
 		if bin = st.Path; bin == "" {
 			return fmt.Errorf("Codex: %s; run `agid setup` to install it", st.Detail)
 		}

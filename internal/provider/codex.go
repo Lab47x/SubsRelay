@@ -18,6 +18,9 @@ type Codex struct {
 	// SettingsDir is the settings folder runs use (CODEX_HOME), which holds
 	// the sign-in AgenticID's runs use. Empty leaves Codex's default.
 	SettingsDir string
+	// Managed is the folder of SubsRelay's own CLI copies when runs use its
+	// copy of Codex instead of Binary or the user's install.
+	Managed string
 
 	mu        sync.Mutex
 	versionOK bool
@@ -95,7 +98,7 @@ func tomlString(s string) string {
 // settings. A version it cannot read is allowed. It returns the program to
 // run.
 func (c *Codex) checkVersion(ctx context.Context) (string, error) {
-	path, why := resolveCLI(c.Binary, "codex")
+	path, why := c.program()
 	if path == "" {
 		return "", &Error{Type: "not_installed", Message: "codex: " + why + "; run `agid setup`"}
 	}
@@ -177,6 +180,9 @@ func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result
 func (c *Codex) env() ([]string, error) {
 	return cliEnv(c.ExtraEnv, "CODEX_HOME", c.SettingsDir)
 }
+
+// program is the Codex to run, or "" and why there is none.
+func (c *Codex) program() (string, string) { return resolveCLI(c.Binary, "codex", c.Managed) }
 
 // CodexParser turns `codex exec --json` lines into events and a result.
 type CodexParser struct {

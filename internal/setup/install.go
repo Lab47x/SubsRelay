@@ -1,11 +1,13 @@
 package setup
 
 import (
-	"fmt"
+	"context"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
+
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/managed"
 )
 
 // Step is a command shown to the user before it runs.
@@ -45,47 +47,32 @@ func withEnv(env []string, set map[string]string) []string {
 	return out
 }
 
-// InstallClaude returns the official install command for this OS.
-// See https://code.claude.com/docs/en/setup.
-func InstallClaude() (Step, error) {
-	switch runtime.GOOS {
-	case "windows":
-		if _, err := exec.LookPath("winget"); err == nil {
-			return Step{Display: "winget install Anthropic.ClaudeCode", Name: "winget", Args: []string{"install", "--exact", "--id", "Anthropic.ClaudeCode"}}, nil
-		}
-		ps := "irm https://claude.ai/install.ps1 | iex"
-		return Step{Display: ps, Name: "powershell", Args: []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps}}, nil
-	default:
-		if _, err := exec.LookPath("curl"); err != nil {
-			return Step{}, fmt.Errorf("curl is required to install Claude Code; install curl and try again")
-		}
-		sh := "curl -fsSL https://claude.ai/install.sh | bash"
-		return Step{Display: sh, Name: "bash", Args: []string{"-c", sh}}, nil
-	}
+// installCopy installs SubsRelay's own copy of a CLI (managed.Claude or
+// managed.Codex) into cli/ in the data folder and returns its version. Tests
+// replace it.
+var installCopy = func(ctx context.Context, name string) (string, error) {
+	in := managed.New(config.CLIRoot(config.Home()))
+	in.Say = func(format string, args ...any) { say("  "+format, args...) }
+	return in.Install(ctx, name, "")
 }
 
-// InstallCodex returns the official install command for this OS.
-// See https://learn.chatgpt.com/codex/cli.
-func InstallCodex() (Step, error) {
-	switch runtime.GOOS {
-	case "windows":
-		if _, err := exec.LookPath("npm"); err == nil {
-			return Step{Display: "npm install -g @openai/codex", Name: "npm", Args: []string{"install", "-g", "@openai/codex"}}, nil
-		}
-		return Step{}, fmt.Errorf("on Windows, Codex installs with npm: install Node.js from https://nodejs.org, then run `npm install -g @openai/codex`, then re-run `agid setup`")
-	default:
-		if _, err := exec.LookPath("curl"); err != nil {
-			return Step{}, fmt.Errorf("curl is required to install Codex; install curl and try again")
-		}
-		sh := "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
-		return Step{Display: sh, Name: "sh", Args: []string{"-c", sh}}, nil
+// copyNote explains what installing SubsRelay's own copy of a CLI does.
+func copyNote(name string) string {
+	from := "Anthropic's release server, and checks Anthropic's signature and the checksum"
+	if name == managed.Codex {
+		from = "OpenAI's release server (or GitHub), and checks the published checksums"
 	}
+	return "SubsRelay downloads the official build from " + from + ".\n" +
+		"It keeps the copy in " + config.CLIRoot(config.Home()) + " and updates it daily while the server runs.\n" +
+		"Any install of your own is left as it is."
 }
 
 // LoginClaude hands the terminal to Claude Code's own sign-in, which goes to
 // the settings folder dir (AgenticID's own, apart from the user's).
 func LoginClaude(bin, dir string) Step {
-	return Step{Display: "claude auth login", Name: bin, Args: []string{"auth", "login"}, Env: settingsEnv("CLAUDE_CONFIG_DIR", dir)}
+	env := settingsEnv("CLAUDE_CONFIG_DIR", dir)
+	env["DISABLE_AUTOUPDATER"] = "1" // a sign-in is no time to update a copy SubsRelay keeps
+	return Step{Display: "claude auth login", Name: bin, Args: []string{"auth", "login"}, Env: env}
 }
 
 // LoginCodex hands the terminal to Codex's own sign-in, which goes to the

@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 )
 
@@ -16,6 +17,9 @@ type Claude struct {
 	// which holds the sign-in AgenticID's runs use. Empty leaves Claude
 	// Code's default.
 	SettingsDir string
+	// Managed is the folder of SubsRelay's own CLI copies when runs use its
+	// copy of Claude Code instead of Binary or the user's install.
+	Managed string
 }
 
 // Args builds the command line for a request. Exported for tests.
@@ -101,7 +105,7 @@ type claudeUsage struct {
 func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
 	ctx, cancel := withTimeout(ctx, req.Grant.Timeout)
 	defer cancel()
-	bin, why := resolveCLI(c.Binary, "claude")
+	bin, why := c.program()
 	if bin == "" {
 		return nil, &Error{Type: "not_installed", Message: "claude: " + why + "; run `agid setup`"}
 	}
@@ -117,8 +121,21 @@ func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Resul
 // env is the environment Claude Code runs and checks get, with its settings
 // folder, which is created if missing.
 func (c *Claude) env() ([]string, error) {
-	return cliEnv(c.ExtraEnv, "CLAUDE_CONFIG_DIR", c.SettingsDir)
+	extra := c.ExtraEnv
+	if c.Managed != "" {
+		// SubsRelay updates its own copy; Claude Code's updater would
+		// install into the user's ~/.local instead.
+		extra = maps.Clone(extra)
+		if extra == nil {
+			extra = map[string]string{}
+		}
+		extra["DISABLE_AUTOUPDATER"], extra["DISABLE_UPDATES"] = "1", "1"
+	}
+	return cliEnv(extra, "CLAUDE_CONFIG_DIR", c.SettingsDir)
 }
+
+// program is the Claude Code to run, or "" and why there is none.
+func (c *Claude) program() (string, string) { return resolveCLI(c.Binary, "claude", c.Managed) }
 
 // ClaudeParser turns stream-json lines into events and a result.
 type ClaudeParser struct {

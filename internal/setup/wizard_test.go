@@ -8,6 +8,8 @@ import (
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
+	"os"
+	"runtime"
 )
 
 // TestNonInteractiveRefusesParentWorkspace checks that setup refuses an
@@ -98,5 +100,50 @@ func TestLoginGoesToAgenticIDsFolder(t *testing.T) {
 	}
 	if c := LoginClaude("claude", dir); c.Env["CLAUDE_CONFIG_DIR"] != dir {
 		t.Fatalf("claude step = %+v", c)
+	}
+}
+
+// TestNonInteractiveInstallsCopies checks that AGID_INSTALL=1 installs
+// SubsRelay's own copy of a missing CLI and switches the configuration to it
+// rather than to a path that changes with each update.
+func TestNonInteractiveInstallsCopies(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(home, ".agenticid"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(home, "ws"))
+	t.Setenv("AGID_INSTALL", "1")
+	t.Setenv("AGID_PROVIDERS", "codex")
+	t.Setenv("PATH", t.TempDir()) // no codex of the Owner's
+	t.Setenv("HOME", home)
+	old := installCopy
+	var installed []string
+	installCopy = func(_ context.Context, name string) (string, error) {
+		installed = append(installed, name)
+		dir := filepath.Join(config.CLIRoot(config.Home()), name, "0.180.0", "bin")
+		os.MkdirAll(dir, 0o755)
+		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 0.180.0'; exit 0; fi\necho 'Logged in using ChatGPT'\n"
+		os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755)
+		os.WriteFile(filepath.Join(config.CLIRoot(config.Home()), name, "current"), []byte("0.180.0\n"), 0o644)
+		return "0.180.0", nil
+	}
+	t.Cleanup(func() { installCopy = old })
+	findSources = func(context.Context) []provider.FoundSource { return nil }
+	t.Cleanup(func() { findSources = provider.FindSources })
+
+	w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}}
+	if err := w.runNonInteractive(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(installed, ",") != "codex" || !cfg.Codex.Enabled || !cfg.Codex.Managed || cfg.Codex.Binary != "" {
+		t.Fatalf("installed %v, codex config %+v", installed, cfg.Codex)
+	}
+	if cfg.Claude.Enabled || cfg.Claude.Managed {
+		t.Fatalf("claude config %+v", cfg.Claude)
 	}
 }

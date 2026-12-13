@@ -20,7 +20,7 @@ AgenticID (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.
 
-**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 
@@ -34,7 +34,7 @@ The first run opens a guided setup in the terminal:
 
 1. Detects Claude Code and Codex and whether each is signed in.
 2. Lets you pick providers (at least one).
-3. Offers to install anything missing with the **official installer**, after showing the command.
+3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to AgenticID's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
 6. Sends a test prompt to each provider.
@@ -46,7 +46,25 @@ After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`)
 
 To sign a CLI in again, or for the first time in a container, run `agid login claude-code` or `agid login codex`.
 
-For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTALL=1` installs SubsRelay's own copy of a missing CLI) and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+
+### CLI installs
+
+When you already have Claude Code or Codex, AgenticID runs yours. When one is missing or too old, setup offers to install SubsRelay's own copy instead, and leaves any install of yours as it is:
+
+- **Official builds, checked before use.** Claude Code comes from Anthropic's release server: its release manifest must carry Anthropic's signature (key `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`, built into `agid`) and the program must match the manifest's checksum. Codex comes from OpenAI's release server, or GitHub when that is down, and the package must match the checksum in its release record and in the release's checksum list, as Codex's own installer checks it. The new program must also run and report the expected version before runs use it.
+- **Kept in the data folder**, in `cli/claude-code/<version>` and `cli/codex/<version>`. Each CLI's `current` file names the version runs use. Its sign-in still goes to AgenticID's settings folder for that CLI.
+- **Updated daily.** While the server runs it checks for a new release a minute after it starts and then every day: Claude Code's `stable` channel, Codex's latest release. A new version is unpacked and checked beside the old one and only then made current, so runs in progress finish on the version they started with; the version before it is kept for them. Claude Code's own updater is off for this copy (`DISABLE_AUTOUPDATER`). Set `cli_updates = "off"` in `config.toml` to update only with `agid cli update`.
+
+```sh
+agid cli                       # which CLI runs use, and SubsRelay's copies
+agid cli install codex         # install SubsRelay's copy and switch runs to it (--version X for a given one;
+                               # with cli_updates = "off" it stays on that version)
+agid cli update                # update SubsRelay's copies now
+agid cli remove claude-code    # delete SubsRelay's copy; runs go back to your own install
+```
+
+`managed = true` under `[claude]` or `[codex]` in `config.toml` is what switches runs to the copy; `agid cli install` and `agid cli remove` set and clear it.
 
 ## Use it from n8n (or anything OpenAI-compatible)
 
@@ -167,7 +185,7 @@ docker compose exec -it agenticid agid setup   # installs the CLIs into the volu
 docker compose restart agenticid
 ```
 
-- The `/data` volume holds AgenticID's config, keys and usage log, plus the Claude Code and Codex installs and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`).
+- The `/data` volume holds AgenticID's config, keys and usage log, plus SubsRelay's copies of Claude Code and Codex (in `/data/.agenticid/cli`) and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`).
 - Mount the folders agents may work in at `/workspaces`.
 - The port is published on the host's `127.0.0.1` only. Other containers on the same network can use `http://agenticid:8787/v1`.
 
@@ -191,7 +209,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
@@ -205,6 +223,7 @@ agid dashboard            one-time dashboard sign-in link
 agid keys ...             create, list, rotate, revoke keys
 agid profiles             list profiles
 agid sources ...          local model sources: list, find, add, remove
+agid cli ...              SubsRelay's copies of Claude Code and Codex: list, install, update, remove
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
 agid service ...          install, uninstall, status

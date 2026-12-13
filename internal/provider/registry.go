@@ -48,13 +48,13 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 		claudeEnv["ANTHROPIC_API_KEY"] = sec.AnthropicAPIKey
 	}
 	r.agents[NameClaude] = &Claude{Binary: cfg.Claude.Binary, ExtraArgs: cfg.Claude.ExtraArgs, ExtraEnv: claudeEnv,
-		SettingsDir: cfg.ClaudeSettingsDir()}
+		SettingsDir: cfg.ClaudeSettingsDir(), Managed: cfg.ClaudeManaged()}
 	codexEnv := map[string]string{}
 	if cfg.Codex.Auth == "api_key" {
 		codexEnv["CODEX_API_KEY"] = sec.CodexAPIKey
 	}
 	r.agents[NameCodex] = &Codex{Binary: cfg.Codex.Binary, ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: codexEnv,
-		SettingsDir: cfg.CodexSettingsDir()}
+		SettingsDir: cfg.CodexSettingsDir(), Managed: cfg.CodexManaged()}
 	r.orKey = sec.OpenRouterKey != ""
 	if cfg.OpenRouter.Enabled && r.orKey {
 		r.or = &OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}

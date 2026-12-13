@@ -37,7 +37,9 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	args := []string{"exec", "--json", "--skip-git-repo-check"}
+	// Shell snapshots would write the run's environment, keys included, into
+	// the settings folder; runs do without them.
+	args := []string{"exec", "--json", "--skip-git-repo-check", "-c", "features.shell_snapshot=false"}
 	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
 	if base != "" && len(req.Grant.DenyRead) > 0 {
 		var fs []string

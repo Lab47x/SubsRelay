@@ -16,7 +16,7 @@ SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Do
 | --- | --- |
 | macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.sh \| sh` |
 | Windows (PowerShell) | `irm https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.ps1 \| iex` |
-| From source (Go 1.24+) | `go install github.com/lab47x/agenticid/cmd/agid@latest` |
+| From source (Go 1.26+) | `go install github.com/lab47x/agenticid/cmd/agid@latest` |
 | Docker | see [Docker](#docker) |
 
 The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.

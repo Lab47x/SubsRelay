@@ -1,7 +1,7 @@
 # AgenticID container: the agid binary plus what Claude Code and Codex need.
 # Claude Code and Codex themselves are installed by `agid setup` into the
 # /data volume, so they keep their sign-ins and updates across image upgrades.
-FROM golang:1.24-bookworm AS build
+FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

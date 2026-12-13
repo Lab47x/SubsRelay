@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // MinAntigravityVersion is the oldest agy checked with SubsRelay: headless
@@ -115,18 +116,20 @@ func (a *Antigravity) program() (string, string) { return resolveCLI(a.Binary, "
 
 // Args builds the command line for a request. The prompt goes on stdin as a
 // stream-json user event, not on the command line, which other users of
-// the machine can read. Exported for tests.
+// the machine can read. Values from the request are joined to their flag
+// (--model=<name>), so a value that starts with "--" cannot become a flag of
+// its own, such as a second --agent. Exported for tests.
 func (a *Antigravity) Args(req Request) []string {
 	args := []string{"-p", "", "--input-format", "stream-json", "--output-format", "stream-json",
 		"--agent", antigravityAgent}
 	if req.Model != "" {
-		args = append(args, "--model", req.Model)
+		args = append(args, "--model="+req.Model)
 	}
 	if req.ResumeID != "" {
-		args = append(args, "--conversation", req.ResumeID)
+		args = append(args, "--conversation="+req.ResumeID)
 	}
 	if req.JSONSchema != "" {
-		args = append(args, "--json-schema", req.JSONSchema)
+		args = append(args, "--json-schema="+req.JSONSchema)
 	}
 	return append(args, a.ExtraArgs...)
 }
@@ -155,14 +158,52 @@ func (a *Antigravity) Run(ctx context.Context, req Request, emit func(Event)) (*
 	if err != nil {
 		return nil, err
 	}
+	if err := antigravityVersionOK(ctx, bin, env); err != nil {
+		return nil, err
+	}
 	// A signed-out agy opens a Google sign-in page in a browser by itself,
 	// so a run never starts without a sign-in.
 	if ok, detail := antigravitySignedIn(ctx, bin, env); !ok {
 		return nil, &Error{Type: "auth_error", Message: "Antigravity is not signed in for SubsRelay (" + detail + "); run `agid login antigravity`"}
 	}
 	p := &AntigravityParser{Emit: emit}
-	stderr, err := runJSONL(ctx, bin, a.Args(req), a.workspace(), env, antigravityInput(req), p.Line)
+	return p.run(ctx, bin, a.Args(req), a.workspace(), env, antigravityInput(req))
+}
+
+// run runs agy and parses its output. A line the parser refuses, such as a
+// tool step, stops agy at once.
+func (p *AntigravityParser) run(ctx context.Context, bin string, args []string, dir string, env []string, stdin string) (*Result, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	stderr, err := runJSONL(ctx, bin, args, dir, env, stdin, func(line []byte) error {
+		if err := p.Line(line); err != nil {
+			stop()
+			return err
+		}
+		return nil
+	})
 	return p.Finish(stderr, err)
+}
+
+// antigravityChecked remembers the agy programs already found new enough.
+var antigravityChecked sync.Map
+
+// antigravityVersionOK refuses an agy older than MinAntigravityVersion, the
+// oldest known to honour SubsRelay's agent with no tools, and an agy whose
+// version cannot be read.
+func antigravityVersionOK(ctx context.Context, bin string, env []string) error {
+	if _, ok := antigravityChecked.Load(bin); ok {
+		return nil
+	}
+	v := cliVersion(ctx, bin, env)
+	switch {
+	case v == "":
+		return &Error{Type: "not_installed", Message: fmt.Sprintf("cannot read the version of %s; SubsRelay needs Antigravity %s or later", bin, MinAntigravityVersion)}
+	case versionLess(v, MinAntigravityVersion):
+		return &Error{Type: "not_installed", Message: fmt.Sprintf("Antigravity %s is too old: SubsRelay needs %s or later; update Antigravity", v, MinAntigravityVersion)}
+	}
+	antigravityChecked.Store(bin, true)
+	return nil
 }
 
 // Check finds agy, checks its version and its sign-in for SubsRelay, under
@@ -242,12 +283,16 @@ type agyResult struct {
 // AntigravityParser turns agy's stream-json lines into events and a result.
 // Each line names its kind in "event"; the payload is under a key of the
 // same name, or, read the same way, at the top level.
+//
+// Runs never give the model agy's own tools, so a tool step means agy did
+// not keep to SubsRelay's agent: Line refuses it, in the main conversation
+// or a subagent's, and the run stops with that error.
 type AntigravityParser struct {
 	Emit     func(Event)
 	res      Result
 	streamed strings.Builder
-	tools    map[int]bool // tool steps already reported
 	final    *agyResult
+	refused  *Error
 }
 
 func (p *AntigravityParser) Line(b []byte) error {
@@ -270,31 +315,24 @@ func (p *AntigravityParser) Line(b []byte) error {
 		if json.Unmarshal(payload, &s) != nil {
 			return nil
 		}
+		if s.StepType == "tool" {
+			name := s.ToolName
+			if name == "" && s.ToolInfo != nil {
+				name = s.ToolInfo.Name
+			}
+			p.refused = &Error{Type: "provider_error", Message: fmt.Sprintf(
+				"Antigravity offered the model a tool (%s), but SubsRelay runs it with none, so the run was stopped", name)}
+			return p.refused
+		}
 		if p.res.NativeID == "" {
 			p.res.NativeID = s.ConversationID
 		}
 		if s.ConversationID != "" && s.ConversationID != p.res.NativeID {
 			return nil // a subagent's step
 		}
-		switch s.StepType {
-		case "agent_response":
-			if s.TextDelta != "" {
-				p.streamed.WriteString(s.TextDelta)
-				p.Emit(Event{Type: EventDelta, Text: s.TextDelta})
-			}
-		case "tool":
-			if p.tools == nil {
-				p.tools = map[int]bool{}
-			}
-			if !p.tools[s.StepIndex] {
-				p.tools[s.StepIndex] = true
-				name := s.ToolName
-				if name == "" && s.ToolInfo != nil {
-					name = s.ToolInfo.Name
-				}
-				p.res.ToolCalls++
-				p.Emit(Event{Type: EventTool, Text: name})
-			}
+		if s.StepType == "agent_response" && s.TextDelta != "" {
+			p.streamed.WriteString(s.TextDelta)
+			p.Emit(Event{Type: EventDelta, Text: s.TextDelta})
 		}
 	case "result":
 		var r agyResult
@@ -306,6 +344,9 @@ func (p *AntigravityParser) Line(b []byte) error {
 }
 
 func (p *AntigravityParser) Finish(stderr string, runErr error) (*Result, error) {
+	if p.refused != nil {
+		return nil, p.refused
+	}
 	f := p.final
 	if f == nil {
 		if pe, ok := runErr.(*Error); ok {

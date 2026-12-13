@@ -139,6 +139,27 @@ env_key = "SPIKE_API_KEY"
 	}
 	_ = json.Unmarshal(res, &ts)
 	rep.SessionID = ts.Thread.ID
+
+	// MCP servers Codex starts on its own (for example "codex_apps" when it is
+	// signed in with ChatGPT) add tools the model sees. Mock mode cannot show
+	// them, so ask Codex directly; this works in both modes.
+	if res, ok := step("mcpServerStatus/list", map[string]any{"threadId": ts.Thread.ID, "detail": "toolsAndAuthOnly"}); ok {
+		var st struct {
+			Data []struct {
+				Name  string                     `json:"name"`
+				Tools map[string]json.RawMessage `json:"tools"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(res, &st)
+		var servers []string
+		for _, s := range st.Data {
+			servers = append(servers, fmt.Sprintf("%s (%d tools)", s.Name, len(s.Tools)))
+		}
+		rep.check("no MCP servers of Codex's own", len(servers) == 0, "servers: "+strings.Join(servers, ", "))
+	} else {
+		rep.Err = ""
+		rep.Notes = append(rep.Notes, "mcpServerStatus/list failed; MCP servers not checked")
+	}
 	if _, ok := step("turn/start", map[string]any{
 		"threadId": ts.Thread.ID,
 		"input": []any{map[string]any{"type": "text",

@@ -46,13 +46,22 @@ agid declares the client's tools as dynamic tools on `codex app-server`:
 3. `turn/start` with the user's message.
 4. Codex sends the server request `item/tool/call` with `threadId`, `turnId`, `callId`, `namespace`, `tool` and `arguments`, and waits. agid answers `{"contentItems":[{"type":"inputText","text":"…"}],"success":true}`.
 
-- Codex's own tools are switched off with `codex app-server --disable shell_tool --disable goals --disable multi_agent --disable view_image --disable image_generation -c web_search="disabled" -c tools.experimental_request_user_input.enabled=false`. With all of them, the model is offered only `get_weather`, without a prefix. This list was found by reading the tool list Codex sends; a new Codex version can add tools, so agid should check the list in its doctor and in a test against a fake model.
+- Codex's own tools are switched off with `codex app-server --disable shell_tool --disable goals --disable multi_agent --disable view_image --disable image_generation --disable apps -c web_search="disabled" -c tools.experimental_request_user_input.enabled=false`. With all of them, the model is offered only `get_weather`, without a prefix. This list was found by reading the tool list Codex sends; a new Codex version can add tools, so agid should check the list in its doctor and in a test against a fake model.
+- `apps` matters only when Codex is signed in with ChatGPT, so mock mode (an API key) cannot show it: it starts an MCP server, `codex_apps`, with 114 ChatGPT tools. The spike now asks Codex for its MCP servers (`mcpServerStatus/list`) in both modes and fails if there are any; agid's doctor should do the same.
 - Codex waited 11 minutes for the client without complaint, with no settings changed.
 - `CODEX_HOME` must not be under the system temporary folder: Codex refuses to set up its helper programs there.
 - On Linux without bubblewrap, Codex logs an error and falls back to its bundled sandbox.
 
-## Still open (needs the Owner's machine)
+## Live run on macOS (13 December 2026)
 
-- The same checks against the real models (`-mode live`), so the model itself decides to call the tool.
-- Separate settings folders with real sign-ins on macOS, Linux and Windows (`-mode login`, then `-mode live`): in particular, whether Claude Code on macOS keeps a second keychain entry for a second `CLAUDE_CONFIG_DIR`, and whether signing in there leaves the Owner's own sign-in alone.
+On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.167.2, both older than the versions above):
+
+- Mock mode passed all 11 checks.
+- After `-mode login`, `-mode live -claude-model haiku -delay 30s` passed every check. Claude Code (33 s) was offered only `mcp__agid__get_weather`, called it, waited 30 s for the client and answered "18°C, Clear". Codex (37 s) called the tool and waited too. A second Codex run with `--disable apps` also passed.
+- **Separate settings folders work on macOS (ADR 0008).** Claude Code made a second keychain entry for the second `CLAUDE_CONFIG_DIR`, named `Claude Code-credentials-` plus the first 8 characters of a hash of the folder (here `Claude Code-credentials-5c5107d0`). The Owner's own entry, settings folder and sign-in were unchanged. Codex keeps its sign-in in `auth.json` inside `CODEX_HOME` and adds no keychain entry; the Owner's own `~/.codex/auth.json` was unchanged.
+- Removing the test sign-ins: `rm -rf ~/.agenticid-spike` and `security delete-generic-password -s "Claude Code-credentials-5c5107d0"`. When agid deletes a settings folder of its own, it must delete the matching keychain entry too, or the entry is left behind.
+
+## Still open
+
+- Separate settings folders with real sign-ins on Linux and Windows.
 - Antigravity. `agy` has an `acp` command (an Agent Client Protocol server over stdio), whose sessions can be given MCP servers, which looks like the way in. Whether its own tools can be switched off is not yet known.

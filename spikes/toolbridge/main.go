@@ -99,9 +99,10 @@ func main() {
 	flag.Parse()
 	o.codexDisable, o.codexConfig = disable, cfg
 	// Everything Codex 0.177 offers the model besides dynamic tools, found by
-	// reading the tool list in mock mode.
+	// reading the tool list in mock mode, plus "apps", whose codex_apps MCP
+	// server adds over 100 tools when Codex is signed in with ChatGPT.
 	if o.codexDisable == nil {
-		o.codexDisable = []string{"shell_tool", "goals", "multi_agent", "view_image", "image_generation"}
+		o.codexDisable = []string{"shell_tool", "goals", "multi_agent", "view_image", "image_generation", "apps"}
 	}
 	if o.codexConfig == nil {
 		o.codexConfig = []string{`web_search="disabled"`, "tools.experimental_request_user_input.enabled=false"}

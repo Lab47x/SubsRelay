@@ -195,6 +195,7 @@ Layout:
 - `internal/service`: the background service
 - `portal/`: the SubsRelay website and customer portal (TypeScript on Cloudflare Workers); see [portal/README.md](portal/README.md)
 - `db/`: the Postgres schema the portal and the machine service share; see [db/README.md](db/README.md)
+- `brand/`: SubsRelay design tokens, marks, fonts and the design guide, shared by the portal and the agid dashboard; see [brand/design.md](brand/design.md)
 
 [GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use (key, profile, run, session, turn, run folder).
 

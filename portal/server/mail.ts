@@ -1,6 +1,9 @@
 import { createHmac } from 'node:crypto'
 import type { Sql } from 'postgres'
+import tokens from '../../brand/tokens.json'
 import { type Env, hash, reject } from './core'
+
+const color = tokens.light
 
 const subjects = {
   verify: 'Verify your SubsRelay email',
@@ -30,11 +33,11 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
   const security = kind !== 'verify' && kind !== 'reset'
   const label = kind === 'verify' ? 'Verify my email' : kind === 'reset' ? 'Reset password' : 'This wasn’t me'
   const extra = security ? ' The security link expires in 24 hours and signs out all sessions.' : ''
-  const html = `<!doctype html><html lang="en"><body style="margin:0;background:#fcfbf8;color:#1c1c1c;font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
-    <strong style="color:#d6460e;font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${subject}</h1>
+  const html = `<!doctype html><html lang="en"><body style="margin:0;background:${color.paper};color:${color.ink};font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
+    <strong style="color:${color.action};font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${subject}</h1>
     <p>${escape(detail + extra)}</p>${security ? '<p><a href="' + escape(portal) + '/machines">Review machines</a></p>' : ''}
-    <p style="margin:28px 0"><a style="background:#202020;color:white;text-decoration:none;padding:14px 20px;border-radius:9px" href="${escape(url)}">${label}</a></p>
-    <p style="font-size:13px;color:#626262">SubsRelay account notifications</p></div></body></html>`
+    <p style="margin:28px 0"><a style="background:${color.ink};color:white;text-decoration:none;padding:14px 20px;border-radius:9px" href="${escape(url)}">${label}</a></p>
+    <p style="font-size:13px;color:${color.quiet}">SubsRelay account notifications</p></div></body></html>`
   return {
     subject,
     html,

@@ -13,11 +13,11 @@ npm run dev
 
 Open [the marketing site](http://localhost:5173/) or [the sign-in page](http://localhost:5173/sign-in). Select **Explore demo** to try a Cloud subscription with three machines. Use **Link machine** and **Simulate a device request** for approval. Switch to Free under Billing to see the usage meter. Use `123456` for demo MFA and `DEMO-CLOUD` for an invitation. Demo data stays in the browser. It cannot send mail, authenticate users or bill anyone. Use only sample information.
 
-`npm run preview:file` builds `preview/SubsRelay.html`, a self-contained review file with embedded fonts and a memory-only demo. Open it directly in a browser. Reload to reset. `npm run brand` regenerates `brand-kit.html`, including downloadable SVGs. See [design.md](design.md) for the layout and interaction rules.
+`npm run preview:file` builds `preview/SubsRelay.html`, a self-contained review file with embedded fonts and a memory-only demo. Open it directly in a browser. Reload to reset. Colours, marks and fonts come from the shared [`brand/`](../brand/design.md) folder at the repository root, which the agid dashboard also uses. Write colours only as tokens from `brand/tokens.css`: `npm test` fails on a raw colour anywhere in the portal. After changing a token run `npm run brand`, which regenerates `brand/tokens.json` (read by the emails) and `brand/brand-kit.html`. See [design.md](../brand/design.md) for the layout and interaction rules.
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Run account, auth, mail, routing, Stripe and Postgres contract tests using PGlite and mocked external services |
+| `npm test` | Run account, auth, mail, routing, Stripe, Postgres contract and brand token tests using PGlite and mocked external services |
 | `npm run typecheck` | Check frontend, Worker, scripts and tests |
 | `npm run build` | Check types and build the prerendered site and portal shell in `dist/` |
 | `npm run worker:check` | Bundle the Worker and assets using Wrangler’s deployment dry run after the build |

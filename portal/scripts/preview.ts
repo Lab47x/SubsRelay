@@ -4,7 +4,7 @@ import { build } from 'esbuild'
 import { resolve } from 'node:path'
 
 const dist = 'dist/assets/'
-const mark = 'data:image/svg+xml;base64,' + (await readFile('public/brand/mark.svg')).toString('base64')
+const mark = 'data:image/svg+xml;base64,' + (await readFile('../brand/mark.svg')).toString('base64')
 const css = (
   await Promise.all(
     (await readdir(dist))
@@ -39,7 +39,7 @@ const result = await build({
   },
 })
 const js = result.outputFiles[0].text.replaceAll('/brand/mark.svg', mark).replaceAll('</script', '<\\/script')
-const licenses = await readFile('public/font-licenses.txt', 'utf8')
+const licenses = await readFile('../brand/fonts/LICENSES.txt', 'utf8')
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SubsRelay · Interactive preview</title><link rel="icon" href="${mark}"><style>${css}</style></head>
 <body><div id="root"></div><script>${js}</script><template id="font-licenses">${licenses.replaceAll('<', '&lt;')}</template></body></html>`

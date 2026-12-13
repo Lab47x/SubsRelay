@@ -4,7 +4,7 @@
   isolation: isolate;
   text-align: center;
   padding: clamp(52px, 5.2vw, 78px) 0 76px;
-  background: linear-gradient(180deg, #fffdfa88, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--paper-raised) 53%, transparent), transparent);
 }
 .hero::before,
 .hero::after {
@@ -15,13 +15,29 @@
   pointer-events: none;
 }
 .hero::before {
-  background: radial-gradient(#70513029 0.75px, transparent 1px) center top/17px 17px;
-  mask-image: linear-gradient(transparent 14%, #0002 35%, #000 67%, #000 88%, transparent);
+  background: radial-gradient(color-mix(in srgb, var(--grid-dot) 16%, transparent) 0.75px, transparent 1px)
+    center top/17px 17px;
+  mask-image: linear-gradient(
+    transparent 14%,
+    color-mix(in srgb, var(--shade) 13%, transparent) 35%,
+    black 67%,
+    black 88%,
+    transparent
+  );
 }
 .hero::after {
   background:
-    radial-gradient(ellipse at 50% 70%, #ffede079, transparent 39%),
-    linear-gradient(90deg, #fcfbf8aa, transparent 24% 76%, #fcfbf8aa);
+    radial-gradient(
+      ellipse at 50% 70%,
+      color-mix(in srgb, var(--signal-tint-strong) 47%, transparent),
+      transparent 39%
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--paper) 67%, transparent),
+      transparent 24% 76%,
+      color-mix(in srgb, var(--paper) 67%, transparent)
+    );
   z-index: -1;
 }
 .hero .wrap {
@@ -55,9 +71,9 @@
   gap: 10px;
   font-size: 13px;
   border-radius: 100px;
-  background: #fff;
-  border: 1px solid #e7e2dc;
-  box-shadow: 0 2px 3px #32281d05;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 3px color-mix(in srgb, var(--shade-warm) 2%, transparent);
   font-weight: 510;
 }
 .beta span {
@@ -66,15 +82,15 @@
   align-items: center;
 }
 .beta span:first-child {
-  background: #fff0e7;
+  background: var(--signal-tint);
   border-radius: 30px;
-  color: #bb3908;
+  color: var(--signal-ink);
   padding: 2px 9px;
   font-size: 12px;
   font-weight: 620;
 }
 .beta:hover {
-  border-color: #feb795;
+  border-color: var(--signal-line);
 }
 .flow {
   --port: 172px;
@@ -99,7 +115,7 @@
   bottom: calc(100% + 14px);
   width: 100%;
   font-size: 11px;
-  color: #716e68;
+  color: var(--quiet-warm);
   letter-spacing: 0.13em;
 }
 .port {
@@ -111,12 +127,12 @@
   font-size: 16px;
   gap: 13px;
   padding: 0 17px;
-  background: linear-gradient(#fff, #fefdfb);
+  background: linear-gradient(white, var(--paper-raised));
   box-shadow:
-    inset 0 -2px 2px #33240705,
-    0 1px 2px #3022130b,
-    0 4px 9px #34261907;
-  border: 1px solid #dfdcd6;
+    inset 0 -2px 2px color-mix(in srgb, var(--shade-warm) 2%, transparent),
+    0 1px 2px color-mix(in srgb, var(--shade-warm) 4%, transparent),
+    0 4px 9px color-mix(in srgb, var(--shade-warm) 3%, transparent);
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
 }
 .port i {
@@ -137,8 +153,8 @@
   content: '';
   width: 7px;
   height: 7px;
-  border: 1.5px solid #e67d4c;
-  background: #fff6ee;
+  border: 1.5px solid var(--art-port-ring);
+  background: var(--signal-wash);
   box-shadow: 0 0 0 2px var(--paper);
   border-radius: 50%;
   position: absolute;
@@ -162,7 +178,7 @@
   stroke-linecap: round;
 }
 .wire {
-  stroke: #d3c7bd;
+  stroke: var(--art-wire);
   stroke-width: 1.55;
 }
 .beam,
@@ -174,12 +190,12 @@
 .beam {
   stroke-dasharray: 14 106;
   opacity: 0.8;
-  filter: drop-shadow(0 0 4px #ff580989);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--signal) 54%, transparent));
 }
 .packet {
   stroke-dasharray: 1.6 118.4;
   stroke-width: 4;
-  filter: drop-shadow(0 0 3px #ff5100);
+  filter: drop-shadow(0 0 3px var(--signal));
 }
 .output .beam,
 .output .packet {
@@ -210,19 +226,24 @@
   inset: -38%;
   z-index: -2;
   opacity: 0.9;
-  background: radial-gradient(closest-side, #ff611898, #ff9d5042 60%, transparent 96%);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--signal) 60%, transparent),
+    color-mix(in srgb, var(--signal-glow) 26%, transparent) 60%,
+    transparent 96%
+  );
 }
 .socket {
   position: absolute;
   inset: 6px;
-  border: 1px solid #918477;
-  background: linear-gradient(#c8c2b8, #9a877a);
+  border: 1px solid var(--art-socket-edge);
+  background: linear-gradient(var(--art-socket-top), var(--art-socket-bottom));
   border-radius: 21%;
   box-shadow:
-    0 10px 22px #53230722,
-    0 3px 4px #391c0b2b,
-    0 0 0 5px #fffcf6,
-    0 0 0 6px #e4c1a5;
+    0 10px 22px color-mix(in srgb, var(--art-socket-shadow) 13%, transparent),
+    0 3px 4px color-mix(in srgb, var(--art-socket-shadow) 17%, transparent),
+    0 0 0 5px var(--paper-raised),
+    0 0 0 6px var(--art-socket-ring);
 }
 .socket::before,
 .socket::after {
@@ -233,7 +254,13 @@
   width: 15px;
   left: -11px;
   z-index: -1;
-  background: repeating-linear-gradient(#b7a498, #fff1dc 2px, #c7aea1 4px, #8b7f75 6px, transparent 6px 12px);
+  background: repeating-linear-gradient(
+    var(--art-stripe-dark),
+    var(--art-stripe-light) 2px,
+    var(--art-stripe-mid) 4px,
+    var(--art-socket-edge) 6px,
+    transparent 6px 12px
+  );
 }
 .socket::after {
   left: auto;
@@ -247,15 +274,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(145deg, #3f4042, #212123 52%, #151517);
+  background: linear-gradient(145deg, var(--art-chip-light), var(--art-chip) 52%, var(--art-chip-dark));
   border-radius: 20%;
-  border: 2px solid #272729;
+  border: 2px solid var(--art-chip-edge);
   box-shadow:
-    inset 0 1.5px 1px #ffffff52,
-    inset 0 0 0 4px #28282a,
-    inset 0 0 0 5px #ffffff14,
-    0 3px 0 1px #101012,
-    0 6px 9px #16131555;
+    inset 0 1.5px 1px color-mix(in srgb, white 32%, transparent),
+    inset 0 0 0 4px var(--art-chip-edge),
+    inset 0 0 0 5px color-mix(in srgb, white 8%, transparent),
+    0 3px 0 1px var(--art-chip-dark),
+    0 6px 9px color-mix(in srgb, var(--shade) 33%, transparent);
   transform: translateY(-2px);
   gap: 3px;
 }
@@ -264,29 +291,30 @@
   inset: 0;
   content: '';
   border-radius: inherit;
-  background: repeating-linear-gradient(114deg, transparent 0 2px, #fff 3px, transparent 4px);
+  background: repeating-linear-gradient(114deg, transparent 0 2px, white 3px, transparent 4px);
   opacity: 0.018;
 }
 .chip img {
   width: 43%;
   height: auto;
-  filter: drop-shadow(0 2px 0 #873410) drop-shadow(0 0 9px #ff67252e);
+  filter: drop-shadow(0 2px 0 var(--art-chip-shadow))
+    drop-shadow(0 0 9px color-mix(in srgb, var(--signal) 18%, transparent));
 }
 .chip b {
   font-size: calc(var(--hub) * 0.115);
   letter-spacing: -0.045em;
   font-weight: 600;
-  color: #fff;
+  color: white;
 }
 .chip i {
   position: absolute;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #555 39%, #141414 40% 60%, #4f4f4f 61%);
+  background: linear-gradient(135deg, var(--art-pin) 39%, var(--art-chip-dark) 40% 60%, var(--art-pin) 61%);
   box-shadow:
     inset 0 0 1px black,
-    0 1px 1px #ffffff42;
+    0 1px 1px color-mix(in srgb, white 26%, transparent);
   top: 11%;
   left: 11%;
 }
@@ -309,7 +337,7 @@
   background: var(--paper);
   box-shadow: 0 0 9px 5px var(--paper);
   white-space: nowrap;
-  color: #55514b;
+  color: var(--ink-muted);
 }
 .flow::before,
 .flow::after {
@@ -320,8 +348,8 @@
   width: calc((100vw - 100%) / 2 - 30px);
   opacity: 0.65;
   background:
-    linear-gradient(#b5ada1, #b5ada1) center / 12px 1px no-repeat,
-    linear-gradient(#b5ada1, #b5ada1) center / 1px 12px no-repeat;
+    linear-gradient(var(--art-mark), var(--art-mark)) center / 12px 1px no-repeat,
+    linear-gradient(var(--art-mark), var(--art-mark)) center / 1px 12px no-repeat;
 }
 .flow::before {
   right: 100%;
@@ -338,7 +366,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #fcfbf8cc;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
 }
 @media (max-width: 1150px) {
   .flow {

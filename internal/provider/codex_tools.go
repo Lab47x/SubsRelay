@@ -135,7 +135,7 @@ func (c *Codex) StartTools(req Request, tools []Tool) (ToolRun, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, time.Minute)
 	defer cancel()
 	if _, err := r.rpc.call(ctx, "initialize", map[string]any{
-		"clientInfo":   map[string]any{"name": "agid", "title": "AgenticID", "version": "1"},
+		"clientInfo":   map[string]any{"name": "agid", "title": "SubsRelay", "version": "1"},
 		"capabilities": map[string]any{"experimentalApi": true},
 	}); err != nil {
 		return nil, r.startErr(err)
@@ -273,7 +273,7 @@ func (r *codexToolRun) onNotify(method string, params json.RawMessage) {
 // because nobody is there to answer.
 func (r *codexToolRun) onRequest(method string, params json.RawMessage) (any, error) {
 	if method != "item/tool/call" {
-		return nil, fmt.Errorf("declined by AgenticID: %s", method)
+		return nil, fmt.Errorf("declined by SubsRelay: %s", method)
 	}
 	var p struct {
 		Tool      string          `json:"tool"`

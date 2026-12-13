@@ -136,7 +136,7 @@ func gate(ctx context.Context, r *Readiness, env []string, label, min, update st
 	r.Version = cliVersion(ctx, r.Path, env)
 	if r.Version != "" && versionLess(r.Version, min) {
 		r.TooOld = true
-		r.Detail = fmt.Sprintf("%s %s is too old: AgenticID needs %s or later; run `%s`", label, r.Version, min, update)
+		r.Detail = fmt.Sprintf("%s %s is too old: SubsRelay needs %s or later; run `%s`", label, r.Version, min, update)
 		return false
 	}
 	return true
@@ -159,7 +159,7 @@ func resolveCLI(bin, name, managedRoot string) (path, reason string) {
 			return p, ""
 		}
 		if shim := windowsShim(name); shim != "" {
-			return "", fmt.Sprintf("only the npm launcher %s was found; AgenticID needs the native %s.exe (`agid cli install %s` installs SubsRelay's own copy; or install it with the official installer, or set `binary` in config.toml)", shim, name, map[string]string{"claude": managed.Claude, "codex": managed.Codex}[name])
+			return "", fmt.Sprintf("only the npm launcher %s was found; SubsRelay needs the native %s.exe (`agid cli install %s` installs SubsRelay's own copy; or install it with the official installer, or set `binary` in config.toml)", shim, name, map[string]string{"claude": managed.Claude, "codex": managed.Codex}[name])
 		}
 		return "", "not installed"
 	}

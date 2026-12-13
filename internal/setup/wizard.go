@@ -195,7 +195,7 @@ func line(s provider.Readiness, label string) string {
 
 func (w *Wizard) runInteractive() error {
 	fmt.Println()
-	say(title.Render("AgenticID setup"))
+	say(title.Render("SubsRelay setup"))
 	say("Connect your Claude Code, Codex and OpenRouter accounts, then create API keys for your own programs.")
 	say(dim.Render("At least one provider is required; the others are optional and can be added later with `agid providers`."))
 	fmt.Println()
@@ -402,7 +402,7 @@ func (w *Wizard) setupCLI(name string) bool {
 	}
 	w.useCLI(name, st)
 	if !st.SignedIn {
-		say(dim.Render("  AgenticID keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
+		say(dim.Render("  SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
 		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
 	}
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
@@ -416,8 +416,8 @@ func (w *Wizard) setupCLI(name string) bool {
 			hint = "No browser here: open the link it prints on any device, sign in, and paste the code back if asked."
 		}
 		doIt := true
-		if err := huh.NewConfirm().Title("Sign in to " + label + " for AgenticID now?").
-			Description("Runs `" + step.Display + "` with AgenticID's settings folder. " + hint).Value(&doIt).Run(); err != nil || !doIt {
+		if err := huh.NewConfirm().Title("Sign in to " + label + " for SubsRelay now?").
+			Description("Runs `" + step.Display + "` with SubsRelay's settings folder. " + hint).Value(&doIt).Run(); err != nil || !doIt {
 			break
 		}
 		if err := step.Run(); err != nil {
@@ -426,7 +426,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		st = w.check(name)
 	}
 	if !st.SignedIn {
-		say("  %s %s is not signed in for AgenticID, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
+		say("  %s %s is not signed in for SubsRelay, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
 		return false
 	}
 	say("  %s %s %s", okS, label, st.Detail)
@@ -446,7 +446,7 @@ func (w *Wizard) setupOpenRouter() bool {
 		method = "keep"
 	}
 	opts := []huh.Option[string]{
-		huh.NewOption("Sign in with OpenRouter (creates a key for AgenticID)", "oauth"),
+		huh.NewOption("Sign in with OpenRouter (creates a key for SubsRelay)", "oauth"),
 		huh.NewOption("Paste an existing API key", "paste"),
 	}
 	if w.sec.OpenRouterKey != "" {
@@ -690,7 +690,7 @@ func (w *Wizard) askService() error {
 	}
 	fmt.Println()
 	install := true
-	if err := huh.NewConfirm().Title("Run AgenticID in the background and start it when you log in?").
+	if err := huh.NewConfirm().Title("Run SubsRelay in the background and start it when you log in?").
 		Description("Otherwise start it yourself with `agid serve`.").Value(&install).Run(); err != nil {
 		return err
 	}
@@ -703,7 +703,7 @@ func (w *Wizard) askService() error {
 		say("Start the server with: %s", bold.Render("agid serve"))
 		return nil
 	}
-	say("  %s AgenticID is running. Open the dashboard with %s", okS, bold.Render("agid dashboard"))
+	say("  %s SubsRelay is running. Open the dashboard with %s", okS, bold.Render("agid dashboard"))
 	return nil
 }
 
@@ -738,7 +738,7 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		say(line(*st, name))
 		if st.Path != "" && !st.SignedIn {
-			say("    sign in for AgenticID with `agid login %s`, then run setup again", name)
+			say("    sign in for SubsRelay with `agid login %s`, then run setup again", name)
 		}
 		return st.Ready
 	}

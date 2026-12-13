@@ -51,7 +51,7 @@ func Install() error {
 			return err
 		}
 		unit := fmt.Sprintf(`[Unit]
-Description=AgenticID API gateway for Claude Code, Codex and OpenRouter
+Description=SubsRelay API gateway for Claude Code, Codex, Antigravity, ChatGPT, local models and OpenRouter
 After=network-online.target
 
 [Service]

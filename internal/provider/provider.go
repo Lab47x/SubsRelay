@@ -204,7 +204,7 @@ func CheckLauncher(path, goos string) error {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".cmd", ".bat":
 		return &Error{Type: "not_installed", Message: fmt.Sprintf(
-			"%s is a batch launcher, which AgenticID will not run on Windows; point `binary` under [claude] or [codex] in config.toml at the native .exe, or run `agid setup`", path)}
+			"%s is a batch launcher, which SubsRelay will not run on Windows; point `binary` under [claude] or [codex] in config.toml at the native .exe, or run `agid setup`", path)}
 	}
 	return nil
 }

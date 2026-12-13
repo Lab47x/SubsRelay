@@ -97,7 +97,7 @@ func (c *Claude) StartTools(req Request, tools []Tool) (ToolRun, error) {
 	if len(tools) > 0 {
 		id, url, err := hub.add(&mcpRun{tools: mcpTools, call: r.mcpCall})
 		if err != nil {
-			return nil, &Error{Type: "provider_error", Message: "cannot start AgenticID's MCP server: " + err.Error()}
+			return nil, &Error{Type: "provider_error", Message: "cannot start SubsRelay's MCP server: " + err.Error()}
 		}
 		r.hubID = id
 		// The config holds the Run's secret, so it goes in a file only this

@@ -15,6 +15,7 @@ type ChatRequest struct {
 	Messages       []ChatMessage   `json:"messages"`
 	Stream         bool            `json:"stream"`
 	Tools          json.RawMessage `json:"tools"`
+	ToolChoice     json.RawMessage `json:"tool_choice"`
 	ResponseFormat *struct {
 		Type       string `json:"type"`
 		JSONSchema *struct {
@@ -29,6 +30,20 @@ type ChatRequest struct {
 type ChatMessage struct {
 	Role    string          `json:"role"`
 	Content json.RawMessage `json:"content"`
+	// ToolCalls are an assistant message's calls to client tools.
+	ToolCalls []ChatToolCall `json:"tool_calls,omitempty"`
+	// ToolCallID names the call a tool message answers.
+	ToolCallID string `json:"tool_call_id,omitempty"`
+}
+
+// ChatToolCall is a call to a client tool, in OpenAI's format.
+type ChatToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 // Text flattens message content to plain text. Non-text parts become a short
@@ -82,7 +97,8 @@ func splitMessages(msgs []ChatMessage) (system string, convo []ChatMessage) {
 	return strings.Join(sys, "\n\n"), convo
 }
 
-// transcriptHash is a stable hash of a conversation's roles and texts.
+// transcriptHash is a stable hash of a conversation's roles and texts, and
+// of its calls to client tools.
 func transcriptHash(convo []ChatMessage) string {
 	if len(convo) == 0 {
 		return ""
@@ -93,7 +109,11 @@ func transcriptHash(convo []ChatMessage) string {
 		if role == "tool" || role == "function" {
 			role = "user"
 		}
-		fmt.Fprintf(h, "%s\x00%s\x01", role, strings.TrimSpace(m.Text()))
+		fmt.Fprintf(h, "%s\x00%s", role, strings.TrimSpace(m.Text()))
+		for _, c := range m.ToolCalls {
+			fmt.Fprintf(h, "\x02%s\x00%s", c.Function.Name, c.Function.Arguments)
+		}
+		fmt.Fprint(h, "\x01")
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -107,17 +127,36 @@ func foldHistory(convo []ChatMessage) string {
 	var b strings.Builder
 	b.WriteString("Here is the conversation so far:\n\n")
 	for _, m := range convo[:len(convo)-1] {
-		name := "User"
-		if m.Role == "assistant" {
-			name = "Assistant"
-		} else if m.Role == "tool" || m.Role == "function" {
-			name = "Tool result"
-		}
-		fmt.Fprintf(&b, "<%s>\n%s\n</%s>\n\n", name, m.Text(), name)
+		writeTurn(&b, m)
+	}
+	last := convo[len(convo)-1]
+	if last.Role == "tool" || last.Role == "function" {
+		writeTurn(&b, last)
+		b.WriteString("Continue from the tool results above.")
+		return b.String()
 	}
 	b.WriteString("Reply to the latest user message:\n\n")
-	b.WriteString(convo[len(convo)-1].Text())
+	b.WriteString(last.Text())
 	return b.String()
+}
+
+// writeTurn writes one earlier message for foldHistory, with any client
+// tool calls it made.
+func writeTurn(b *strings.Builder, m ChatMessage) {
+	name := "User"
+	if m.Role == "assistant" {
+		name = "Assistant"
+	} else if m.Role == "tool" || m.Role == "function" {
+		name = "Tool result"
+	}
+	text := m.Text()
+	for _, c := range m.ToolCalls {
+		if text != "" {
+			text += "\n"
+		}
+		text += fmt.Sprintf("[called the tool %s with %s]", c.Function.Name, c.Function.Arguments)
+	}
+	fmt.Fprintf(b, "<%s>\n%s\n</%s>\n\n", name, text, name)
 }
 
 type chunk struct {

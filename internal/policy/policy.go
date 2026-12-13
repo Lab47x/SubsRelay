@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -28,11 +27,16 @@ type Grant struct {
 	ClaudeTools          []string
 	CodexSandbox         string
 
-	// DenyRead lists AgenticID's private files. Codex enforces it through a
+	// DenyRead lists AgenticID's private files, including the Agent CLIs'
+	// own settings folders with their sign-ins. Codex enforces it through a
 	// permissions profile; Claude Code's file tools cannot reach it because a
 	// run folder never contains the data folder. See Warnings for the
 	// settings that give this up.
 	DenyRead []string
+	// AllowRead reopens folders inside DenyRead that Codex's own commands
+	// need: the helper programs and shell snapshots Codex keeps in its
+	// settings folder.
+	AllowRead []string
 
 	// Timeout ends the run; zero means no limit.
 	Timeout time.Duration
@@ -120,11 +124,8 @@ func (p *Policy) Warnings() []string {
 	for _, name := range sortedNames(p.cfg.Profiles) {
 		prof := p.cfg.Profiles[name]
 		if mayUse(prof, "claude-code") {
-			for _, t := range prof.ClaudeAllowedTools {
-				if isCommandTool(t) {
-					out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including AgenticID's private files", name, t))
-					break
-				}
+			if t, ok := CommandTool(prof); ok {
+				out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including AgenticID's private files", name, t))
 			}
 		}
 		if mayUse(prof, "codex") && prof.CodexSandbox == "danger-full-access" {
@@ -202,9 +203,36 @@ func (p *Policy) Grant(prof config.Profile, folder, resumed string) (Grant, erro
 		ClaudePermissionMode: mode,
 		ClaudeTools:          append([]string(nil), prof.ClaudeAllowedTools...),
 		CodexSandbox:         sandbox,
-		DenyRead:             config.PrivatePaths(p.dataDir),
+		DenyRead:             p.private(),
+		AllowRead:            p.codexHelpers(),
 		Timeout:              time.Duration(prof.TimeoutSeconds) * time.Second,
 	}, nil
+}
+
+// private lists what runs may not read: AgenticID's private files, and the
+// Agent CLIs' settings folders when config.toml puts them outside the data
+// folder.
+func (p *Policy) private() []string {
+	out := config.PrivatePaths(p.dataDir)
+	// settings/ is already on the list; a custom folder anywhere else, even
+	// elsewhere in the data folder, is added.
+	root := RealPath(config.SettingsRoot(p.dataDir))
+	for _, d := range []string{p.cfg.ClaudeSettingsDir(), p.cfg.CodexSettingsDir()} {
+		if d = RealPath(d); !Within(d, root) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// codexHelpers are the folders in Codex's settings folder that its sandboxed
+// commands read: the helper programs Codex links there and its skills.
+// Everything else there, such as auth.json, the history of other Runs and
+// shell snapshots (which can hold the run's environment; runs turn them
+// off), stays denied.
+func (p *Policy) codexHelpers() []string {
+	dir := RealPath(p.cfg.CodexSettingsDir())
+	return []string{filepath.Join(dir, "tmp"), filepath.Join(dir, "skills")}
 }
 
 // AllowsModel reports whether a profile may use a model id. Profile entries
@@ -232,8 +260,23 @@ func (p *Policy) roots(prof config.Profile) []string {
 func (p *Policy) resolve(folder string) string { return RealPath(ExpandHome(folder)) }
 
 func (p *Policy) checkData(dir string) error {
-	if p.dataDir != "" && Within(p.dataDir, RealPath(dir)) {
+	real := RealPath(dir)
+	if p.dataDir != "" && Within(p.dataDir, real) {
 		return deny(HoldsData, "folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, p.dataDir)
+	}
+	for _, priv := range p.private() {
+		if Within(real, RealPath(priv)) || Within(RealPath(priv), real) {
+			return deny(HoldsData, "folder %s is or holds %s, where AgenticID keeps secrets or sign-ins; use another folder", dir, priv)
+		}
+	}
+	// SubsRelay's copies of the CLIs are not secret, so runs may read them,
+	// but a run that could write there could replace the program every
+	// later Run starts.
+	if p.dataDir != "" {
+		cli := RealPath(config.CLIRoot(p.dataDir))
+		if Within(real, cli) || Within(cli, real) {
+			return deny(HoldsData, "folder %s is or holds %s, where SubsRelay keeps the programs every Run starts; use another folder", dir, cli)
+		}
 	}
 	return nil
 }
@@ -257,6 +300,18 @@ func mayUse(prof config.Profile, provider string) bool {
 		}
 	}
 	return false
+}
+
+// CommandTool returns the first Claude Code tool in the profile that runs
+// commands, such as "Bash" or "Bash(git:*)". A command can read files
+// outside the run folder, so a profile with one is not kept off the disk.
+func CommandTool(prof config.Profile) (string, bool) {
+	for _, t := range prof.ClaudeAllowedTools {
+		if isCommandTool(t) {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 // isCommandTool reports whether a Claude Code tool name, such as "Bash" or
@@ -286,16 +341,7 @@ func isDir(p string) bool {
 
 // ExpandHome replaces a leading ~ (alone, or followed by a path separator)
 // with the user's home folder. Other paths are returned unchanged.
-func ExpandHome(p string) string {
-	if p != "~" && !strings.HasPrefix(p, "~/") && !(runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`)) {
-		return p
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return p
-	}
-	return filepath.Join(home, p[1:])
-}
+func ExpandHome(p string) string { return config.ExpandHome(p) }
 
 // RealPath returns p made absolute, with symlinks resolved. When p does not
 // exist yet, its nearest existing parent is resolved and the rest kept, so a

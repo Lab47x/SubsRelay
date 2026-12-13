@@ -34,6 +34,15 @@ type sessions struct {
 
 	mu    sync.Mutex
 	locks map[string]*sessionLock // session id -> lock, while a turn holds or waits for it
+	// parked are turns paused on a client tool call, by session id. A new
+	// turn of the same key in that session abandons the paused one.
+	parked map[string]parkedTurn
+}
+
+// parkedTurn is a turn whose Run waits for the client's tool results.
+type parkedTurn struct {
+	keyID   string
+	abandon func()
 }
 
 type sessionLock struct {
@@ -42,7 +51,7 @@ type sessionLock struct {
 }
 
 func newSessions(st *store.Store, p *policy.Policy) *sessions {
-	return &sessions{store: st, policy: p, wait: sessionWait, locks: map[string]*sessionLock{}}
+	return &sessions{store: st, policy: p, wait: sessionWait, locks: map[string]*sessionLock{}, parked: map[string]parkedTurn{}}
 }
 
 // turnAsk is what a request asks of a session turn.
@@ -78,6 +87,10 @@ type turn struct {
 	Prompt string
 	// ResumeID is the agent's own session id to resume, or "".
 	ResumeID string
+	// dropNative forgets the agent's own session at commit: the run did
+	// not continue it and left none to resume, so a later turn folds the
+	// whole history instead.
+	dropNative bool
 }
 
 // apiError is a refused turn and the HTTP status that reports it.
@@ -117,7 +130,7 @@ func (s *sessions) begin(ctx context.Context, ask turnAsk) (*turn, error) {
 	}
 
 	t := &turn{s: s, convo: ask.Convo}
-	if err := t.lock(ctx, id); err != nil {
+	if err := t.lock(ctx, id, ask.KeyID); err != nil {
 		return nil, err
 	}
 	ok := false
@@ -151,7 +164,7 @@ func (s *sessions) begin(ctx context.Context, ask turnAsk) (*turn, error) {
 			// such as a session in another folder, is no match.
 			t.end()
 			t = &turn{s: s, convo: ask.Convo}
-			if err := t.lock(ctx, newSessionID()); err != nil {
+			if err := t.lock(ctx, newSessionID(), ask.KeyID); err != nil {
 				return nil, err
 			}
 			sess = nil
@@ -191,7 +204,10 @@ func (t *turn) commit(res *provider.Result, reply string) (float64, error) {
 	} else {
 		sess.CostTotal += cost
 	}
-	if res.NativeID != "" {
+	switch {
+	case t.dropNative:
+		sess.NativeID = ""
+	case res.NativeID != "":
 		sess.NativeID = res.NativeID
 	}
 	full := append(append([]ChatMessage{}, t.convo...), ChatMessage{Role: "assistant", Content: mustJSON(reply)})
@@ -217,12 +233,38 @@ func (t *turn) end() {
 	})
 }
 
+// setConvo replaces the conversation the turn records at commit, for a Run
+// that continued over several requests (client tool calls).
+func (t *turn) setConvo(convo []ChatMessage) { t.convo = convo }
+
+// park marks the turn as paused on client tool calls until unpark;
+// abandon ends it if a new turn of the same key asks for the session.
+func (t *turn) park(keyID string, abandon func()) {
+	t.s.mu.Lock()
+	t.s.parked[t.id] = parkedTurn{keyID: keyID, abandon: abandon}
+	t.s.mu.Unlock()
+}
+
+func (t *turn) unpark() {
+	t.s.mu.Lock()
+	delete(t.s.parked, t.id)
+	t.s.mu.Unlock()
+}
+
 // lock takes the session's lock, waiting up to the module's wait. Only one
 // turn may wait behind the running one: waiting turns do not count toward
-// the key's concurrency limit, so a longer queue is refused at once.
-func (t *turn) lock(ctx context.Context, id string) error {
+// the key's concurrency limit, so a longer queue is refused at once. A
+// turn of the same key parked on client tool calls is abandoned first: the
+// client has moved on without sending the tools' results.
+func (t *turn) lock(ctx context.Context, id, keyID string) error {
 	s := t.s
 	s.mu.Lock()
+	if p, ok := s.parked[id]; ok && p.keyID == keyID {
+		delete(s.parked, id)
+		s.mu.Unlock()
+		p.abandon()
+		s.mu.Lock()
+	}
 	l := s.locks[id]
 	if l == nil {
 		l = &sessionLock{ch: make(chan struct{}, 1)}

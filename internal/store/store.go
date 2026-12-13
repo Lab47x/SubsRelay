@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS api_keys (
 	created_at  INTEGER NOT NULL,
 	expires_at  INTEGER,
 	last_used_at INTEGER,
-	revoked_at  INTEGER
+	revoked_at  INTEGER,
+	scope       TEXT NOT NULL DEFAULT 'local',
+	disabled_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sessions (
 	id           TEXT PRIMARY KEY,
@@ -107,6 +109,20 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	keyCols, err := columns(db, "api_keys")
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct{ name, def string }{
+		{"scope", `TEXT NOT NULL DEFAULT 'local'`},
+		{"disabled_at", `INTEGER`},
+	} {
+		if !keyCols[c.name] {
+			if _, err := db.Exec(`ALTER TABLE api_keys ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -133,17 +149,30 @@ func nowUnix() int64 { return time.Now().Unix() }
 
 // ---- API keys ----
 
+// Key scopes: where a key may be used.
+const (
+	// ScopeLocal keys work only on requests that reach the Machine
+	// directly.
+	ScopeLocal = "local"
+	// ScopeGlobal keys also work through Cloud.
+	ScopeGlobal = "global"
+)
+
 type APIKey struct {
 	ID         string
 	Name       string
 	Hash       string
 	Profile    string
+	Scope      string // ScopeLocal or ScopeGlobal
 	CreatedAt  time.Time
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
+	DisabledAt *time.Time // set while the Owner has switched the key off
 }
 
+// Active reports whether the key is neither revoked nor expired. A
+// disabled key is still active: it can be enabled again.
 func (k *APIKey) Active(now time.Time) bool {
 	if k.RevokedAt != nil {
 		return false
@@ -151,13 +180,39 @@ func (k *APIKey) Active(now time.Time) bool {
 	return k.ExpiresAt == nil || now.Before(*k.ExpiresAt)
 }
 
-func (s *Store) CreateKey(k *APIKey) error {
-	var exp any
-	if k.ExpiresAt != nil {
-		exp = k.ExpiresAt.Unix()
+// Status is the key's state in a word: active, disabled, expired or
+// revoked.
+func (k *APIKey) Status(now time.Time) string {
+	switch {
+	case k.RevokedAt != nil:
+		return "revoked"
+	case !k.Active(now):
+		return "expired"
+	case k.DisabledAt != nil:
+		return "disabled"
 	}
-	_, err := s.db.Exec(`INSERT INTO api_keys(id,name,hash,profile,created_at,expires_at) VALUES(?,?,?,?,?,?)`,
-		k.ID, k.Name, k.Hash, k.Profile, k.CreatedAt.Unix(), exp)
+	return "active"
+}
+
+const keyInsert = `INSERT INTO api_keys(id,name,hash,profile,scope,created_at,expires_at,disabled_at) VALUES(?,?,?,?,?,?,?,?)`
+
+func keyInsertArgs(k *APIKey) []any {
+	scope := k.Scope
+	if scope == "" {
+		scope = ScopeLocal
+	}
+	return []any{k.ID, k.Name, k.Hash, k.Profile, scope, k.CreatedAt.Unix(), unixOrNil(k.ExpiresAt), unixOrNil(k.DisabledAt)}
+}
+
+func unixOrNil(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.Unix()
+}
+
+func (s *Store) CreateKey(k *APIKey) error {
+	_, err := s.db.Exec(keyInsert, keyInsertArgs(k)...)
 	return err
 }
 
@@ -177,19 +232,14 @@ func (s *Store) ReplaceKey(oldID string, k *APIKey) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	var exp any
-	if k.ExpiresAt != nil {
-		exp = k.ExpiresAt.Unix()
-	}
-	if _, err := tx.Exec(`INSERT INTO api_keys(id,name,hash,profile,created_at,expires_at) VALUES(?,?,?,?,?,?)`,
-		k.ID, k.Name, k.Hash, k.Profile, k.CreatedAt.Unix(), exp); err != nil {
+	if _, err := tx.Exec(keyInsert, keyInsertArgs(k)...); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 func (s *Store) GetKey(id string) (*APIKey, error) {
-	row := s.db.QueryRow(`SELECT id,name,hash,profile,created_at,expires_at,last_used_at,revoked_at FROM api_keys WHERE id=?`, id)
+	row := s.db.QueryRow(`SELECT `+keyColumns+` FROM api_keys WHERE id=?`, id)
 	k, err := scanKey(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -198,7 +248,7 @@ func (s *Store) GetKey(id string) (*APIKey, error) {
 }
 
 func (s *Store) ListKeys() ([]*APIKey, error) {
-	rows, err := s.db.Query(`SELECT id,name,hash,profile,created_at,expires_at,last_used_at,revoked_at FROM api_keys ORDER BY created_at DESC`)
+	rows, err := s.db.Query(`SELECT ` + keyColumns + ` FROM api_keys ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -225,23 +275,58 @@ func (s *Store) RevokeKey(id string) error {
 	return nil
 }
 
+// SetKeyDisabled switches a key off (disabled true) or on again. It
+// returns ErrNotFound for an unknown or revoked key.
+func (s *Store) SetKeyDisabled(id string, disabled bool) error {
+	var at any
+	if disabled {
+		at = nowUnix()
+	}
+	// A disabled key keeps the time it was first switched off.
+	res, err := s.db.Exec(`UPDATE api_keys SET disabled_at=CASE WHEN ? IS NULL THEN NULL ELSE COALESCE(disabled_at, ?) END
+		WHERE id=? AND revoked_at IS NULL`, at, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetKeyScope sets where a key may be used. It returns ErrNotFound for an
+// unknown or revoked key.
+func (s *Store) SetKeyScope(id, scope string) error {
+	res, err := s.db.Exec(`UPDATE api_keys SET scope=? WHERE id=? AND revoked_at IS NULL`, scope, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) TouchKey(id string) {
 	_, _ = s.db.Exec(`UPDATE api_keys SET last_used_at=? WHERE id=?`, nowUnix(), id)
 }
 
 type scanner interface{ Scan(...any) error }
 
+const keyColumns = `id,name,hash,profile,scope,created_at,expires_at,last_used_at,revoked_at,disabled_at`
+
 func scanKey(r scanner) (*APIKey, error) {
 	var k APIKey
 	var created int64
-	var exp, used, rev sql.NullInt64
-	if err := r.Scan(&k.ID, &k.Name, &k.Hash, &k.Profile, &created, &exp, &used, &rev); err != nil {
+	var exp, used, rev, dis sql.NullInt64
+	if err := r.Scan(&k.ID, &k.Name, &k.Hash, &k.Profile, &k.Scope, &created, &exp, &used, &rev, &dis); err != nil {
 		return nil, err
 	}
 	k.CreatedAt = time.Unix(created, 0)
 	k.ExpiresAt = optTime(exp)
 	k.LastUsedAt = optTime(used)
 	k.RevokedAt = optTime(rev)
+	k.DisabledAt = optTime(dis)
 	return &k, nil
 }
 

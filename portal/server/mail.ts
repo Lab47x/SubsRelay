@@ -53,18 +53,49 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
       url,
   }
 }
+// Resend statuses that mean Resend cannot send for us right now: a refused or suspended key, an
+// unverified domain, a quota or rate limit, or a fault on its side. Anything else is a problem with
+// the message itself, or (409) a send with the same key already under way, so trying again
+// elsewhere would not help or could send the email twice.
+const failover = (status: number) => status === 401 || status === 403 || status === 429 || status >= 500
+
+// Sends through Resend, and through Cloudflare Email Service (the EMAIL binding) when Resend is
+// unreachable or refuses as above. Returns the service that accepted the email.
 export async function deliver(env: Env, to: string, content: ReturnType<typeof template>, key?: string) {
-  if (!env.RESEND_API_KEY || !env.MAIL_FROM) reject('Email is not configured.', 503)
-  const result = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + env.RESEND_API_KEY,
-      'Content-Type': 'application/json',
-      ...(key ? { 'Idempotency-Key': key } : {}),
-    },
-    body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...content }),
+  if (!env.MAIL_FROM || (!env.RESEND_API_KEY && !env.EMAIL)) reject('Email is not configured.', 503)
+  let problem = 'not configured'
+  if (env.RESEND_API_KEY) {
+    let result: Response | undefined
+    try {
+      result = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + env.RESEND_API_KEY,
+          'Content-Type': 'application/json',
+          ...(key ? { 'Idempotency-Key': key } : {}),
+        },
+        body: JSON.stringify({ from: env.MAIL_FROM, to: [to], ...content }),
+        signal: AbortSignal.timeout(10_000),
+      })
+    } catch (error) {
+      problem = error instanceof Error ? error.name : 'unreachable'
+    }
+    if (result?.ok) return 'resend'
+    if (result) problem = String(result.status)
+    if (result && !failover(result.status))
+      throw new Error('Transactional email delivery failed (Resend ' + problem + ')')
+  }
+  if (!env.EMAIL) throw new Error('Transactional email delivery failed (Resend ' + problem + ')')
+  const [, name, email] = env.MAIL_FROM.match(/^\s*(.*?)\s*<([^>]+)>\s*$/) ?? []
+  await env.EMAIL.send({
+    from: email ? (name ? { email, name } : email) : env.MAIL_FROM,
+    to,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
   })
-  if (!result.ok) throw new Error('Transactional email delivery failed (' + result.status + ')')
+  if (env.RESEND_API_KEY) console.warn('Resend could not send (' + problem + '). Sent through Cloudflare.')
+  return 'cloudflare'
 }
 // The Go service writes receipts. Only confirmed links and transfers produce completion notices.
 export async function processMail(sql: Sql, env: Env) {
@@ -76,7 +107,7 @@ export async function processMail(sql: Sql, env: Env) {
     on conflict do nothing`
   await sql`delete from request_limits where expires_at<now()`
   await sql`delete from released_handles where locked_until<=now()`
-  if (!env.BETTER_AUTH_SECRET || !env.RESEND_API_KEY) return
+  if (!env.BETTER_AUTH_SECRET || (!env.RESEND_API_KEY && !env.EMAIL)) return
   const batch = await sql`with jobs as (
     select id from mail_queue where sent_at is null and next_attempt<=now() order by next_attempt limit 10 for update skip locked
   ) update mail_queue q set next_attempt=now()+interval '2 minutes' from jobs j,"user" u

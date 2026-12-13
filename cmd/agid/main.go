@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
+	"github.com/lab47x/agenticid/internal/chatgpt"
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
@@ -40,12 +42,20 @@ Usage:
   agid                         Setup on first run; afterwards a menu
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
   agid providers               Add, sign in to, or remove providers (same as setup)
+  agid login <claude-code|codex>  Sign a CLI in for AgenticID (its own settings folder)
+  agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
+  agid logout chatgpt          Sign out of ChatGPT and turn it off
   agid doctor                  Check installs, sign-ins and settings
   agid serve [flags]           Start the API server
   agid dashboard               Print a one-time sign-in link for the dashboard
-  agid keys create --name N [--profile P] [--expires 90d]
-  agid keys list | revoke <id> | rotate <id>
+  agid keys create --name N [--profile P] [--expires 90d] [--global]
+  agid keys list | revoke <id> | rotate <id> | disable <id> | enable <id>
+  agid keys scope <id> local|global
   agid profiles                List key profiles
+  agid sources [list | find | add <name> <url> | remove <name>]
+                               Local model sources such as Ollama or LM Studio
+  agid cli [list | install <claude-code|codex> | update [name] | remove <name>]
+                               SubsRelay's own copies of Claude Code and Codex
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
   agid service install | uninstall | status
@@ -71,6 +81,10 @@ func main() {
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
 		fs.Parse(args)
 		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
+	case "login":
+		err = loginCmd(ctx, args)
+	case "logout":
+		err = logoutCmd(ctx, args)
 	case "doctor":
 		err = doctor(ctx)
 	case "serve":
@@ -81,6 +95,10 @@ func main() {
 		err = keysCmd(args)
 	case "profiles":
 		err = profilesCmd()
+	case "sources":
+		err = sourcesCmd(ctx, args)
+	case "cli":
+		err = cliCmd(ctx, args)
 	case "sessions":
 		err = sessionsCmd(args)
 	case "logs":
@@ -97,7 +115,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
+		if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, context.Canceled) {
 			fmt.Println("Cancelled.")
 			os.Exit(130)
 		}
@@ -230,8 +248,11 @@ func serve(ctx context.Context, args []string) error {
 	for _, w := range pol.Warnings() {
 		log.Warn(w)
 	}
+	reg := provider.NewRegistry(cfg, sec)
+	go warnNotReady(ctx, log, reg)
+	go keepCLIsUpdated(ctx, log, cfg)
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: provider.NewRegistry(cfg, sec), Log: log})
+		Providers: reg, Log: log})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
@@ -260,6 +281,24 @@ func serve(ctx context.Context, args []string) error {
 	}
 }
 
+// warnNotReady logs each enabled CLI that runs cannot use yet, such as one
+// not signed in to AgenticID's own settings folder.
+func warnNotReady(ctx context.Context, log *slog.Logger, reg *provider.Registry) {
+	for _, s := range reg.Status(ctx) {
+		if !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter {
+			continue
+		}
+		hint := "run `agid setup`"
+		switch {
+		case s.Name == provider.NameChatGPT && s.SignedIn:
+			hint = "see detail"
+		case s.Name == provider.NameChatGPT, s.Path != "" && !s.TooOld:
+			hint = "run `agid login " + s.Name + "`"
+		}
+		log.Warn("provider not ready", "provider", s.Name, "detail", s.Detail, "settings", s.Settings, "fix", hint)
+	}
+}
+
 // ---- doctor ----
 
 func doctor(ctx context.Context) error {
@@ -273,8 +312,9 @@ func doctor(ctx context.Context) error {
 	}
 	ok, bad := "✓", "✗"
 	fmt.Println("AgenticID", version, "· data folder", config.Home())
-	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter"}
-	for _, s := range provider.NewRegistry(cfg, sec).Status(ctx) {
+	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
+	reg := provider.NewRegistry(cfg, sec)
+	for _, s := range reg.Status(ctx) {
 		mark, state := bad, "off"
 		if s.Ready {
 			mark = ok
@@ -282,15 +322,31 @@ func doctor(ctx context.Context) error {
 		if s.Enabled {
 			state = "on"
 		}
-		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, labels[s.Name], state, s.Version, s.Detail)
+		label := labels[s.Name]
+		if label == "" {
+			label = s.Name
+		}
+		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, label, state, s.Version, s.Detail)
+		if s.Managed && s.Path != "" {
+			fmt.Printf("      SubsRelay's own copy, %s\n", s.Path)
+		}
+		if s.Settings != "" {
+			fmt.Printf("      settings folder %s\n", s.Settings)
+		}
 		switch {
-		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
+		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter || s.Name == provider.NameChatGPT:
+		case reg.Local(s.Name) != nil:
+			fmt.Println("      start the model server, or fix its URL with `agid sources`")
+		case s.Path == "" && s.Managed:
+			fmt.Printf("      run `agid cli install %s`\n", s.Name)
 		case s.Path == "":
 			fmt.Println("      not installed: run `agid setup` to install it")
+		case s.TooOld && s.Managed:
+			fmt.Printf("      too old: run `agid cli update %s`, then restart the server\n", s.Name)
 		case s.TooOld:
 			fmt.Println("      too old: update it, then restart the server")
 		default:
-			fmt.Println("      not signed in: run `agid setup`, or sign in yourself and restart the server")
+			fmt.Printf("      not signed in for AgenticID: run `agid login %s`\n", s.Name)
 		}
 	}
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
@@ -315,6 +371,117 @@ func doctor(ctx context.Context) error {
 	}
 	if folderErr != nil {
 		return errors.New("fix the run folders in config.toml; the server will not start until then")
+	}
+	return nil
+}
+
+// ---- login ----
+
+// loginCmd hands the terminal to a CLI's own sign-in, which goes to the
+// settings folder AgenticID runs that CLI with, apart from the Owner's own
+// sign-in. In Docker: `docker compose exec -it agenticid agid login codex`.
+// `agid login chatgpt` is Sign in with ChatGPT, which AgenticID runs itself.
+func loginCmd(ctx context.Context, args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: agid login claude-code | codex | chatgpt")
+	}
+	cfg := config.Default()
+	if config.Exists() {
+		var err error
+		if cfg, err = config.Load(); err != nil {
+			return err
+		}
+	}
+	var step setup.Step
+	var bin, dir string
+	switch args[0] {
+	case provider.NameChatGPT:
+		return loginChatGPT(ctx, cfg)
+	case provider.NameClaude, "claude":
+		dir = cfg.ClaudeSettingsDir()
+		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, cfg.ClaudeManaged(), dir)
+		if bin = st.Path; bin == "" {
+			return fmt.Errorf("Claude Code: %s; run `agid setup` to install it", st.Detail)
+		}
+		step = setup.LoginClaude(bin, dir)
+	case provider.NameCodex:
+		dir = cfg.CodexSettingsDir()
+		st := provider.CheckCLI(context.Background(), provider.NameCodex, cfg.Codex.Binary, cfg.CodexManaged(), dir)
+		if bin = st.Path; bin == "" {
+			return fmt.Errorf("Codex: %s; run `agid setup` to install it", st.Detail)
+		}
+		step = setup.LoginCodex(bin, dir, setup.Headless())
+	default:
+		return fmt.Errorf("unknown CLI %q: use claude-code, codex or chatgpt", args[0])
+	}
+	fmt.Printf("Signing in for AgenticID: `%s` with settings folder %s\n", step.Display, dir)
+	if err := step.Run(); err != nil {
+		return err
+	}
+	fmt.Println("Done. Restart the server if it is running.")
+	return nil
+}
+
+// loginChatGPT signs SubsRelay in with the Owner's ChatGPT account and
+// turns the chatgpt provider on.
+func loginChatGPT(ctx context.Context, cfg *config.Config) error {
+	fmt.Println("Sign in with ChatGPT lets your programs use your ChatGPT plan (Plus or Pro) as chatgpt/<model>.")
+	cred, err := setup.SignInChatGPT(ctx, config.Home(), setup.Headless())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Signed in as %s. The sign-in is saved in %s, which only you can read.\n", cred.Email, filepath.Join(chatgpt.Dir(config.Home()), "credential.json"))
+	gpt := &provider.ChatGPT{Session: provider.ChatGPTSession(config.Home()), BaseURL: chatgpt.Resource, Models: cfg.ChatGPT.Models}
+	if models, err := gpt.ListModels(ctx); err != nil {
+		fmt.Println("Could not list the account's models:", err)
+	} else {
+		fmt.Printf("Models: chatgpt/%s\n", strings.Join(models, ", chatgpt/"))
+	}
+	switch {
+	case !config.Exists():
+		fmt.Println("Run `agid setup` next; ChatGPT will be offered there.")
+	case cfg.ChatGPT.Enabled:
+		fmt.Println("Done. A running server picks up the new sign-in by itself.")
+	default:
+		cfg.ChatGPT.Enabled = true
+		if err := cfg.Save(); err != nil {
+			return err
+		}
+		fmt.Println("ChatGPT is now on. Restart the server if it is running.")
+	}
+	return nil
+}
+
+// logoutCmd ends Sign in with ChatGPT and turns the provider off.
+func logoutCmd(ctx context.Context, args []string) error {
+	if len(args) != 1 || args[0] != provider.NameChatGPT {
+		return errors.New("usage: agid logout chatgpt (to sign a CLI out, run its own logout with its settings folder)")
+	}
+	err := setup.SignOutChatGPT(ctx, config.Home())
+	if _, statErr := os.Stat(filepath.Join(chatgpt.Dir(config.Home()), "credential.json")); !errors.Is(statErr, os.ErrNotExist) {
+		if err == nil {
+			err = statErr
+		}
+		return fmt.Errorf("signing out of ChatGPT: %w", err)
+	}
+	if err != nil {
+		fmt.Println("Signed out here, but OpenAI could not be told:", err)
+		fmt.Println("You can also disconnect SubsRelay at https://chatgpt.com/settings/usage.")
+	} else {
+		fmt.Println("Signed out of ChatGPT.")
+	}
+	if config.Exists() {
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		if cfg.ChatGPT.Enabled {
+			cfg.ChatGPT.Enabled = false
+			if err := cfg.Save(); err != nil {
+				return err
+			}
+			fmt.Println("ChatGPT is now off. Restart the server if it is running.")
+		}
 	}
 	return nil
 }
@@ -374,12 +541,17 @@ func keysCmd(args []string) error {
 		name := fs.String("name", "", "who will use the key, e.g. n8n")
 		profile := fs.String("profile", "readonly", "profile that limits what the key can do (see `agid profiles`)")
 		expires := fs.String("expires", "", "lifetime such as 90d or 720h; empty = never")
+		global := fs.Bool("global", false, "also accept the key through Cloud (keys are local by default)")
 		fs.Parse(args)
 		d, err := parseDuration(*expires)
 		if err != nil {
 			return err
 		}
-		full, k, err := kr.Issue(*name, *profile, d)
+		scope := keys.Local
+		if *global {
+			scope = keys.Global
+		}
+		full, k, err := kr.Issue(*name, *profile, d, scope)
 		if err != nil {
 			return err
 		}
@@ -390,19 +562,14 @@ func keysCmd(args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPROFILE\tCREATED\tLAST USED\tSTATUS")
+		fmt.Fprintln(tw, "ID\tNAME\tPROFILE\tSCOPE\tCREATED\tLAST USED\tSTATUS")
+		now := time.Now()
 		for _, k := range list {
-			status := "active"
-			if k.RevokedAt != nil {
-				status = "revoked"
-			} else if !k.Active(time.Now()) {
-				status = "expired"
-			}
 			used := "never"
 			if k.LastUsedAt != nil {
 				used = k.LastUsedAt.Format("2006-01-02 15:04")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Profile, k.CreatedAt.Format("2006-01-02"), used, status)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Profile, k.Scope, k.CreatedAt.Format("2006-01-02"), used, k.Status(now))
 		}
 		tw.Flush()
 	case "revoke":
@@ -413,6 +580,30 @@ func keysCmd(args []string) error {
 			return err
 		}
 		fmt.Println("Revoked", args[0])
+	case "disable", "enable":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: agid keys %s <id>", sub)
+		}
+		change, done := kr.Disable, "Disabled"
+		if sub == "enable" {
+			change, done = kr.Enable, "Enabled"
+		}
+		if err := change(args[0]); err != nil {
+			return err
+		}
+		fmt.Println(done, args[0])
+	case "scope":
+		if len(args) != 2 {
+			return errors.New("usage: agid keys scope <id> local|global")
+		}
+		scope, err := keys.ParseScope(args[1])
+		if err != nil {
+			return err
+		}
+		if err := kr.SetScope(args[0], scope); err != nil {
+			return err
+		}
+		fmt.Printf("Key %s is now %s\n", args[0], scope)
 	case "rotate":
 		if len(args) != 1 {
 			return errors.New("usage: agid keys rotate <id>")

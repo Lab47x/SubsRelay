@@ -6,6 +6,8 @@
 //	secret        random server secret used to hash API keys (0600)
 //	secrets.json  provider secrets AgenticID itself owns, such as the OpenRouter key (0600)
 //	state.db      SQLite: API keys, sessions, request log
+//	settings/     each Agent CLI's own settings folder and sign-in (0700)
+//	cli/          SubsRelay's own copies of Claude Code and Codex
 package config
 
 import (
@@ -13,8 +15,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -30,10 +35,18 @@ type Config struct {
 	Workspace     string `toml:"workspace"`
 	LogContent    bool   `toml:"log_content"`
 	RetentionDays int    `toml:"retention_days"`
+	// CLIUpdates is how SubsRelay's own CLI copies (cli/ in the data
+	// folder) are updated: "auto" (the default: `agid serve` checks daily)
+	// or "off" (only `agid cli update`).
+	CLIUpdates string `toml:"cli_updates,omitempty"`
 
 	Claude     ClaudeConfig     `toml:"claude"`
 	Codex      CodexConfig      `toml:"codex"`
 	OpenRouter OpenRouterConfig `toml:"openrouter"`
+	// ChatGPT is the Owner's ChatGPT plan through Sign in with ChatGPT.
+	ChatGPT ChatGPTConfig `toml:"chatgpt"`
+	// Local are the Local model sources, written [[local]].
+	Local []LocalSource `toml:"local,omitempty"`
 
 	Dashboard DashboardConfig    `toml:"dashboard"`
 	Profiles  map[string]Profile `toml:"profiles"`
@@ -42,6 +55,10 @@ type Config struct {
 type ClaudeConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Binary  string `toml:"binary,omitempty"`
+	// Managed runs SubsRelay's own copy of Claude Code, which it installs
+	// and keeps up to date in cli/ of the data folder, instead of Binary or
+	// the user's own install.
+	Managed bool `toml:"managed,omitempty"`
 	// Auth is "subscription" (the CLI's own sign-in) or "api_key"
 	// (ANTHROPIC_API_KEY from secrets.json is passed to the CLI).
 	Auth string `toml:"auth"`
@@ -49,14 +66,34 @@ type ClaudeConfig struct {
 	Models []string `toml:"models"`
 	// ExtraArgs are appended to every claude invocation.
 	ExtraArgs []string `toml:"extra_args,omitempty"`
+	// SettingsDir is the settings folder Claude Code runs with
+	// (CLAUDE_CONFIG_DIR), which holds its sign-in for AgenticID. Empty
+	// means AgenticID's own, settings/claude-code in the data folder.
+	SettingsDir string `toml:"settings_dir,omitempty"`
 }
 
 type CodexConfig struct {
-	Enabled   bool     `toml:"enabled"`
-	Binary    string   `toml:"binary,omitempty"`
+	Enabled bool   `toml:"enabled"`
+	Binary  string `toml:"binary,omitempty"`
+	// Managed runs SubsRelay's own copy of Codex, as for Claude Code.
+	Managed   bool     `toml:"managed,omitempty"`
 	Auth      string   `toml:"auth"`
 	Models    []string `toml:"models"`
 	ExtraArgs []string `toml:"extra_args,omitempty"`
+	// SettingsDir is the settings folder Codex runs with (CODEX_HOME),
+	// which holds its sign-in for AgenticID. Empty means AgenticID's own,
+	// settings/codex in the data folder.
+	SettingsDir string `toml:"settings_dir,omitempty"`
+}
+
+// ChatGPTConfig turns on chatgpt/<model>: requests that use the Owner's
+// ChatGPT Plus or Pro plan through Sign in with ChatGPT (`agid login
+// chatgpt`). The sign-in lives in chatgpt/ in the data folder.
+type ChatGPTConfig struct {
+	Enabled bool `toml:"enabled"`
+	// Models limits the models offered as chatgpt/<model>; empty offers
+	// every model the account lists.
+	Models []string `toml:"models,omitempty"`
 }
 
 type OpenRouterConfig struct {
@@ -65,6 +102,63 @@ type OpenRouterConfig struct {
 	// Models are OpenRouter ids such as "google/gemini-2.5-pro", exposed as
 	// openrouter/<id>.
 	Models []string `toml:"models"`
+}
+
+// LocalSource is a Local model source: a model server on the Owner's
+// machine or network, such as Ollama or LM Studio, that speaks the OpenAI
+// API. Its models are offered as <name>/<model>.
+type LocalSource struct {
+	// Name is the prefix of the source's model ids, such as "ollama".
+	Name string `toml:"name"`
+	// BaseURL is the server's OpenAI-compatible API, such as
+	// http://127.0.0.1:11434/v1.
+	BaseURL string `toml:"base_url"`
+	// Models limits the models offered; empty offers whatever the server
+	// lists.
+	Models []string `toml:"models,omitempty"`
+}
+
+// reservedSourceNames are model id prefixes that belong to other providers.
+var reservedSourceNames = map[string]bool{
+	"claude-code": true, "codex": true, "openrouter": true, "antigravity": true, "chatgpt": true,
+	"agid": true, "subsrelay": true, "agenticid": true, "local": true,
+}
+
+var sourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// CheckSource reports whether a Local model source's name and URL are
+// usable, and the name not taken by another provider or source in c.
+func (c *Config) CheckSource(src LocalSource) error {
+	if !sourceName.MatchString(src.Name) {
+		return fmt.Errorf("a source name is 1 to 32 lowercase letters, digits or dashes, such as ollama, not %q", src.Name)
+	}
+	if reservedSourceNames[src.Name] {
+		return fmt.Errorf("%q is taken by another provider; pick another name", src.Name)
+	}
+	u, err := url.Parse(src.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return fmt.Errorf("source %s: base_url must be an http or https URL such as http://127.0.0.1:11434/v1, not %q", src.Name, src.BaseURL)
+	}
+	n := 0
+	for _, other := range c.Local {
+		if other.Name == src.Name {
+			n++
+		}
+	}
+	if n > 1 {
+		return fmt.Errorf("two local model sources are named %q", src.Name)
+	}
+	return nil
+}
+
+// Source returns the Local model source called name, or nil.
+func (c *Config) Source(name string) *LocalSource {
+	for i := range c.Local {
+		if c.Local[i].Name == name {
+			return &c.Local[i]
+		}
+	}
+	return nil
 }
 
 type DashboardConfig struct {
@@ -95,6 +189,9 @@ type Secrets struct {
 	OpenRouterKey   string `json:"openrouter_key,omitempty"`
 	AnthropicAPIKey string `json:"anthropic_api_key,omitempty"`
 	CodexAPIKey     string `json:"codex_api_key,omitempty"`
+	// SourceKeys are API keys for Local model sources that need one, by
+	// source name.
+	SourceKeys map[string]string `json:"source_keys,omitempty"`
 }
 
 // Home returns the data folder.
@@ -111,10 +208,64 @@ func Home() string {
 
 func Path(name string) string { return filepath.Join(Home(), name) }
 
+// ExpandHome replaces a leading ~ (alone, or followed by a path separator)
+// with the user's home folder. Other paths are returned unchanged.
+func ExpandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !(runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`)) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, p[1:])
+}
+
+// SettingsRoot is the folder in the data folder dir that holds AgenticID's
+// own settings folder for each Agent CLI.
+func SettingsRoot(dir string) string { return filepath.Join(dir, "settings") }
+
+// CLIRoot is the folder in the data folder dir that holds SubsRelay's own
+// copies of the Agent CLIs.
+func CLIRoot(dir string) string { return filepath.Join(dir, "cli") }
+
+// ClaudeManaged is the folder of SubsRelay's own CLI copies when Claude Code
+// runs from it, or "".
+func (c *Config) ClaudeManaged() string { return managedRoot(c.Claude.Managed) }
+
+// CodexManaged is the folder of SubsRelay's own CLI copies when Codex runs
+// from it, or "".
+func (c *Config) CodexManaged() string { return managedRoot(c.Codex.Managed) }
+
+func managedRoot(on bool) string {
+	if !on {
+		return ""
+	}
+	return CLIRoot(Home())
+}
+
+// ClaudeSettingsDir is the settings folder Claude Code runs with.
+func (c *Config) ClaudeSettingsDir() string {
+	return settingsDir(c.Claude.SettingsDir, "claude-code")
+}
+
+// CodexSettingsDir is the settings folder Codex runs with.
+func (c *Config) CodexSettingsDir() string {
+	return settingsDir(c.Codex.SettingsDir, "codex")
+}
+
+func settingsDir(set, name string) string {
+	if set = strings.TrimSpace(set); set != "" {
+		return ExpandHome(set)
+	}
+	return filepath.Join(SettingsRoot(Home()), name)
+}
+
 // PrivatePaths lists the files and folders in the data folder dir that agent
 // runs must not read: settings, secrets, the key-hashing secret, their
-// temporary copies, the database (with SQLite's WAL and journal files) and
-// service logs. The workspace folder is not in the list, so the default
+// temporary copies, the database (with SQLite's WAL and journal files),
+// service logs, and the Agent CLIs' own settings folders with their
+// sign-ins. The workspace folder is not in the list, so the default
 // workspace inside the data folder keeps working.
 func PrivatePaths(dir string) []string {
 	var out []string
@@ -122,7 +273,7 @@ func PrivatePaths(dir string) []string {
 		"config.toml", "secret", "secrets.json",
 		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
 		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
-		"logs",
+		"logs", "settings", "chatgpt",
 	} {
 		out = append(out, filepath.Join(dir, n))
 	}
@@ -171,8 +322,8 @@ func DefaultProfiles() map[string]Profile {
 			TimeoutSeconds:       1200,
 		},
 		"chat-only": {
-			Description:          "OpenRouter models only; no agent access",
-			Models:               []string{"openrouter/*"},
+			Description:          "Plain models only (OpenRouter, ChatGPT plan); no agent access",
+			Models:               []string{"openrouter/*", "chatgpt/*"},
 			ClaudePermissionMode: "dontAsk",
 			CodexSandbox:         "read-only",
 			MaxConcurrent:        4,
@@ -211,6 +362,16 @@ func Load() (*Config, error) {
 	if c.OpenRouter.BaseURL == "" {
 		c.OpenRouter.BaseURL = "https://openrouter.ai/api/v1"
 	}
+	for _, src := range c.Local {
+		if err := c.CheckSource(src); err != nil {
+			return nil, fmt.Errorf("config.toml: %w", err)
+		}
+	}
+	switch c.CLIUpdates {
+	case "", "auto", "off":
+	default:
+		return nil, fmt.Errorf("config.toml: cli_updates must be \"auto\" or \"off\", not %q", c.CLIUpdates)
+	}
 	return c, nil
 }
 
@@ -238,6 +399,12 @@ func (c *Config) EnabledProviders() []string {
 	}
 	if c.OpenRouter.Enabled {
 		out = append(out, "openrouter")
+	}
+	if c.ChatGPT.Enabled {
+		out = append(out, "chatgpt")
+	}
+	for _, src := range c.Local {
+		out = append(out, src.Name)
 	}
 	return out
 }

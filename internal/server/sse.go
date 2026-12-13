@@ -87,10 +87,25 @@ func (s *sseWriter) event(e provider.Event) {
 }
 
 func (s *sseWriter) finish(u *openAIUsage, sessionID string) {
-	stop := "stop"
-	s.send(chunk{Choices: []chunkChoice{{Delta: map[string]any{}, FinishReason: &stop}}, Usage: u,
+	s.finishWith("stop", u, sessionID)
+}
+
+// finishWith ends the stream with the given finish_reason.
+func (s *sseWriter) finishWith(reason string, u *openAIUsage, sessionID string) {
+	s.send(chunk{Choices: []chunkChoice{{Delta: map[string]any{}, FinishReason: &reason}}, Usage: u,
 		AgID: map[string]any{"session_id": sessionID}})
 	s.end()
+}
+
+// toolCalls streams calls to client tools, one chunk per call, each whole.
+func (s *sseWriter) toolCalls(calls []map[string]any) {
+	for i, c := range calls {
+		call := map[string]any{"index": i}
+		for k, v := range c {
+			call[k] = v
+		}
+		s.send(chunk{Choices: []chunkChoice{{Delta: map[string]any{"tool_calls": []any{call}}}}})
+	}
 }
 
 func (s *sseWriter) fail(typ, msg string) {

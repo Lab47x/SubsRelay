@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -421,5 +422,51 @@ func TestDisplayCodes(t *testing.T) {
 	}
 	if len(seen) < 199 {
 		t.Fatalf("codes repeat: %d distinct of 200", len(seen))
+	}
+}
+
+func TestLinkLimitCountsAnIPv6BlockAsOneCaller(t *testing.T) {
+	e := newEnv(t)
+	e.svc.ClientIPHeader = "CF-Connecting-IP"
+	from := func(addr string) int {
+		t.Helper()
+		b, _ := json.Marshal(checkin.LinkRequest{Name: "Box", Platform: "linux/amd64"})
+		req, _ := http.NewRequest("POST", e.ts.URL+"/v1/link", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("CF-Connecting-IP", addr)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	// Addresses that differ only in their last 64 bits are one caller, allowed 20 links.
+	for i := 1; i <= 21; i++ {
+		want := http.StatusCreated
+		if i == 21 {
+			want = http.StatusTooManyRequests
+		}
+		if code := from(fmt.Sprintf("2001:db8:1:2:%x::%x", i, i)); code != want {
+			t.Fatalf("link %d from one /64: %d, want %d", i, code, want)
+		}
+	}
+	if code := from("2001:db8:1:3::1"); code != http.StatusCreated {
+		t.Fatalf("link from another /64: %d", code)
+	}
+}
+
+func TestLimitKey(t *testing.T) {
+	for addr, want := range map[string]string{
+		"192.0.2.7":            "192.0.2.7",
+		"::ffff:192.0.2.7":     "192.0.2.7",
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff::1": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":      "2001:db8:1:3::/64",
+		"not an address":       "not an address",
+	} {
+		if got := limitKey(addr); got != want {
+			t.Errorf("limitKey(%q) = %q, want %q", addr, got, want)
+		}
 	}
 }

@@ -109,7 +109,7 @@ func (s *Service) handleLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) link(r *http.Request) (*checkin.Link, error) {
-	if !s.limiter.allow(s.clientIP(r), s.now()) {
+	if !s.limiter.allow(limitKey(s.clientIP(r)), s.now()) {
 		return nil, fail(http.StatusTooManyRequests, "Too many link requests from this address. Try again in a few minutes.")
 	}
 	var req checkin.LinkRequest

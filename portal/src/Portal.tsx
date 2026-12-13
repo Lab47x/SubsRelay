@@ -17,7 +17,16 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Brand, CopyButton, Alert, Modal, web } from './ui'
-import { plans, planNames, hasCloud, type Account, type Machine, type State, type Plan } from './shared'
+import {
+  plans,
+  planNames,
+  hasCloud,
+  cloudOpen,
+  type Account,
+  type Machine,
+  type State,
+  type Plan,
+} from './shared'
 import { request, preview } from './client'
 import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
 import './portal.css'
@@ -339,10 +348,14 @@ function Machines({ a, refresh }: Props) {
         <div className="row panel">
           <div>
             <h3>Connect from anywhere</h3>
-            <p>Get an encrypted Cloud address without opening ports.</p>
+            <p>
+              {cloudOpen
+                ? 'Get an encrypted Cloud address without opening ports.'
+                : 'Coming soon: an encrypted Cloud address without opening ports.'}
+            </p>
           </div>
           <a className="button small" href="/cloud">
-            Cloud access <ArrowRight size={16} />
+            {cloudOpen ? 'Cloud access' : 'Join the waitlist'} <ArrowRight size={16} />
           </a>
         </div>
       )}
@@ -536,6 +549,7 @@ function Billing({ a }: Props) {
         {planNames.map((id) => {
           const p = plans[id],
             current = a.plan === id,
+            soon = hasCloud(id) && !cloudOpen && !current,
             limited = hasCloud(id) && !a.invited
           return (
             <div key={id} className={'panel stack' + (chosen === id ? ' choice' : '')}>
@@ -543,11 +557,15 @@ function Billing({ a }: Props) {
                 <h3>{p.name}</h3>
                 {current && <span className="badge">Current</span>}
               </div>
-              <strong>
-                {'$'}
-                {p.price}
-                {id === 'business' ? ' / person' : ''} / month
-              </strong>
+              {soon ? (
+                <strong>Coming soon</strong>
+              ) : (
+                <strong>
+                  {'$'}
+                  {p.price}
+                  {id === 'business' ? ' / person' : ''} / month
+                </strong>
+              )}
               <p>{p.description}</p>
               <ul>
                 {p.features.map((f) => (
@@ -557,7 +575,7 @@ function Billing({ a }: Props) {
                   </li>
                 ))}
               </ul>
-              {id === 'business' && !limited && (
+              {id === 'business' && !limited && !soon && (
                 <label>
                   People
                   <input
@@ -569,7 +587,11 @@ function Billing({ a }: Props) {
                   />
                 </label>
               )}
-              {limited && !current ? (
+              {soon ? (
+                <a className="button" href="/cloud">
+                  Join the waitlist
+                </a>
+              ) : limited && !current ? (
                 <a className="button" href="/cloud">
                   Get beta access
                 </a>
@@ -590,9 +612,12 @@ function Billing({ a }: Props) {
           )
         })}
       </div>
-      <p>
-        Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>.
-      </p>
+      {cloudOpen && (
+        <p>
+          Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>
+          .
+        </p>
+      )}
     </div>
   )
 }
@@ -608,7 +633,9 @@ function CloudAccess({ a, refresh }: Props) {
             ? 'Cloud access is active'
             : a.invited
               ? 'You’re invited'
-              : 'Cloud is in private beta'}
+              : cloudOpen
+                ? 'Cloud is in private beta'
+                : 'Cloud is coming soon'}
         </h2>
         {hasCloud(a.plan) ? (
           <>
@@ -630,7 +657,10 @@ function CloudAccess({ a, refresh }: Props) {
         ) : (
           <>
             {a.waiting ? (
-              <p>You’re on the waiting list. We’ll send your invitation by email.</p>
+              <p>
+                You’re on the waiting list.{' '}
+                {cloudOpen ? 'We’ll send your invitation by email.' : 'We’ll email you when Cloud opens.'}
+              </p>
             ) : (
               <>
                 <p>Join the waiting list with {a.email}.</p>
@@ -648,30 +678,32 @@ function CloudAccess({ a, refresh }: Props) {
                 </button>
               </>
             )}
-            <form
-              className="stack"
-              onSubmit={submit((data) =>
-                action.run(async () => {
-                  await request('/invite', data)
-                  await refresh()
-                }),
-              )}
-            >
-              <label>
-                Have an invitation?
-                <input
-                  name="invite"
-                  placeholder="Enter invite code"
-                  autoComplete="off"
-                  required
-                  maxLength={96}
-                />
-                {preview && <small>Use DEMO-CLOUD in the demo.</small>}
-              </label>
-              <button className="button" disabled={action.busy}>
-                Redeem code
-              </button>
-            </form>
+            {cloudOpen && (
+              <form
+                className="stack"
+                onSubmit={submit((data) =>
+                  action.run(async () => {
+                    await request('/invite', data)
+                    await refresh()
+                  }),
+                )}
+              >
+                <label>
+                  Have an invitation?
+                  <input
+                    name="invite"
+                    placeholder="Enter invite code"
+                    autoComplete="off"
+                    required
+                    maxLength={96}
+                  />
+                  {preview && <small>Use DEMO-CLOUD in the demo.</small>}
+                </label>
+                <button className="button" disabled={action.busy}>
+                  Redeem code
+                </button>
+              </form>
+            )}
           </>
         )}
         {action.alerts}

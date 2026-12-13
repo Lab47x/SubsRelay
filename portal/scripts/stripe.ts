@@ -1,5 +1,5 @@
 import Stripe from 'stripe'
-import { plans } from '../src/shared'
+import { plans, cloudOpen } from '../src/shared'
 
 const key = process.env.STRIPE_SECRET_KEY
 if (!key) throw Error('Set STRIPE_SECRET_KEY to your Stripe test key.')
@@ -7,7 +7,8 @@ if (!key.startsWith('sk_test_') && !process.argv.includes('--live'))
   throw Error('Use --live only after finalizing the plan amounts.')
 const stripe = new Stripe(key)
 const products = []
-for (const id of ['local', 'cloud', 'business'] as const) {
+// Cloud and Business get Stripe products only once Cloud opens (cloudOpen in src/shared.ts).
+for (const id of cloudOpen ? (['local', 'cloud', 'business'] as const) : (['local'] as const)) {
   const plan = plans[id],
     slug = 'subsrelay_' + id
   const override = process.env['AMOUNT_' + id.toUpperCase() + '_CENTS']

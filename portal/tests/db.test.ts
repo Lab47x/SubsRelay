@@ -263,3 +263,19 @@ test('Stripe reconciliation is idempotent and uses current subscription state', 
   await send('evt_2')
   assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'free')
 })
+test('Cloud and Business cannot be bought while Cloud is coming soon', async () => {
+  const { billing } = await import('../server/billing')
+  const cfg = {
+    ...env,
+    STRIPE_SECRET_KEY: 'sk_test_fake',
+    STRIPE_PORTAL_CONFIG: 'bpc_test',
+    STRIPE_BETA_PORTAL_CONFIG: 'bpc_test',
+    STRIPE_CLOUD_PRICE: 'price_c',
+    STRIPE_BUSINESS_PRICE: 'price_b',
+  }
+  // Even an account holding a Cloud invitation is refused before Stripe is called.
+  await sql`update profiles set cloud_invited_at=now() where user_id='bob'`
+  const bob = await profile(sql, { ...id, id: 'bob' })
+  for (const input of [{ plan: 'cloud' }, { plan: 'business', seats: 2 }])
+    await assert.rejects(billing(sql, cfg, { ...id, id: 'bob' }, bob, input, false), /coming soon/)
+})

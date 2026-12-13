@@ -14,15 +14,16 @@ import (
 // Provider names, as they appear in model ids, the request log and the
 // dashboard.
 const (
-	NameClaude     = "claude-code"
-	NameCodex      = "codex"
-	NameOpenRouter = "openrouter"
+	NameClaude      = "claude-code"
+	NameCodex       = "codex"
+	NameAntigravity = "antigravity"
+	NameOpenRouter  = "openrouter"
 )
 
 // Model is a model id a client can call.
 type Model struct {
 	ID       string // as the client names it, e.g. claude-code/opus
-	Provider string // NameClaude, NameCodex, NameOpenRouter or a Local model source's name
+	Provider string // NameClaude, NameCodex, NameAntigravity, NameOpenRouter or a Local model source's name
 	Sub      string // the CLI's model name, the OpenRouter id or the source's model; empty = the CLI's default
 }
 
@@ -57,6 +58,8 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 	}
 	r.agents[NameCodex] = &Codex{Binary: cfg.Codex.Binary, ExtraArgs: cfg.Codex.ExtraArgs, ExtraEnv: codexEnv,
 		SettingsDir: cfg.CodexSettingsDir(), Managed: cfg.CodexManaged()}
+	r.agents[NameAntigravity] = &Antigravity{Binary: cfg.Antigravity.Binary, ExtraArgs: cfg.Antigravity.ExtraArgs,
+		SettingsDir: cfg.AntigravitySettingsDir()}
 	r.orKey = sec.OpenRouterKey != ""
 	if cfg.OpenRouter.Enabled && r.orKey {
 		r.or = &OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
@@ -120,9 +123,11 @@ func (r *Registry) Check(ctx context.Context, name string) Readiness {
 
 // Status checks every provider, for the dashboard and `agid doctor`.
 func (r *Registry) Status(ctx context.Context) []Readiness {
-	out := make([]Readiness, 4+len(r.locals))
+	clis := []string{NameClaude, NameCodex, NameAntigravity}
+	n := len(clis)
+	out := make([]Readiness, n+2+len(r.locals))
 	var wg sync.WaitGroup
-	for i, name := range []string{NameClaude, NameCodex} {
+	for i, name := range clis {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -132,21 +137,21 @@ func (r *Registry) Status(ctx context.Context) []Readiness {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		out[3] = r.chatgptStatus(ctx)
+		out[n+1] = r.chatgptStatus(ctx)
 	}()
 	for i, l := range r.locals {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[4+i] = l.Check(ctx)
+			out[n+2+i] = l.Check(ctx)
 		}()
 	}
 	wg.Wait()
-	n := len(r.cfg.OpenRouter.Models)
-	out[2] = Readiness{Name: NameOpenRouter, Enabled: r.cfg.OpenRouter.Enabled, SignedIn: r.orKey,
-		Detail: fmt.Sprintf("%d models exposed", n), Ready: r.orKey && n > 0}
+	models := len(r.cfg.OpenRouter.Models)
+	out[n] = Readiness{Name: NameOpenRouter, Enabled: r.cfg.OpenRouter.Enabled, SignedIn: r.orKey,
+		Detail: fmt.Sprintf("%d models exposed", models), Ready: r.orKey && models > 0}
 	if !r.orKey {
-		out[2].Detail = "no API key saved"
+		out[n].Detail = "no API key saved"
 	}
 	return out
 }
@@ -172,6 +177,8 @@ func (r *Registry) configured(name string) bool {
 		return r.cfg.Claude.Enabled
 	case NameCodex:
 		return r.cfg.Codex.Enabled
+	case NameAntigravity:
+		return r.cfg.Antigravity.Enabled
 	}
 	return r.cfg.OpenRouter.Enabled
 }
@@ -182,6 +189,8 @@ func (r *Registry) enabled(name string) bool {
 		return r.cfg.Claude.Enabled
 	case NameCodex:
 		return r.cfg.Codex.Enabled
+	case NameAntigravity:
+		return r.cfg.Antigravity.Enabled
 	case NameOpenRouter:
 		return r.or != nil
 	}
@@ -208,7 +217,7 @@ func (r *Registry) fixedModels() []Model {
 	for _, p := range []struct {
 		name   string
 		models []string
-	}{{NameClaude, r.cfg.Claude.Models}, {NameCodex, r.cfg.Codex.Models}} {
+	}{{NameClaude, r.cfg.Claude.Models}, {NameCodex, r.cfg.Codex.Models}, {NameAntigravity, r.cfg.Antigravity.Models}} {
 		if r.Agent(p.name) == nil {
 			continue
 		}
@@ -238,8 +247,9 @@ func (r *Registry) chatgptModels() []Model {
 	return out
 }
 
-// Resolve maps a client's model id to a model. Claude Code, Codex and
-// Local model sources also accept model names the config does not list.
+// Resolve maps a client's model id to a model. Claude Code, Codex,
+// Antigravity and Local model sources also accept model names the config
+// does not list.
 func (r *Registry) Resolve(id string) (Model, bool) {
 	if sub, ok := strings.CutPrefix(id, NameChatGPT+"/"); ok && sub != "" {
 		// The account's own list is checked by OpenAI, which knows it best.
@@ -263,7 +273,7 @@ func (r *Registry) Resolve(id string) (Model, bool) {
 			return m, true
 		}
 	}
-	for _, name := range []string{NameClaude, NameCodex} {
+	for _, name := range []string{NameClaude, NameCodex, NameAntigravity} {
 		if sub, ok := strings.CutPrefix(id, name+"/"); ok && sub != "" && r.Agent(name) != nil {
 			return Model{id, name, sub}, true
 		}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -43,6 +44,7 @@ Usage:
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
   agid providers               Add, sign in to, or remove providers (same as setup)
   agid login <claude-code|codex>  Sign a CLI in for AgenticID (its own settings folder)
+  agid login antigravity       Sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
   agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
   agid logout chatgpt          Sign out of ChatGPT and turn it off
   agid doctor                  Check installs, sign-ins and settings
@@ -294,6 +296,8 @@ func warnNotReady(ctx context.Context, log *slog.Logger, reg *provider.Registry)
 			hint = "see detail"
 		case s.Name == provider.NameChatGPT, s.Path != "" && !s.TooOld:
 			hint = "run `agid login " + s.Name + "`"
+		case s.Name == provider.NameAntigravity:
+			hint = "see detail"
 		}
 		log.Warn("provider not ready", "provider", s.Name, "detail", s.Detail, "settings", s.Settings, "fix", hint)
 	}
@@ -312,7 +316,8 @@ func doctor(ctx context.Context) error {
 	}
 	ok, bad := "✓", "✗"
 	fmt.Println("AgenticID", version, "· data folder", config.Home())
-	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
+	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameAntigravity: "Antigravity",
+		provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
 	reg := provider.NewRegistry(cfg, sec)
 	for _, s := range reg.Status(ctx) {
 		mark, state := bad, "off"
@@ -337,6 +342,9 @@ func doctor(ctx context.Context) error {
 		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter || s.Name == provider.NameChatGPT:
 		case reg.Local(s.Name) != nil:
 			fmt.Println("      start the model server, or fix its URL with `agid sources`")
+		case s.Name == provider.NameAntigravity && runtime.GOOS == "darwin":
+		case s.Name == provider.NameAntigravity && s.Path == "":
+			fmt.Println("      not installed: install it from https://antigravity.google/docs/install")
 		case s.Path == "" && s.Managed:
 			fmt.Printf("      run `agid cli install %s`\n", s.Name)
 		case s.Path == "":
@@ -383,7 +391,7 @@ func doctor(ctx context.Context) error {
 // `agid login chatgpt` is Sign in with ChatGPT, which AgenticID runs itself.
 func loginCmd(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: agid login claude-code | codex | chatgpt")
+		return errors.New("usage: agid login claude-code | codex | antigravity | chatgpt")
 	}
 	cfg := config.Default()
 	if config.Exists() {
@@ -397,6 +405,8 @@ func loginCmd(ctx context.Context, args []string) error {
 	switch args[0] {
 	case provider.NameChatGPT:
 		return loginChatGPT(ctx, cfg)
+	case provider.NameAntigravity, "agy":
+		return loginAntigravity(ctx, cfg)
 	case provider.NameClaude, "claude":
 		dir = cfg.ClaudeSettingsDir()
 		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, cfg.ClaudeManaged(), dir)
@@ -412,13 +422,55 @@ func loginCmd(ctx context.Context, args []string) error {
 		}
 		step = setup.LoginCodex(bin, dir, setup.Headless())
 	default:
-		return fmt.Errorf("unknown CLI %q: use claude-code, codex or chatgpt", args[0])
+		return fmt.Errorf("unknown CLI %q: use claude-code, codex, antigravity or chatgpt", args[0])
 	}
 	fmt.Printf("Signing in for AgenticID: `%s` with settings folder %s\n", step.Display, dir)
 	if err := step.Run(); err != nil {
 		return err
 	}
 	fmt.Println("Done. Restart the server if it is running.")
+	return nil
+}
+
+// loginAntigravity signs Antigravity in for SubsRelay, in its own home
+// folder, and turns the provider on.
+func loginAntigravity(ctx context.Context, cfg *config.Config) error {
+	if runtime.GOOS == "darwin" {
+		return errors.New("Antigravity is " + provider.AntigravityOnMac)
+	}
+	dir := cfg.AntigravitySettingsDir()
+	agy := &provider.Antigravity{Binary: cfg.Antigravity.Binary, SettingsDir: dir}
+	st := agy.Check(ctx)
+	switch {
+	case st.Path == "":
+		return fmt.Errorf("Antigravity: %s; install it from https://antigravity.google/docs/install, then run this again", st.Detail)
+	case st.TooOld:
+		return errors.New(st.Detail)
+	case st.SignedIn:
+		fmt.Println("Antigravity is already signed in for SubsRelay:", st.Detail)
+	default:
+		step := setup.LoginAntigravity(st.Path, dir)
+		fmt.Printf("Signing in for SubsRelay: `%s` with its own home folder %s\n", step.Display, dir)
+		fmt.Println("Open the address it shows in your browser, sign in with Google, and paste the code back here.")
+		if err := step.Run(); err != nil {
+			return err
+		}
+		if st = agy.Check(ctx); !st.SignedIn {
+			return fmt.Errorf("Antigravity is still not signed in for SubsRelay: %s", st.Detail)
+		}
+		fmt.Println("Signed in:", st.Detail)
+	}
+	if !config.Exists() {
+		fmt.Println("Run `agid setup` next, then `agid login antigravity` again to turn Antigravity on.")
+		return nil
+	}
+	if !cfg.Antigravity.Enabled {
+		cfg.Antigravity.Enabled = true
+		if err := cfg.Save(); err != nil {
+			return err
+		}
+	}
+	fmt.Println("Antigravity is on as antigravity/<model>. Restart the server if it is running.")
 	return nil
 }
 

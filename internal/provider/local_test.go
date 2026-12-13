@@ -95,7 +95,7 @@ func TestRegistryLocal(t *testing.T) {
 		t.Fatalf("models %q", got)
 	}
 	st := r.Status(context.Background())
-	if len(st) != 6 || st[3].Name != NameChatGPT || st[4].Name != "ollama" || !st[4].Ready || st[5].Name != "lab" {
+	if len(st) != 7 || st[2].Name != NameAntigravity || st[4].Name != NameChatGPT || st[5].Name != "ollama" || !st[5].Ready || st[6].Name != "lab" {
 		t.Fatalf("status %+v", st)
 	}
 }

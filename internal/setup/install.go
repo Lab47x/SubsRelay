@@ -4,10 +4,12 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/managed"
+	"github.com/lab47x/agenticid/internal/provider"
 )
 
 // Step is a command shown to the user before it runs.
@@ -18,12 +20,17 @@ type Step struct {
 	// Env sets variables on top of AgenticID's own environment, such as
 	// the settings folder a sign-in goes to.
 	Env map[string]string
+	// Environ, when set, is the whole environment instead.
+	Environ []string
 }
 
 func (s Step) Run() error {
 	cmd := exec.Command(s.Name, s.Args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if len(s.Env) > 0 {
+	switch {
+	case s.Environ != nil:
+		cmd.Env = s.Environ
+	case len(s.Env) > 0:
 		cmd.Env = withEnv(os.Environ(), s.Env)
 	}
 	return cmd.Run()
@@ -84,6 +91,17 @@ func LoginCodex(bin, dir string, headless bool) Step {
 		return Step{Display: "codex login --device-auth", Name: bin, Args: []string{"login", "--device-auth"}, Env: env}
 	}
 	return Step{Display: "codex login", Name: bin, Args: []string{"login"}, Env: env}
+}
+
+// LoginAntigravity hands the terminal to Antigravity's own sign-in, which
+// goes to the home folder dir in a file, apart from the Owner's own
+// sign-in. It never opens a browser: agy prints the address for the Owner
+// to open and asks for the code the page shows. A browser that agy
+// started would inherit the moved home folder and miss the Owner's own
+// profile and keychain.
+func LoginAntigravity(bin, dir string) Step {
+	return Step{Display: "agy login --no-browser", Name: bin, Args: []string{"login", "--no-browser"},
+		Environ: provider.AntigravityEnv(dir, runtime.GOOS)}
 }
 
 // settingsEnv points a CLI at the settings folder dir, creating it for

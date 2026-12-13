@@ -43,6 +43,8 @@ type Config struct {
 	Claude     ClaudeConfig     `toml:"claude"`
 	Codex      CodexConfig      `toml:"codex"`
 	OpenRouter OpenRouterConfig `toml:"openrouter"`
+	// Antigravity is Google's Antigravity CLI (`agy`), as a chat model.
+	Antigravity AntigravityConfig `toml:"antigravity"`
 	// ChatGPT is the Owner's ChatGPT plan through Sign in with ChatGPT.
 	ChatGPT ChatGPTConfig `toml:"chatgpt"`
 	// Local are the Local model sources, written [[local]].
@@ -83,6 +85,23 @@ type CodexConfig struct {
 	// SettingsDir is the settings folder Codex runs with (CODEX_HOME),
 	// which holds its sign-in for AgenticID. Empty means AgenticID's own,
 	// settings/codex in the data folder.
+	SettingsDir string `toml:"settings_dir,omitempty"`
+}
+
+// AntigravityConfig turns on antigravity/<model>: Google's Antigravity CLI
+// (`agy`), signed in for SubsRelay with `agid login antigravity`. Runs are
+// chat only for now; the CLI gets no tools. Not offered on macOS yet.
+type AntigravityConfig struct {
+	Enabled bool   `toml:"enabled"`
+	Binary  string `toml:"binary,omitempty"`
+	// Models are the model names exposed as antigravity/<name>; other
+	// names are passed to the CLI too.
+	Models []string `toml:"models,omitempty"`
+	// ExtraArgs are appended to every agy invocation.
+	ExtraArgs []string `toml:"extra_args,omitempty"`
+	// SettingsDir is the home folder agy runs with, which holds its
+	// settings and its sign-in for SubsRelay. Empty means
+	// settings/antigravity in the data folder.
 	SettingsDir string `toml:"settings_dir,omitempty"`
 }
 
@@ -254,6 +273,11 @@ func (c *Config) CodexSettingsDir() string {
 	return settingsDir(c.Codex.SettingsDir, "codex")
 }
 
+// AntigravitySettingsDir is the home folder the Antigravity CLI runs with.
+func (c *Config) AntigravitySettingsDir() string {
+	return settingsDir(c.Antigravity.SettingsDir, "antigravity")
+}
+
 func settingsDir(set, name string) string {
 	if set = strings.TrimSpace(set); set != "" {
 		return ExpandHome(set)
@@ -396,6 +420,9 @@ func (c *Config) EnabledProviders() []string {
 	}
 	if c.Codex.Enabled {
 		out = append(out, "codex")
+	}
+	if c.Antigravity.Enabled {
+		out = append(out, "antigravity")
 	}
 	if c.OpenRouter.Enabled {
 		out = append(out, "openrouter")

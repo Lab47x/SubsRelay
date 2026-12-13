@@ -86,6 +86,7 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | --- | --- |
 | `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with its own tools in the working folder, or with your program's tools) |
 | `codex`, `codex/<model>` | Your Codex CLI (an agent with its own tools in the working folder, or with your program's tools) |
+| `antigravity`, `antigravity/<model>` | Your Antigravity CLI (`agy`) from Google, plain chat for now (no tools); Linux and Windows only |
 | `chatgpt/<model>`, such as `chatgpt/gpt-5.5` | Your ChatGPT plan through Sign in with ChatGPT, plain chat with function calling |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 | `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
@@ -111,6 +112,20 @@ agid sources remove lab
 - Restart the server after adding or removing a source.
 - The default `readonly` and `workspace-write` profiles allow every model. `chat-only` allows only `openrouter/*` and `chatgpt/*`; add `"ollama/*"` (or your source's name) to its `models` to give such keys local models too.
 - In Docker, setup also looks on the host at `host.docker.internal` (the included `docker-compose.yml` maps that name on Linux too). Ollama listens only on 127.0.0.1 by default, which a container cannot reach; set `OLLAMA_HOST` to an address the container can reach, such as the Docker bridge (`172.17.0.1`). `0.0.0.0` works too, but also opens Ollama to your network without a password. For scripts, `AGID_PROVIDERS=ollama` (or `lmstudio`) adds a server setup finds, and `AGID_SOURCES=lab=http://10.0.0.5:8000/v1` adds any.
+
+### Antigravity
+
+Antigravity is Google's coding CLI, `agy`. SubsRelay runs it in headless mode as `antigravity` (the CLI's default model) or `antigravity/<model>` (a name from `agy models`). It is not offered on macOS yet.
+
+```sh
+agid login antigravity   # sign Antigravity in for SubsRelay; turns the provider on
+```
+
+- **Chat only, for now.** Runs use SubsRelay's own Antigravity agent, which has no tools, in an empty folder, so the model reads and changes nothing on your machine. If agy still reports a tool step, in the run or a subagent, SubsRelay stops agy and the request fails; and it refuses an agy older than 1.5.30, the oldest checked with an agent that has no tools. Requests with `tools` get a 400 until client tools come to Antigravity. Usage shows the tokens agy reports, at $0.
+- **Its own sign-in.** SubsRelay runs agy with its own home folder, `settings/antigravity` in the data folder, so its sign-in is apart from yours and your own Antigravity settings, agents and MCP servers stay out of API runs. The sign-in is kept in a file there, not in your system keyring. `agid login antigravity` shows a Google sign-in address for you to open in your own browser and asks for the code the page gives you; SubsRelay never lets agy open a browser itself.
+- **Signed-out runs never start.** Before every run SubsRelay asks `agy login --status`; a run without a sign-in gets a 503 telling you to run `agid login antigravity`, and no turn starts.
+- **macOS.** On a Mac, agy with its own home folder makes macOS ask about a missing login keychain, and a browser it starts inherits that home folder. Until there is a way without either, SubsRelay does not offer Antigravity on macOS.
+- **Updates.** SubsRelay's runs turn off agy's self-update; agy updates itself when you use it yourself.
 
 ### ChatGPT plan
 
@@ -235,7 +250,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code`, `settings/codex` and `settings/antigravity`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and the home folder for agy). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
@@ -243,6 +258,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 agid                      setup on first run, then a menu
 agid setup [--yes]        setup wizard
 agid login <cli>          sign claude-code or codex in for AgenticID
+agid login antigravity    sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
 agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server

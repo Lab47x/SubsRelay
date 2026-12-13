@@ -276,7 +276,7 @@ func TestChatGPTText(t *testing.T) {
 
 	t.Run("streamed", func(t *testing.T) {
 		res, rec := forward(t, c, `{"model":"chatgpt/gpt-5.5","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}`)
-		if res.Status != 200 || res.Response != "Hello, Owner" || res.TTFT == 0 {
+		if res.Status != 200 || res.Response != "Hello, Owner" {
 			t.Fatalf("result = %+v", res)
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {

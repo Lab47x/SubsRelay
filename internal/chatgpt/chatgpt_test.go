@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -367,7 +368,8 @@ func TestStore(t *testing.T) {
 		}
 		fi, _ := os.Stat(s.path())
 		b, _ := os.ReadFile(s.path())
-		if c.InKeyring || !strings.Contains(string(b), "rt-secret") || fi.Mode().Perm() != 0o600 {
+		// Windows has no Unix modes; the data folder's own ACL covers it there.
+		if c.InKeyring || !strings.Contains(string(b), "rt-secret") || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 			t.Fatalf("file %s mode %v", b, fi.Mode())
 		}
 		if got, _ := s.Load(); got.RefreshToken != "rt-secret" {

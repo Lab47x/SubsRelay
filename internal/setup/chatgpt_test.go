@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestSignInChatGPTSavesAndReuses(t *testing.T) {
 		t.Fatalf("first sign-in options: previous %v, paste %v, host %q", first.Previous, first.Paste, first.HostID)
 	}
 	fi, err := os.Stat(filepath.Join(home, "chatgpt", "credential.json"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("saved record: %v %v", fi, err)
 	}
 	saved := chatgptSaved(home)

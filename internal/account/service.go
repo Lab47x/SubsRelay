@@ -110,7 +110,10 @@ func (a *Account) Link(ctx context.Context, service, name string, show func(chec
 	if a.pollEvery > 0 {
 		wait = a.pollEvery
 	}
-	deadline := l.Expires.Add(time.Minute)
+	// The service says when the link has expired (410). This deadline only stops agid waiting
+	// forever on a service that never answers; it counts from this computer's own clock, because a
+	// wrong clock must not end a link early.
+	deadline := a.now().Add(linkWait)
 	for {
 		select {
 		case <-ctx.Done():
@@ -154,7 +157,7 @@ func (a *Account) saveLink(service, name string, res checkin.PollResult) (Status
 	defer a.mu.Unlock()
 	now := a.now()
 	a.st = &state{Service: service, Machine: res.Machine, Name: name, Token: res.Token, Plan: res.Plan,
-		Month: st.Month, Runs: st.Used, Seen: later(now, st.Issued), LinkedAt: now, CheckedIn: now}
+		Month: st.Month, Runs: st.Used, Seen: st.Issued, LinkedAt: now, CheckedIn: now}
 	a.decodePlan()
 	if err := a.save(); err != nil {
 		return Status{}, err
@@ -231,7 +234,9 @@ func (a *Account) Checkin(ctx context.Context) error {
 	}
 	a.st.Plan, a.st.Refusal, a.st.CheckinError = &signed, "", ""
 	a.st.CheckedIn = a.now()
-	a.st.Seen = later(a.st.Seen, st.Issued)
+	// The service's clock is the one to trust: a time this computer once saw, when its clock was
+	// ahead, must not outlive a fresh statement.
+	a.st.Seen = st.Issued
 	a.decodePlan()
 	return a.save()
 }
@@ -327,11 +332,4 @@ func (a *Account) schedule(err error) {
 	wait := retryFirst << min(a.failures, 4)
 	a.failures++
 	a.next = a.now().Add(min(wait, retryMost))
-}
-
-func later(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
-	}
-	return a
 }

@@ -320,6 +320,47 @@ func TestUnlimitedPlansNeedACheckinEvery30Days(t *testing.T) {
 	}
 }
 
+func TestAClockOnceAheadDoesNotLockAnUpgrade(t *testing.T) {
+	f := newFake(t)
+	clock := &testClock{t: f.plan.Issued}
+	a := open(t, t.TempDir(), clock, f.pub)
+	link(t, a, f)
+	clock.add(365 * 24 * time.Hour) // the clock is a year ahead for one Free run
+	if _, _, r := start(t, a); r != nil {
+		t.Fatal(r)
+	}
+	clock.add(-365 * 24 * time.Hour)
+	f.set(func(f *fake) {
+		f.plan.Plan, f.plan.Allowance = checkin.Local, 0
+		f.plan.Issued, f.plan.Expires = clock.now(), clock.now().Add(30*24*time.Hour)
+	})
+	if err := a.Checkin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, r := start(t, a); r != nil {
+		t.Fatalf("refused after a fresh check-in: %s", r.Message)
+	}
+}
+
+func TestAClockAheadWhileLinkingIsForgivenAtTheNextCheckin(t *testing.T) {
+	f := newFake(t)
+	f.plan.Plan, f.plan.Allowance, f.plan.Expires = checkin.Local, 0, f.plan.Issued.Add(30*24*time.Hour)
+	clock := &testClock{t: f.plan.Issued.Add(365 * 24 * time.Hour)}
+	a := open(t, t.TempDir(), clock, f.pub)
+	link(t, a, f)
+	// While the clock is a year ahead the plan looks expired, which is right for that clock.
+	if _, _, r := start(t, a); r == nil || !strings.Contains(r.Message, "paused") {
+		t.Fatalf("a year ahead: %+v", r)
+	}
+	clock.add(-365 * 24 * time.Hour)
+	if err := a.Checkin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, r := start(t, a); r != nil {
+		t.Fatalf("refused after the clock was fixed and a check-in: %s", r.Message)
+	}
+}
+
 func TestCheckinAnswers(t *testing.T) {
 	f := newFake(t)
 	clock := &testClock{t: f.plan.Issued}

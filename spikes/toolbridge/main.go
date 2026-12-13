@@ -59,6 +59,7 @@ type cliReport struct {
 	Binary       string     `json:"binary,omitempty"`
 	Version      string     `json:"version,omitempty"`
 	ConfigDir    string     `json:"config_dir,omitempty"`
+	AuthMethod   string     `json:"auth_method,omitempty"` // live mode: how the CLI is signed in
 	SessionID    string     `json:"session_id,omitempty"`
 	ToolsAtStart []string   `json:"tools_at_start,omitempty"`
 	ToolCalls    []toolCall `json:"tool_calls,omitempty"`
@@ -154,28 +155,39 @@ func main() {
 	for _, cli := range strings.Split(o.clis, ",") {
 		cli = strings.TrimSpace(cli)
 		ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
+		var auth string
 		if o.mode == "live" && (cli == "claude" || cli == "codex") {
-			if ok, detail := signedIn(ctx, o, cli); !ok {
+			ok, detail := signedIn(ctx, o, cli)
+			if !ok {
 				reports = append(reports, cliReport{CLI: cli, Mode: o.mode, Err: "not signed in to " +
 					filepath.Join(o.configRoot, cli) + " (" + detail + "); run with -mode login first"})
 				cancel()
 				continue
 			}
+			auth = detail
 		}
+		var rep cliReport
 		switch cli {
 		case "claude":
-			reports = append(reports, runClaude(ctx, o, env))
+			rep = runClaude(ctx, o, env)
 		case "codex":
-			reports = append(reports, runCodex(ctx, o, env))
+			rep = runCodex(ctx, o, env)
 		default:
 			fmt.Fprintf(os.Stderr, "unknown CLI %q (antigravity is not in the spike yet)\n", cli)
+			cancel()
+			continue
 		}
+		rep.AuthMethod = auth
+		reports = append(reports, rep)
 		cancel()
 	}
 
 	allPass := true
 	for _, r := range reports {
 		fmt.Printf("\n== %s (%s) %s\n", r.CLI, r.Version, r.Duration)
+		if r.AuthMethod != "" {
+			fmt.Printf("  signed in: %s\n", r.AuthMethod)
+		}
 		for _, c := range r.Checks {
 			mark := "PASS"
 			if !c.Pass {

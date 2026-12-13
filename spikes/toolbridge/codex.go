@@ -157,8 +157,9 @@ env_key = "SPIKE_API_KEY"
 		}
 		rep.check("no MCP servers of Codex's own", len(servers) == 0, "servers: "+strings.Join(servers, ", "))
 	} else {
+		// Fail the check, then let the run go on to the tool call.
+		rep.check("no MCP servers of Codex's own", false, "mcpServerStatus/list failed: "+rep.Err)
 		rep.Err = ""
-		rep.Notes = append(rep.Notes, "mcpServerStatus/list failed; MCP servers not checked")
 	}
 	if _, ok := step("turn/start", map[string]any{
 		"threadId": ts.Thread.ID,

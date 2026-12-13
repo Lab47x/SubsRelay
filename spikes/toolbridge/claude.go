@@ -210,8 +210,12 @@ func cliEnv(o options, extra map[string]string) []string {
 			strings.HasPrefix(k, "CCR_") || k == "ENABLE_TOOL_SEARCH" {
 			continue
 		}
-		if o.mode == "mock" && (strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "OPENAI_") ||
-			k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "CODEX_API_KEY") {
+		// In every mode: an API key in the shell would win over the sign-in
+		// in the CLI's own settings folder, so a live pass would not test it.
+		if k == "ANTHROPIC_API_KEY" || k == "ANTHROPIC_AUTH_TOKEN" || k == "OPENAI_API_KEY" {
+			continue
+		}
+		if o.mode == "mock" && (strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "OPENAI_")) {
 			continue
 		}
 		out = append(out, kv)

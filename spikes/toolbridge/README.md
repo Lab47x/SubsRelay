@@ -11,7 +11,7 @@ go run ./spikes/toolbridge -mode login             # sign each CLI in to its own
 go run ./spikes/toolbridge -mode live -claude-model haiku   # real models
 ```
 
-Each run prints a PASS or FAIL line per check and writes `toolbridge-report.json` with the tool lists, events and the CLIs' stderr.
+Each run prints a PASS or FAIL line per check and writes `toolbridge-report.json` with the tool lists, events and the CLIs' stderr. In live mode it also records how each CLI is signed in. The spike never passes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `OPENAI_API_KEY` from the shell to a CLI, because a key there would win over the sign-in in the CLI's own settings folder.
 
 ## What it found (mock mode, 13 December 2026)
 
@@ -86,13 +86,13 @@ With `--restricted` and the per-Run secret, `go run ./spikes/toolbridge` passed 
   PASS  tool result reached the model
 ```
 
-`-cli claude -delay 6m` passed every Claude check too. Without `--restricted`, the hook check failed: `hooks that ran: SessionStart, UserPromptSubmit, PreToolUse, Stop`.
+`-cli claude -delay 6m` passed every Claude check too. If Codex's `mcpServerStatus/list` call fails, its check prints FAIL and the run exits 1. Without `--restricted`, the hook check failed: `hooks that ran: SessionStart, UserPromptSubmit, PreToolUse, Stop`.
 
 ## Live run on macOS (13 December 2026)
 
-On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.167.2, both older than the versions above). This run came before `--restricted` and the per-Run secret were added; mock mode covers both, and the next live run should confirm them.
+On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.167.2, both older than the versions above). These runs used the spike as it was before the Codex MCP server check, `--restricted` and the per-Run secret were added (it had 6 Claude Code and 5 Codex checks); the latest mock run above covers those, and the next live run should confirm them.
 
-- Mock mode passed all 11 checks.
+- Mock mode passed all 11 checks the spike had then.
 - After `-mode login`, `-mode live -claude-model haiku -delay 30s` passed every check. Claude Code (33 s) was offered only `mcp__agid__get_weather`, called it, waited 30 s for the client and answered "18°C, Clear". Codex (37 s) called the tool and waited too. A second Codex run with `--disable apps` also passed.
 - **Separate settings folders work on macOS (ADR 0008).** Claude Code made a second keychain entry for the second `CLAUDE_CONFIG_DIR`, named `Claude Code-credentials-` plus the first 8 characters of a hash of the folder (here `Claude Code-credentials-5c5107d0`). The Owner's own entry, settings folder and sign-in were unchanged. Codex keeps its sign-in in `auth.json` inside `CODEX_HOME` and adds no keychain entry; the Owner's own `~/.codex/auth.json` was unchanged.
 - Removing the test sign-ins: `rm -rf ~/.agenticid-spike` and `security delete-generic-password -s "Claude Code-credentials-5c5107d0"`. When agid deletes a settings folder of its own, it must delete the matching keychain entry too, or the entry is left behind.

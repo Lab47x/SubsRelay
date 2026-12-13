@@ -1,0 +1,24 @@
+# Copy to .dev.vars for wrangler dev. Provide a separate test database and test keys.
+SITE_ORIGIN=http://localhost:8788
+PORTAL_ORIGIN=http://localhost:8788
+CLOUD_DOMAIN=relay.example
+FREE_RUNS=500
+DATABASE_URL=postgresql://user:password@host.neon.tech/db?sslmode=require
+BETTER_AUTH_SECRET=
+MFA_SECRET=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_LOCAL_PRICE=
+STRIPE_CLOUD_PRICE=
+STRIPE_BUSINESS_PRICE=
+STRIPE_PORTAL_CONFIG=
+STRIPE_BETA_PORTAL_CONFIG=
+RESEND_API_KEY=
+MAIL_FROM=SubsRelay <accounts@subsrelay.com>
+INSTALL_SH_URL=
+INSTALL_PS1_URL=
+

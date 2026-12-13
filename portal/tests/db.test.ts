@@ -1,0 +1,208 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
+import type { Sql } from 'postgres'
+import { createProfile, device, sessionState, profile, redeem } from '../server/accounts'
+import { createAuth, startMfa, mfaAction, verifyOtp, verified } from '../server/auth'
+import { type Env, hash, limit } from '../server/core'
+import { processMail, recover } from '../server/mail'
+import { createOTP } from '@better-auth/utils/otp'
+import { base32 } from '@better-auth/utils/base32'
+import * as schema from '../server/schema'
+
+const db = new PGlite()
+const env = {
+  PORTAL_ORIGIN: 'https://portal.subsrelay.com',
+  SITE_ORIGIN: 'https://subsrelay.com',
+  FREE_RUNS: '500',
+  CLOUD_DOMAIN: 'relay.example',
+  BETTER_AUTH_SECRET: crypto.randomUUID(),
+  MFA_SECRET: crypto.randomUUID(),
+  MAIL_FROM: 'SubsRelay <test@example.com>',
+  RESEND_API_KEY: 'test',
+} as Env
+const id = { id: 'alice', sessionId: 's1', email: 'alice@example.com' }
+const one = crypto.randomUUID(),
+  two = crypto.randomUUID(),
+  other = crypto.randomUUID()
+function tag(executor: Pick<PGlite, 'query'>) {
+  return async (parts: TemplateStringsArray, ...values: unknown[]) => {
+    const text = parts.reduce((s, part, i) => s + (i ? '$' + i : '') + part, '')
+    return (await executor.query(text, values)).rows
+  }
+}
+const sql = Object.assign(tag(db), {
+  begin: (fn: (t: unknown) => Promise<unknown>) => db.transaction((t) => fn(tag(t))),
+}) as unknown as Sql
+async function count(source: string) {
+  return (await db.query('select count(*)::int n from ' + source)).rows[0] as { n: number }
+}
+before(async () => {
+  for (const name of ['001-portal', '002-relay-contract', '003-bridge'])
+    await db.exec(await readFile('db/' + name + '.sql', 'utf8'))
+  await db.exec(`insert into "user"(id,email,name) values ('alice','alice@example.com','Alice'),('bob','bob@example.com','Bob');
+    insert into "session"(id,"userId",token,"expiresAt") values('s1','alice','x',now()+interval '1 day');
+    insert into relay.machines(id,user_id,name,platform,online,last_seen,cloud_label) values
+    ('${one}','alice','Work','Linux',true,now(),'alice-0101'),('${two}','alice','Home','Linux',true,now(),null),
+    ('${other}','bob','Other','Linux',true,now(),null);`)
+})
+after(() => db.close())
+
+test('email sign-up sends verification and returns a verified host-only session', async (t) => {
+  const messages: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: { body: string }) => {
+    messages.push(JSON.parse(opts.body).text)
+    return new Response('{}')
+  })
+  const auth = createAuth(env, drizzle(db, { schema }))
+  const base = env.PORTAL_ORIGIN
+  const response = await auth.handler(
+    new Request(base + '/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({
+        email: 'test@example.com',
+        password: 'sample-test-only-password',
+        name: 'tester',
+        callbackURL: base + '/machines',
+      }),
+    }),
+  )
+  assert.equal(response.status, 200, await response.text())
+  assert.equal(messages.length, 1)
+  const url = messages[0].match(/https:\/\/portal\.subsrelay\.com\/api\/auth\/verify-email\S+/)?.[0]
+  assert.ok(url)
+  const verified = await auth.handler(new Request(url))
+  assert.equal(verified.status, 302)
+  const cookie = verified.headers.get('set-cookie')!
+  assert.match(cookie, /HttpOnly/i)
+  assert.match(cookie, /Secure/i)
+  assert.doesNotMatch(cookie, /Domain=/i)
+  const session = await auth.api.getSession({ headers: new Headers({ cookie }) })
+  assert.equal(session?.user.emailVerified, true)
+})
+test('release protection, reserved names and transactional onboarding', async () => {
+  assert.equal((await sessionState(sql, env, id)).stage, 'setup')
+  await assert.rejects(createProfile(sql, id, 'sup-port'), /reserved/)
+  const result = await createProfile(sql, id, 'alice')
+  assert.match(result.handle, /^alice-\d{4}$/)
+  await assert.rejects(createProfile(sql, id, 'again'), /already/)
+  await db.exec(`update profiles set handle='alice-0101' where user_id='alice'`)
+  if (result.handle !== 'alice-0101') {
+    const res = await db.query(
+      `select 1 from released_handles where locked_until>now()+interval '5 months 29 days'`,
+    )
+    assert.equal(res.rows.length, 1)
+    await assert.rejects(sql`insert into profiles(user_id,handle) values('bob',${result.handle})`, /reserved/)
+  }
+  await sql`insert into profiles(user_id,handle) values('bob','bob-1111')`
+  assert.equal((await sessionState(sql, env, id)).account?.machines.length, 2)
+})
+test('invite is email-bound, unexpired and single use', async () => {
+  const code = 'example-code'
+  await sql`insert into invitations(email,code_hash,expires_at) values(${id.email},${await hash(code)},now()+interval '1 day')`
+  await assert.rejects(redeem(sql, { ...id, email: 'bob@example.com' }, code))
+  await redeem(sql, id, code)
+  await assert.rejects(redeem(sql, id, code))
+  await sql`update profiles set plan='cloud' where user_id='alice'`
+})
+test('device approval consumes one ticket and leaves the Go rows untouched', async () => {
+  const key = crypto.randomUUID(),
+    ticket = crypto.randomUUID()
+  await sql`insert into relay.link_tickets values(${key},${await hash(ticket)},'123 456','Laptop','Windows',now()+interval '4 minutes',null)`
+  const p = await profile(sql, id)
+  assert.equal((await device(sql, env, p, '/device/preview', { ticket })).code, '123 456')
+  await device(sql, env, p, '/device/approve', { ticket })
+  await assert.rejects(device(sql, env, p, '/device/approve', { ticket }), /already/)
+  assert.equal((await count('relay.machines')).n, 3)
+  assert.equal((await count("ready_commands where kind='approve'")).n, 1)
+})
+test('a move cannot target another account or bypass the one-hour delay', async () => {
+  const p = await profile(sql, id)
+  await assert.rejects(device(sql, env, p, '/move', { id: other, from: one }), /unavailable/)
+  await assert.rejects(device(sql, env, p, '/move', { id: two }), /Choose/)
+  await device(sql, env, p, '/move', { id: two, from: one })
+  assert.equal((await count("pending_commands where kind='move'")).n, 1)
+  assert.equal((await count("ready_commands where kind='move'")).n, 0)
+  await assert.rejects(sql`update commands set not_before=now() where kind='move'`, /check constraint/)
+  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /Wait/)
+  await sql`update commands set created_at=now()-interval '61 minutes',not_before=now()-interval '1 minute' where kind='move'`
+  assert.equal((await count("ready_commands where kind='move'")).n, 1)
+})
+test('authenticator enrollment, session binding and replay prevention', async () => {
+  const { secret } = await startMfa(sql, env, id)
+  const code = await createOTP(base32.decode(secret)).totp()
+  const p = await profile(sql, id)
+  assert.notEqual(p.mfa_pending, secret)
+  await mfaAction(sql, env, id, p, 'enable', code)
+  assert.equal(await verified(sql, id), true)
+  const active = await profile(sql, id)
+  assert.equal((await sessionState(sql, env, { ...id, sessionId: 'other' })).stage, 'challenge')
+  await assert.rejects(verifyOtp(sql, env, active, code), /already used/)
+  await assert.rejects(device(sql, env, active, '/remove', { id: two }), /authenticator/)
+  await assert.rejects(device(sql, env, active, '/move', { id: two, from: one }), /authenticator/)
+})
+test('security links revoke sessions, issue a denial, cancel pending moves and cannot be replayed', async (t) => {
+  const outbox: { subject: string; text: string }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: { body: string }) => {
+    outbox.push(JSON.parse(opts.body))
+    return new Response('{}')
+  })
+  await processMail(sql, env)
+  await processMail(sql, env)
+  const notices = outbox.filter((m) => m.subject === 'Cloud address move requested')
+  assert.equal(notices.length, 1)
+  const token = notices[0].text.split('#').at(-1)!
+  await recover(sql, token)
+  assert.equal((await count('revoked_access')).n, 1)
+  assert.equal((await count("ready_commands where kind='move'")).n, 0)
+  assert.equal((await count('"session" where id=\'s1\'')).n, 0)
+  await assert.rejects(recover(sql, token), /already/)
+})
+test('database-backed request limits persist between calls', async () => {
+  await limit(sql, 'test', 1)
+  await assert.rejects(limit(sql, 'test', 1), /Too many/)
+})
+
+test('Stripe reconciliation is idempotent and uses current subscription state', async (t) => {
+  const { default: Stripe } = await import('stripe')
+  const { webhook } = await import('../server/billing')
+  const cfg = {
+    ...env,
+    STRIPE_SECRET_KEY: 'sk_test_fake',
+    STRIPE_LOCAL_PRICE: 'price_a',
+    STRIPE_WEBHOOK_SECRET: 'whsec_test',
+  }
+  const stripe = new Stripe(cfg.STRIPE_SECRET_KEY)
+  const send = async (id: string) => {
+    const payload = JSON.stringify({
+      id,
+      type: 'customer.subscription.updated',
+      data: { object: { customer: 'cus_1' } },
+    })
+    const sig = stripe.webhooks.generateTestHeaderString({ payload, secret: cfg.STRIPE_WEBHOOK_SECRET })
+    await webhook(sql, cfg, payload, sig)
+  }
+  await sql`update profiles set stripe_customer='cus_1' where user_id='bob'`
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    reads++
+    const sub = {
+      status: reads === 1 ? 'active' : 'canceled',
+      id: 'sub_1',
+      metadata: { account: 'bob' },
+      items: { data: [{ price: { id: 'price_a' }, quantity: 1 }] },
+    }
+    return new Response(JSON.stringify({ object: 'list', data: [sub] }), {
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+  await send('evt_1')
+  await send('evt_1')
+  assert.equal(reads, 1)
+  assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'local')
+  await send('evt_2')
+  assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'free')
+})

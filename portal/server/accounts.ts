@@ -1,0 +1,134 @@
+import type { Sql } from 'postgres'
+import { z } from 'zod'
+import { type Account, hasCloud, nameError, suffix } from '../src/shared'
+import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
+import { verifyOtp, verified } from './auth'
+
+export async function profile(sql: DB, id: Identity, lock = false) {
+  const [p] = lock
+    ? await sql<Profile[]>`select * from profiles where user_id=${id.id} for update`
+    : await sql<Profile[]>`select * from profiles where user_id=${id.id}`
+  if (p?.locked_at) reject('This account is locked. Contact support@subsrelay.com for recovery.', 403)
+  return p
+}
+export async function createProfile(sql: Sql, user: Identity, name: string) {
+  const error = nameError(name)
+  if (error) reject(error)
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      return await sql.begin(async (tx) => {
+        const handle = name + '-' + suffix()
+        const [created] = await tx`insert into profiles(user_id,handle) values(${user.id},${handle})
+          on conflict(user_id) do nothing returning handle`
+        if (!created) reject('Your account already has a username.', 409)
+        await tx`insert into mail_queue(event_key,user_id,kind) values(${'welcome:' + user.id},${user.id},'welcome')`
+        return { handle }
+      })
+    } catch (e) {
+      if ((e as { code?: string }).code !== '23505') throw e
+    }
+  }
+  reject('Please choose a different name.', 409)
+}
+export async function sessionState(sql: DB, env: Env, id: Identity) {
+  const p = await profile(sql, id)
+  if (!p) {
+    const [user] =
+      await sql`select u.name from "user" u join account a on a."userId"=u.id where u.id=${id.id} and a."providerId"='credential'`
+    return { stage: 'setup', proposed: user?.name || '' }
+  }
+  if (p.mfa_cipher && !(await verified(sql, id))) return { stage: 'challenge' }
+  const [meta] = await sql`select
+    exists(select 1 from waitlist where email=${id.email.toLowerCase()}) as waiting,
+    coalesce((select runs from relay.monthly_usage where user_id=${id.id}
+      and month_start=date_trunc('month',now() at time zone 'UTC')::date),0) as runs`
+  const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.cloud_label,
+    exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id)) as removing
+    from relay.machines m where m.user_id=${id.id} order by m.last_seen desc`
+  const moves = await sql`select machine_id,source_id,not_before from pending_commands
+    where user_id=${id.id} and kind in ('assign','move')`
+  const account: Account = {
+    handle: p.handle,
+    email: id.email,
+    plan: p.plan,
+    seats: p.seats,
+    runs: Number(meta.runs),
+    allowance: Number(env.FREE_RUNS),
+    invited: !!p.cloud_invited_at,
+    billed: !!p.stripe_customer,
+    mfa: !!p.mfa_cipher,
+    waiting: meta.waiting,
+    machines: machines.map((m) => ({
+      id: m.id,
+      platform: m.platform,
+      name: m.name,
+      online: m.online,
+      lastSeen: m.last_seen,
+      cloud: !!m.cloud_label && hasCloud(p.plan),
+      label: m.cloud_label,
+      removing: m.removing,
+    })),
+    cloudDomain: cloudDomain(env),
+    moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, after: m.not_before })),
+  }
+  return { stage: 'active', account }
+}
+export async function redeem(sql: DB, id: Identity, invite: string) {
+  const [row] = await sql`update invitations set redeemed_at=now(),redeemed_by=${id.id}
+    where code_hash=${await hash(invite.trim())} and redeemed_at is null and expires_at>now()
+    and (email is null or email=${id.email.toLowerCase()}) returning code_hash`
+  if (!row) reject('This invitation is invalid, expired or assigned to another account.', 400)
+  await sql`update profiles set cloud_invited_at=now() where user_id=${id.id}`
+  await sql`delete from waitlist where email=${id.email.toLowerCase()}`
+}
+
+export async function device(sql: DB, env: Env, p: Profile, action: string, data: Record<string, unknown>) {
+  const id = p.user_id
+  if (action === '/device/preview' || action === '/device/approve') {
+    const ticket = z.string().min(32).max(128).parse(data.ticket)
+    const [t] = await sql`select id,name,platform,display_code from relay.link_tickets t
+      where ticket_hash=${await hash(ticket)} and expires_at>now() and consumed_at is null
+      and not exists(select 1 from commands c where c.ticket=t.id)`
+    if (!t) reject('Link expired or already approved. Start linking again from agid.', 409)
+    if (action === '/device/preview') return { name: t.name, platform: t.platform, code: t.display_code }
+    if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
+    if (p.plan === 'free') {
+      const [linked] = await sql`select 1 from relay.machines where user_id=${id} union all
+        select 1 from pending_commands c join relay.link_tickets t on c.ticket=t.id where c.user_id=${id} and c.kind='approve' and t.expires_at>now() limit 1`
+      if (linked) reject('Free includes one machine. Remove the existing machine or change plans.', 409)
+    }
+    const [approved] = await sql`insert into commands(user_id,kind,ticket) values (${id},'approve',${t.id})
+        on conflict(ticket) do nothing returning id`
+    if (!approved) reject('This request has already been approved.', 409)
+    return { accepted: true }
+  }
+  const mid = z.uuid().parse(data.id)
+  const machines = await sql`select id,name,cloud_label from relay.machines m where user_id=${id}
+    and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))`
+  const target = machines.find((m) => m.id === mid)
+  if (!target) reject('Machine unavailable.', 404)
+  if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
+  if (action === '/remove') {
+    await sql`update commands set canceled_at=now() where user_id=${id} and kind in ('assign','move')
+      and (machine_id=${mid} or source_id=${mid}) and not exists(select 1 from relay.receipts r where r.command_id=commands.id)`
+    await sql`insert into commands(user_id,kind,machine_id) values(${id},'remove',${mid})`
+    return { accepted: true }
+  }
+  if (action !== '/move') reject('Unknown action.', 404)
+  if (!hasCloud(p.plan) || !p.cloud_invited_at) reject('An invited Cloud or Business plan is required.', 403)
+  if (target.cloud_label) reject('This machine already holds an address.', 409)
+  const [pending] =
+    await sql`select 1 from pending_commands where user_id=${id} and kind in ('move','assign','remove') limit 1`
+  if (pending) reject('Wait for your current machine change to finish.', 409)
+  const active = machines.filter((m) => m.cloud_label)
+  const from = data.from === undefined ? null : z.uuid().parse(data.from)
+  if (from && !active.some((m) => m.id === from)) reject('Select an existing Cloud machine.')
+  if (!from && active.length >= p.seats) reject('Choose a Cloud address to move.', 409)
+  const [cmd] = await sql`insert into commands(user_id,kind,machine_id,source_id,not_before)
+    values(${id},${from ? 'move' : 'assign'},${mid},${from},now()+${from ? 3600 : 0}*interval '1 second')
+    returning id,not_before`
+  if (from)
+    await sql`insert into mail_queue(event_key,user_id,kind,machine_id,machine_name)
+    values(${'move:' + cmd.id},${id},'moving',${mid},${target.name})`
+  return { accepted: true, after: cmd.not_before }
+}

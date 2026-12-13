@@ -106,7 +106,7 @@ agid profiles
 
 Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile, lifetime, scope and on/off state, and revokes the old one in the same step.
 
-- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard.
+- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard. A global key reaches only runs that stay off your disk outside the run folder: chat-only models, and Claude Code under a profile without a command tool such as `Bash`. Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance, and are left out of its `/v1/models` list.
 - **Disable and enable.** A disabled key is refused (401) until you enable it again, for example while you look into unexpected use. Revoking is final; disabling is not.
 
 Each key has a **profile** that limits it:

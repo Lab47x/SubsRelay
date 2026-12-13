@@ -120,11 +120,8 @@ func (p *Policy) Warnings() []string {
 	for _, name := range sortedNames(p.cfg.Profiles) {
 		prof := p.cfg.Profiles[name]
 		if mayUse(prof, "claude-code") {
-			for _, t := range prof.ClaudeAllowedTools {
-				if isCommandTool(t) {
-					out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including AgenticID's private files", name, t))
-					break
-				}
+			if t, ok := CommandTool(prof); ok {
+				out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including AgenticID's private files", name, t))
 			}
 		}
 		if mayUse(prof, "codex") && prof.CodexSandbox == "danger-full-access" {
@@ -257,6 +254,18 @@ func mayUse(prof config.Profile, provider string) bool {
 		}
 	}
 	return false
+}
+
+// CommandTool returns the first Claude Code tool in the profile that runs
+// commands, such as "Bash" or "Bash(git:*)". A command can read files
+// outside the run folder, so a profile with one is not kept off the disk.
+func CommandTool(prof config.Profile) (string, bool) {
+	for _, t := range prof.ClaudeAllowedTools {
+		if isCommandTool(t) {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 // isCommandTool reports whether a Claude Code tool name, such as "Bash" or

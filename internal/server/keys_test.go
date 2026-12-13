@@ -1,13 +1,17 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/provider"
 )
 
 // TestCloudEntrance checks that requests through Cloud take only global
@@ -50,6 +54,93 @@ func TestCloudEntrance(t *testing.T) {
 		if r := e.do("GET", "/v1/models", k, nil, nil); r.StatusCode != 200 {
 			t.Errorf("direct: %d", r.StatusCode)
 		}
+	}
+}
+
+// TestGlobalKeysStayOffTheDisk checks that a global key reaches only Runs
+// that stay off the disk outside the Run folder: Codex Agent mode and
+// Claude Code with a command tool are refused, on every entrance, while a
+// local key with the same profiles is unchanged.
+func TestGlobalKeysStayOffTheDisk(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) {
+		c.Codex.Enabled = true
+		c.Codex.Models = []string{"gpt-5.5"}
+		p := c.Profiles["readonly"]
+		p.ClaudeAllowedTools = append(p.ClaudeAllowedTools[:len(p.ClaudeAllowedTools):len(p.ClaudeAllowedTools)], "Bash(git:*)")
+		c.Profiles["shell"] = p
+	})
+	e.srv.Providers.Use(provider.NameCodex, &fakeAgent{})
+	cloud := httptest.NewServer(e.srv.CloudHandler())
+	t.Cleanup(cloud.Close)
+	issue := func(profile string, scope keys.Scope) string {
+		full, _, err := e.srv.Keys.Issue("k-"+profile+"-"+string(scope), profile, 0, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	chat := func(base, key, model string) (int, string) {
+		b, _ := json.Marshal(map[string]any{"model": model, "messages": msgs("user", "hi")})
+		req, _ := http.NewRequest("POST", base+"/v1/chat/completions", bytes.NewReader(b))
+		if base == cloud.URL {
+			req.Host = "abu-4821.example.app" // Cloud requests name the Owner's address
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := decode(t, r)
+		errObj, _ := m["error"].(map[string]any)
+		msg, _ := errObj["message"].(string)
+		return r.StatusCode, msg
+	}
+	models := func(key string) string {
+		r := e.do("GET", "/v1/models", key, nil, nil)
+		m := decode(t, r)
+		if r.StatusCode != 200 {
+			t.Fatalf("models: %d %v", r.StatusCode, m)
+		}
+		var ids []string
+		for _, d := range m["data"].([]any) {
+			ids = append(ids, d.(map[string]any)["id"].(string))
+		}
+		return strings.Join(ids, ",")
+	}
+
+	globalRO, globalShell := issue("readonly", keys.Global), issue("shell", keys.Global)
+	localRO, localShell := issue("readonly", keys.Local), issue("shell", keys.Local)
+	for _, c := range []struct {
+		name, key, model string
+		want             int
+		says             string
+	}{
+		{"global readonly codex", globalRO, "codex", 403, "Global keys cannot use Codex"},
+		{"global readonly codex model", globalRO, "codex/gpt-5.5", 403, "Global keys cannot use Codex"},
+		{"global readonly claude", globalRO, "claude-code", 200, ""},
+		{"global readonly chat-only", globalRO, "openrouter/google/gemini-2.5-pro", 200, ""},
+		{"global shell claude", globalShell, "claude-code/sonnet", 403, `profile "shell", which lets it run Bash(git:*)`},
+		{"local readonly codex", localRO, "codex", 200, ""},
+		{"local shell claude", localShell, "claude-code", 200, ""},
+	} {
+		for _, base := range []string{e.ts.URL, cloud.URL} {
+			if base == cloud.URL && c.key != globalRO && c.key != globalShell {
+				continue // local keys never pass the Cloud entrance
+			}
+			code, msg := chat(base, c.key, c.model)
+			if code != c.want || !strings.Contains(msg, c.says) {
+				t.Errorf("%s via %s: %d %q, want %d %q", c.name, base, code, msg, c.want, c.says)
+			}
+		}
+	}
+	if got := models(globalRO); strings.Contains(got, "codex") || !strings.Contains(got, "claude-code") {
+		t.Errorf("global readonly key lists %s", got)
+	}
+	if got := models(globalShell); strings.Contains(got, "codex") || strings.Contains(got, "claude-code") {
+		t.Errorf("global shell key lists %s", got)
+	}
+	if got := models(localShell); !strings.Contains(got, "codex") || !strings.Contains(got, "claude-code") {
+		t.Errorf("local shell key lists %s", got)
 	}
 }
 

@@ -192,7 +192,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 	}
 	data := []entry{}
 	for _, m := range s.Providers.Models() {
-		if policy.AllowsModel(a.Profile, m.ID) {
+		if policy.AllowsModel(a.Profile, m.ID) && globalRefusal(a, m) == "" {
 			data = append(data, entry{m.ID, "model", 0, m.Provider})
 		}
 	}
@@ -233,6 +233,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		s.fail(w, cl, 403, "permission_denied", fmt.Sprintf("This key's profile %q does not allow model %q.", a.Key.Profile, model.ID))
 		return
 	}
+	if why := globalRefusal(a, model); why != "" {
+		s.fail(w, cl, 403, "permission_denied", why)
+		return
+	}
 	if len(req.Messages) == 0 {
 		s.fail(w, cl, 400, "invalid_request_error", "messages must be a non-empty array")
 		return
@@ -242,6 +246,27 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		return
 	}
 	s.chatAgent(w, r, cl, a, model, req)
+}
+
+// globalRefusal says why the key may not run this model, or "" when it may.
+// A global key can be used from anywhere, so until Runs get sandboxes it
+// reaches only Runs that stay off the disk outside the Run folder: chat-only
+// models and Claude Code without a command tool. Codex Agent mode runs
+// commands, which can read any file the Owner can, so it is refused. The
+// rule is about the key, so it holds on every entrance, not only Cloud.
+func globalRefusal(a *authed, model provider.Model) string {
+	if keys.Scope(a.Key.Scope) != keys.Global {
+		return ""
+	}
+	switch model.Provider {
+	case provider.NameCodex:
+		return fmt.Sprintf("Global keys cannot use Codex (%q): its commands can read files outside the run folder. Use a local key.", model.ID)
+	case provider.NameClaude:
+		if t, ok := policy.CommandTool(a.Profile); ok {
+			return fmt.Sprintf("Global keys cannot use Claude Code under profile %q, which lets it run %s: commands can read files outside the run folder. Use a local key, or a profile without command tools.", a.Key.Profile, t)
+		}
+	}
+	return ""
 }
 
 // startRun counts a run against the key's limits, once the request has

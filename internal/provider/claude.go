@@ -83,9 +83,11 @@ type claudeStream struct {
 
 type claudeMessage struct {
 	Content []struct {
-		Type  string          `json:"type"`
-		Name  string          `json:"name"`
-		Input json.RawMessage `json:"input"`
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Input     json.RawMessage `json:"input"`
+		ToolUseID string          `json:"tool_use_id"`
 	} `json:"content"`
 }
 
@@ -120,11 +122,17 @@ func (c *Claude) env() ([]string, error) {
 
 // ClaudeParser turns stream-json lines into events and a result.
 type ClaudeParser struct {
-	Emit     func(Event)
-	res      Result
-	streamed strings.Builder
-	final    *claudeLine
-	apiError string
+	Emit func(Event)
+	// OnToolUse, if set, gets each tool call of the main conversation as
+	// soon as its message is written.
+	OnToolUse func(id, name string, input json.RawMessage)
+	// OnToolResult, if set, gets the id of each tool call of the main
+	// conversation whose result Claude Code has given the model.
+	OnToolResult func(id string)
+	res          Result
+	streamed     strings.Builder
+	final        *claudeLine
+	apiError     string
 }
 
 func (p *ClaudeParser) Line(b []byte) error {
@@ -151,6 +159,17 @@ func (p *ClaudeParser) Line(b []byte) error {
 				if part.Type == "tool_use" {
 					p.res.ToolCalls++
 					p.Emit(Event{Type: EventTool, Text: part.Name})
+					if p.OnToolUse != nil {
+						p.OnToolUse(part.ID, part.Name, part.Input)
+					}
+				}
+			}
+		}
+	case "user":
+		if p.OnToolResult != nil && l.Message != nil && l.ParentToolUseID == nil {
+			for _, part := range l.Message.Content {
+				if part.Type == "tool_result" {
+					p.OnToolResult(part.ToolUseID)
 				}
 			}
 		}

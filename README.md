@@ -65,8 +65,8 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 
 | Model id | Runs on |
 | --- | --- |
-| `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with tools, in the working folder) |
-| `codex`, `codex/<model>` | Your Codex CLI (an agent with tools, in the working folder) |
+| `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with its own tools in the working folder, or with your program's tools) |
+| `codex`, `codex/<model>` | Your Codex CLI (an agent with its own tools in the working folder, or with your program's tools) |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 
 `GET /v1/models` lists what the calling key may use.
@@ -92,7 +92,17 @@ Optional request headers for Claude Code and Codex models:
 
 **Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
 
-**Not supported for agent models:** client-defined `tools` (the agents use their own tools; use an `openrouter/*` model for function calling). `temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
+**Client tools.** A request to a Claude Code or Codex model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code reaches them through an MCP server inside AgenticID that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
+
+- Only the key that started the Run can send its results; any other key gets 404, like an unknown session.
+- A Run waits for results for up to 30 minutes, or until its profile's time limit, and counts against the key's limit on Runs at once while it waits. A new user message in the same session ends a Run that is still waiting.
+- If the results arrive after the Run has ended (or after AgenticID restarted), a new session starts with the whole conversation folded into the prompt.
+- Several calls in one model message come back together in one response.
+- `tool_choice: "none"` offers no tools; other `tool_choice` values act as `"auto"`, because the CLIs cannot force a call.
+- Codex starts a new thread for each turn with client tools, with the conversation folded in, because its app-server cannot add tools to an earlier thread. Its dynamic tools are experimental in Codex.
+- Needs Claude Code v2.1.322 or later, or Codex 0.167.0 or later.
+
+`temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
 
 ## API keys and profiles
 

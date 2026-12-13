@@ -19,7 +19,8 @@ type Request struct {
 	Tools []string // tool names offered to the model, "ns.fn" for namespaced ones
 	// Results are the tool results in the request, oldest first.
 	Results []string
-	// System is the system prompt or instructions.
+	// System is the system prompt, or the instructions plus any developer
+	// and system messages.
 	System string
 	// User is the text of the latest user message.
 	User string
@@ -217,8 +218,11 @@ func (s *Server) responses(w http.ResponseWriter, body []byte) {
 		case "function_call_output", "custom_tool_call_output":
 			in.Results = append(in.Results, flattenAny(it["output"]))
 		case "message", nil:
-			if it["role"] == "user" {
+			switch it["role"] {
+			case "user":
 				in.User = flattenAny(it["content"])
+			case "developer", "system":
+				in.System = strings.TrimSpace(in.System + "\n" + flattenAny(it["content"]))
 			}
 		}
 	}

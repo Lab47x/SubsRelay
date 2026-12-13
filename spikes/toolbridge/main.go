@@ -87,7 +87,7 @@ func main() {
 	flag.StringVar(&o.clis, "cli", "claude,codex", "which CLIs to try, comma-separated")
 	flag.DurationVar(&o.delay, "delay", 5*time.Second, "how long the fake client takes to run its tool")
 	flag.DurationVar(&o.timeout, "timeout", 0, "per-CLI time limit (default: delay + 3m)")
-	flag.StringVar(&o.configRoot, "config-root", "", "folder for the CLIs' own settings folders (default: a temp folder in mock mode, ~/.agenticid-spike in live mode)")
+	flag.StringVar(&o.configRoot, "config-root", "", "folder for the CLIs' own settings folders (default: a temp folder in mock mode, ~/.agenticid-spike in login and live modes)")
 	flag.StringVar(&o.claudeBin, "claude", "claude", "Claude Code binary")
 	flag.StringVar(&o.claudeModel, "claude-model", "", "Claude model alias, e.g. haiku (live mode)")
 	flag.StringVar(&o.codexBin, "codex", "codex", "Codex binary")
@@ -110,7 +110,7 @@ func main() {
 		o.timeout = o.delay + 3*time.Minute
 	}
 	if o.configRoot == "" {
-		if o.mode == "live" {
+		if o.mode == "live" || o.mode == "login" {
 			home, _ := os.UserHomeDir()
 			o.configRoot = filepath.Join(home, ".agenticid-spike")
 		} else {

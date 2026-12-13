@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lab47x/agenticid/internal/policy"
 )
 
 // MinCodexToolsVersion is the oldest Codex that client tools were checked
@@ -27,6 +30,13 @@ var codexToolArgs = []string{"app-server",
 	// server with ChatGPT's own tools.
 	"--disable", "apps",
 	"-c", `web_search="disabled"`, "-c", "tools.experimental_request_user_input.enabled=false",
+}
+
+// codexToolCommand is the app-server's command line for a grant. Codex's
+// own tools are off, but a newer Codex could add one that reads files, so
+// the grant's deny list applies here too, as in Agent mode.
+func codexToolCommand(g policy.Grant) []string {
+	return append(slices.Clone(codexToolArgs), codexPermissions("read-only", g)...)
 }
 
 // codexEvent is something the app-server sent that Wait acts on.
@@ -92,7 +102,8 @@ func (c *Codex) StartTools(req Request, tools []Tool) (ToolRun, error) {
 		}
 	}()
 
-	cmd := exec.CommandContext(r.ctx, bin, codexToolArgs...)
+	perms := codexPermissions("read-only", req.Grant)
+	cmd := exec.CommandContext(r.ctx, bin, codexToolCommand(req.Grant)...)
 	cmd.Dir, cmd.Env = req.Grant.Folder, env
 	cmd.Stderr = &r.stderr
 	cmd.Cancel = func() error {
@@ -136,8 +147,12 @@ func (c *Codex) StartTools(req Request, tools []Tool) (ToolRun, error) {
 		_ = json.Unmarshal(t.schema(), &schema)
 		dyn = append(dyn, map[string]any{"type": "function", "name": r.names.toCLI[t.Name], "description": t.Description, "inputSchema": schema})
 	}
-	params := map[string]any{"cwd": req.Grant.Folder, "approvalPolicy": "never", "sandbox": "read-only",
-		"ephemeral": true, "dynamicTools": dyn}
+	params := map[string]any{"cwd": req.Grant.Folder, "approvalPolicy": "never", "ephemeral": true, "dynamicTools": dyn}
+	if perms == nil {
+		// With the profile, the sandbox comes from it; a sandbox here
+		// would replace it.
+		params["sandbox"] = "read-only"
+	}
 	if req.Model != "" {
 		params["model"] = req.Model
 	}

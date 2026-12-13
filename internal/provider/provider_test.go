@@ -182,7 +182,7 @@ func TestCodexArgsResume(t *testing.T) {
 	c := &Codex{Binary: "codex"}
 	args := c.Args(Request{ResumeID: "th-1", Grant: policy.Grant{Folder: "/w", CodexSandbox: "workspace-write"}}, "")
 	got := strings.Join(args, " ")
-	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -C /w resume th-1 -" {
+	if got != "exec --json --skip-git-repo-check -c features.shell_snapshot=false --sandbox workspace-write -C /w resume th-1 -" {
 		t.Fatalf("args = %q", got)
 	}
 }
@@ -195,7 +195,7 @@ func TestCodexArgsDenyRead(t *testing.T) {
 	for sandbox, base := range map[string]string{"read-only": ":read-only", "workspace-write": ":workspace", "": ":read-only"} {
 		args := c.Args(Request{Grant: policy.Grant{Folder: "/w", CodexSandbox: sandbox, DenyRead: deny}}, "")
 		got := strings.Join(args, " ")
-		want := `exec --json --skip-git-repo-check -c default_permissions="agid" ` +
+		want := `exec --json --skip-git-repo-check -c features.shell_snapshot=false -c default_permissions="agid" ` +
 			`-c permissions.agid={extends="` + base + `", filesystem={"/home/u/.agenticid"="deny"}} -C /w -`
 		if got != want {
 			t.Errorf("sandbox %q:\n got %s\nwant %s", sandbox, got, want)

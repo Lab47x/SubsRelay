@@ -41,6 +41,7 @@ type Server struct {
 
 	sessions *sessions
 	limits   *limits.Limiter
+	toolRuns *pausedRuns // Runs waiting for a client's tool results
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
@@ -59,7 +60,7 @@ type Options struct {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts),
+		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
@@ -315,12 +316,11 @@ func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *call
 }
 
 func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, model provider.Model, req ChatRequest) {
-	if len(req.Tools) > 0 && string(req.Tools) != "null" && string(req.Tools) != "[]" {
-		s.fail(w, cl, 400, "unsupported_parameter",
-			"Client-defined tools are not supported for Claude Code and Codex models, which use their own tools. Use an openrouter/* model for function calling, or remove `tools`.")
+	system, convo := splitMessages(req.Messages)
+	if hasTools(req) || (len(convo) > 0 && isToolResult(convo[len(convo)-1])) {
+		s.chatTools(w, r, cl, a, model, req)
 		return
 	}
-	system, convo := splitMessages(req.Messages)
 	if len(convo) == 0 || convo[len(convo)-1].Role != "user" {
 		s.fail(w, cl, 400, "invalid_request_error", "the last message must be a user message")
 		return

@@ -182,7 +182,7 @@ func TestCodexArgsResume(t *testing.T) {
 	c := &Codex{Binary: "codex"}
 	args := c.Args(Request{ResumeID: "th-1", Grant: policy.Grant{Folder: "/w", CodexSandbox: "workspace-write"}}, "")
 	got := strings.Join(args, " ")
-	if got != "exec --json --skip-git-repo-check --sandbox workspace-write -C /w resume th-1 -" {
+	if got != "exec --json --skip-git-repo-check -c features.shell_snapshot=false --sandbox workspace-write -C /w resume th-1 -" {
 		t.Fatalf("args = %q", got)
 	}
 }
@@ -195,7 +195,7 @@ func TestCodexArgsDenyRead(t *testing.T) {
 	for sandbox, base := range map[string]string{"read-only": ":read-only", "workspace-write": ":workspace", "": ":read-only"} {
 		args := c.Args(Request{Grant: policy.Grant{Folder: "/w", CodexSandbox: sandbox, DenyRead: deny}}, "")
 		got := strings.Join(args, " ")
-		want := `exec --json --skip-git-repo-check -c default_permissions="agid" ` +
+		want := `exec --json --skip-git-repo-check -c features.shell_snapshot=false -c default_permissions="agid" ` +
 			`-c permissions.agid={extends="` + base + `", filesystem={"/home/u/.agenticid"="deny"}} -C /w -`
 		if got != want {
 			t.Errorf("sandbox %q:\n got %s\nwant %s", sandbox, got, want)
@@ -211,6 +211,13 @@ func TestCodexArgsDenyRead(t *testing.T) {
 	if !strings.Contains(got, `filesystem={"/home/u/.agenticid/secrets.json"="deny", "/home/u/.agenticid/secret"="deny"}`) ||
 		strings.Contains(got, `"/home/u/.agenticid/workspace"=`) {
 		t.Errorf("workspace inside the data folder: %s", got)
+	}
+	// AllowRead reopens folders inside a denied one, such as the helper
+	// programs Codex keeps in its own settings folder.
+	helpers := policy.Grant{Folder: "/w", DenyRead: []string{"/d/settings"}, AllowRead: []string{"/d/settings/codex/tmp"}}
+	got = strings.Join(c.Args(Request{Grant: helpers}, ""), " ")
+	if !strings.Contains(got, `filesystem={"/d/settings"="deny", "/d/settings/codex/tmp"="read"}`) {
+		t.Errorf("allow read: %s", got)
 	}
 	// danger-full-access cannot be extended; it keeps the legacy flag.
 	got = strings.Join(c.Args(Request{Grant: policy.Grant{CodexSandbox: "danger-full-access", DenyRead: deny}}, ""), " ")
@@ -288,8 +295,12 @@ func TestClaudeRunWithFakeCLI(t *testing.T) {
 func TestSafeEnvDropsSecrets(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "leak")
 	t.Setenv("AGID_SOMETHING", "leak")
+	// The Owner's own settings folders: runs get AgenticID's instead.
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/u/.claude-work")
+	t.Setenv("CODEX_HOME", "/home/u/.codex-work")
 	for _, kv := range SafeEnv(nil) {
-		if strings.HasPrefix(kv, "OPENAI_API_KEY=") || strings.HasPrefix(kv, "AGID_") {
+		if strings.HasPrefix(kv, "OPENAI_API_KEY=") || strings.HasPrefix(kv, "AGID_") ||
+			strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") {
 			t.Fatalf("SafeEnv leaked %s", kv)
 		}
 	}
@@ -299,5 +310,41 @@ func TestSafeEnvDropsSecrets(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("extra env missing")
+	}
+}
+
+// TestSettingsFolder checks that each CLI runs and is checked with
+// AgenticID's settings folder, not the Owner's, and that the folder is
+// created for this user only.
+func TestSettingsFolder(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "/owner/.claude")
+	t.Setenv("CODEX_HOME", "/owner/.codex")
+	root := t.TempDir()
+	out := filepath.Join(root, "seen")
+	report := `echo "$CLAUDE_CONFIG_DIR|$CODEX_HOME" > '` + out + `'; `
+	claudeDir, codexDir := filepath.Join(root, "settings", "claude-code"), filepath.Join(root, "settings", "codex")
+
+	claude := &Claude{Binary: fakeCLI(t, "claude", "2.1.345 (Claude Code)", report+`echo '{"loggedIn":true,"authMethod":"claude.ai"}'`), SettingsDir: claudeDir}
+	if r := claude.Check(context.Background()); !r.Ready || r.Settings != claudeDir {
+		t.Fatalf("claude check: %+v", r)
+	}
+	if b, _ := os.ReadFile(out); strings.TrimSpace(string(b)) != claudeDir+"|" {
+		t.Fatalf("claude saw %q", b)
+	}
+	codex := &Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.175.0", report+`echo 'Logged in using ChatGPT'`), SettingsDir: codexDir}
+	if r := codex.Check(context.Background()); !r.Ready || r.Settings != codexDir {
+		t.Fatalf("codex check: %+v", r)
+	}
+	if b, _ := os.ReadFile(out); strings.TrimSpace(string(b)) != "|"+codexDir {
+		t.Fatalf("codex saw %q", b)
+	}
+	for _, d := range []string{claudeDir, codexDir} {
+		st, err := os.Stat(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && st.Mode().Perm() != 0o700 {
+			t.Errorf("%s has mode %v, want 0700", d, st.Mode().Perm())
+		}
 	}
 }

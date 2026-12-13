@@ -61,3 +61,31 @@ func TestPrivatePathsCoverTempCopies(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsDirs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AGID_HOME", filepath.Join(home, "data"))
+	c := Default()
+	if got, want := c.ClaudeSettingsDir(), filepath.Join(home, "data", "settings", "claude-code"); got != want {
+		t.Errorf("Claude default = %s, want %s", got, want)
+	}
+	if got, want := c.CodexSettingsDir(), filepath.Join(home, "data", "settings", "codex"); got != want {
+		t.Errorf("Codex default = %s, want %s", got, want)
+	}
+	c.Claude.SettingsDir, c.Codex.SettingsDir = "~/.claude", " /srv/codex "
+	if got, want := c.ClaudeSettingsDir(), filepath.Join(home, ".claude"); got != want {
+		t.Errorf("Claude set = %s, want %s", got, want)
+	}
+	if got := c.CodexSettingsDir(); got != "/srv/codex" {
+		t.Errorf("Codex set = %s", got)
+	}
+	found := false
+	for _, p := range PrivatePaths(Home()) {
+		found = found || p == SettingsRoot(Home())
+	}
+	if !found {
+		t.Error("PrivatePaths misses the settings folders")
+	}
+}

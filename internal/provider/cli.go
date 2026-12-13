@@ -31,20 +31,23 @@ type Readiness struct {
 	Version  string `json:"version,omitempty"`
 	TooOld   bool   `json:"too_old,omitempty"`
 	SignedIn bool   `json:"signed_in"` // the CLI's own sign-in, or an API key AgenticID passes it
+	// Settings is the settings folder the CLI runs with, which holds its
+	// sign-in for AgenticID.
+	Settings string `json:"settings,omitempty"`
 	Detail   string `json:"detail,omitempty"`
 	// Ready means runs can use it: found, new enough, and signed in.
 	Ready bool `json:"ready"`
 }
 
 // CheckCLI checks a CLI provider by name, at bin or wherever it is
-// installed when bin is empty, with no API key. Setup uses it while the
-// configuration is still being chosen.
-func CheckCLI(ctx context.Context, name, bin string) Readiness {
+// installed when bin is empty, signed in to the settings folder dir, with no
+// API key. Setup uses it while the configuration is still being chosen.
+func CheckCLI(ctx context.Context, name, bin, dir string) Readiness {
 	switch name {
 	case NameClaude:
-		return (&Claude{Binary: bin}).Check(ctx)
+		return (&Claude{Binary: bin, SettingsDir: dir}).Check(ctx)
 	case NameCodex:
-		return (&Codex{Binary: bin}).Check(ctx)
+		return (&Codex{Binary: bin, SettingsDir: dir}).Check(ctx)
 	}
 	return Readiness{Name: name, Detail: "unknown provider"}
 }
@@ -52,11 +55,15 @@ func CheckCLI(ctx context.Context, name, bin string) Readiness {
 // Check finds Claude Code, checks its version and checks its sign-in, under
 // the same environment its runs get.
 func (c *Claude) Check(ctx context.Context) Readiness {
-	r := Readiness{Name: NameClaude}
+	r := Readiness{Name: NameClaude, Settings: c.SettingsDir}
 	if !locate(&r, c.Binary, "claude") {
 		return r
 	}
-	env := SafeEnv(c.ExtraEnv)
+	env, err := c.env()
+	if err != nil {
+		r.Detail = err.(*Error).Message
+		return r
+	}
 	if !gate(ctx, &r, env, "Claude Code", MinClaudeVersion, "claude update") {
 		return r
 	}
@@ -84,11 +91,15 @@ func (c *Claude) Check(ctx context.Context) Readiness {
 // Check finds Codex, checks its version and checks its sign-in, under the
 // same environment its runs get.
 func (c *Codex) Check(ctx context.Context) Readiness {
-	r := Readiness{Name: NameCodex}
+	r := Readiness{Name: NameCodex, Settings: c.SettingsDir}
 	if !locate(&r, c.Binary, "codex") {
 		return r
 	}
-	env := SafeEnv(c.ExtraEnv)
+	env, err := c.env()
+	if err != nil {
+		r.Detail = err.(*Error).Message
+		return r
+	}
 	if !gate(ctx, &r, env, "Codex", MinCodexVersion, "codex update") {
 		return r
 	}

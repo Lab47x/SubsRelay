@@ -40,6 +40,7 @@ Usage:
   agid                         Setup on first run; afterwards a menu
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
   agid providers               Add, sign in to, or remove providers (same as setup)
+  agid login <claude-code|codex>  Sign a CLI in for AgenticID (its own settings folder)
   agid doctor                  Check installs, sign-ins and settings
   agid serve [flags]           Start the API server
   agid dashboard               Print a one-time sign-in link for the dashboard
@@ -72,6 +73,8 @@ func main() {
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
 		fs.Parse(args)
 		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
+	case "login":
+		err = loginCmd(args)
 	case "doctor":
 		err = doctor(ctx)
 	case "serve":
@@ -231,8 +234,10 @@ func serve(ctx context.Context, args []string) error {
 	for _, w := range pol.Warnings() {
 		log.Warn(w)
 	}
+	reg := provider.NewRegistry(cfg, sec)
+	go warnNotReady(ctx, log, reg)
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: provider.NewRegistry(cfg, sec), Log: log})
+		Providers: reg, Log: log})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
@@ -261,6 +266,21 @@ func serve(ctx context.Context, args []string) error {
 	}
 }
 
+// warnNotReady logs each enabled CLI that runs cannot use yet, such as one
+// not signed in to AgenticID's own settings folder.
+func warnNotReady(ctx context.Context, log *slog.Logger, reg *provider.Registry) {
+	for _, s := range reg.Status(ctx) {
+		if !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter {
+			continue
+		}
+		hint := "run `agid setup`"
+		if s.Path != "" && !s.TooOld {
+			hint = "run `agid login " + s.Name + "`"
+		}
+		log.Warn("provider not ready", "provider", s.Name, "detail", s.Detail, "settings", s.Settings, "fix", hint)
+	}
+}
+
 // ---- doctor ----
 
 func doctor(ctx context.Context) error {
@@ -284,6 +304,9 @@ func doctor(ctx context.Context) error {
 			state = "on"
 		}
 		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, labels[s.Name], state, s.Version, s.Detail)
+		if s.Settings != "" {
+			fmt.Printf("      settings folder %s\n", s.Settings)
+		}
 		switch {
 		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
 		case s.Path == "":
@@ -291,7 +314,7 @@ func doctor(ctx context.Context) error {
 		case s.TooOld:
 			fmt.Println("      too old: update it, then restart the server")
 		default:
-			fmt.Println("      not signed in: run `agid setup`, or sign in yourself and restart the server")
+			fmt.Printf("      not signed in for AgenticID: run `agid login %s`\n", s.Name)
 		}
 	}
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
@@ -317,6 +340,50 @@ func doctor(ctx context.Context) error {
 	if folderErr != nil {
 		return errors.New("fix the run folders in config.toml; the server will not start until then")
 	}
+	return nil
+}
+
+// ---- login ----
+
+// loginCmd hands the terminal to a CLI's own sign-in, which goes to the
+// settings folder AgenticID runs that CLI with, apart from the Owner's own
+// sign-in. In Docker: `docker compose exec -it agenticid agid login codex`.
+func loginCmd(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: agid login claude-code | codex")
+	}
+	cfg := config.Default()
+	if config.Exists() {
+		var err error
+		if cfg, err = config.Load(); err != nil {
+			return err
+		}
+	}
+	var step setup.Step
+	var bin, dir string
+	switch args[0] {
+	case provider.NameClaude, "claude":
+		dir = cfg.ClaudeSettingsDir()
+		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, dir)
+		if bin = st.Path; bin == "" {
+			return fmt.Errorf("Claude Code: %s; run `agid setup` to install it", st.Detail)
+		}
+		step = setup.LoginClaude(bin, dir)
+	case provider.NameCodex:
+		dir = cfg.CodexSettingsDir()
+		st := provider.CheckCLI(context.Background(), provider.NameCodex, cfg.Codex.Binary, dir)
+		if bin = st.Path; bin == "" {
+			return fmt.Errorf("Codex: %s; run `agid setup` to install it", st.Detail)
+		}
+		step = setup.LoginCodex(bin, dir, setup.Headless())
+	default:
+		return fmt.Errorf("unknown CLI %q: use claude-code or codex", args[0])
+	}
+	fmt.Printf("Signing in for AgenticID: `%s` with settings folder %s\n", step.Display, dir)
+	if err := step.Run(); err != nil {
+		return err
+	}
+	fmt.Println("Done. Restart the server if it is running.")
 	return nil
 }
 

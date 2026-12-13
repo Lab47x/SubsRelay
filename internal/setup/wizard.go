@@ -18,6 +18,7 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/managed"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 )
@@ -46,6 +47,7 @@ type Wizard struct {
 	claude  provider.Readiness
 	codex   provider.Readiness
 	orReady bool
+	found   []provider.FoundSource // model servers found that are not sources yet
 }
 
 // Run executes the wizard and saves the configuration.
@@ -74,8 +76,100 @@ func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
-	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary, w.cfg.ClaudeSettingsDir())
-	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary, w.cfg.CodexSettingsDir())
+	w.claude = w.check(provider.NameClaude)
+	w.codex = w.check(provider.NameCodex)
+	w.found = nil
+	for _, f := range findSources(w.ctx) {
+		if !w.hasSourceAt(f.BaseURL) {
+			w.found = append(w.found, f)
+		}
+	}
+}
+
+// findSources looks for model servers; tests replace it.
+var findSources = provider.FindSources
+
+// hasSourceAt reports whether a Local model source already uses url.
+func (w *Wizard) hasSourceAt(url string) bool {
+	for _, s := range w.cfg.Local {
+		if strings.TrimRight(s.BaseURL, "/") == strings.TrimRight(url, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceValue is a Local model source's value in the provider choice.
+func sourceValue(name string) string { return "source:" + name }
+
+// chooseSources keeps the existing sources that were chosen and adds the
+// found servers that were chosen, under their suggested names (or the
+// first free name after them).
+func (w *Wizard) chooseSources(chosen func(string) bool) {
+	var keep []config.LocalSource
+	for _, s := range w.cfg.Local {
+		if chosen(sourceValue(s.Name)) {
+			keep = append(keep, s)
+		} else {
+			delete(w.sec.SourceKeys, s.Name)
+		}
+	}
+	w.cfg.Local = keep
+	for _, f := range w.found {
+		if !chosen(sourceValue(f.Name)) {
+			continue
+		}
+		name := f.Name
+		for i := 2; w.cfg.Source(name) != nil; i++ {
+			name = fmt.Sprintf("%s%d", f.Name, i)
+		}
+		w.cfg.Local = append(w.cfg.Local, config.LocalSource{Name: name, BaseURL: f.BaseURL})
+		say("  %s %s models are offered as %s/<model>", okS, f.Kind, name)
+	}
+}
+
+// check checks a CLI as the configuration being edited would run it.
+func (w *Wizard) check(name string) provider.Readiness {
+	if name == provider.NameCodex {
+		return provider.CheckCLI(w.ctx, name, w.cfg.Codex.Binary, w.cfg.CodexManaged(), w.cfg.CodexSettingsDir())
+	}
+	return provider.CheckCLI(w.ctx, name, w.cfg.Claude.Binary, w.cfg.ClaudeManaged(), w.cfg.ClaudeSettingsDir())
+}
+
+// installCopy installs SubsRelay's own copy of a CLI and switches the
+// configuration to it.
+func (w *Wizard) installCopy(name string) bool {
+	v, err := installCopy(w.ctx, name)
+	if err != nil {
+		say("  %s Install failed: %v", badS, err)
+		return false
+	}
+	w.setManaged(name, true)
+	say("  %s Installed SubsRelay's own copy of %s %s", okS, managed.Label(name), v)
+	return true
+}
+
+// setManaged switches a CLI to SubsRelay's own copy, or back to the user's
+// install.
+func (w *Wizard) setManaged(name string, on bool) {
+	if name == provider.NameCodex {
+		w.cfg.Codex.Managed, w.cfg.Codex.Binary = on, ""
+	} else {
+		w.cfg.Claude.Managed, w.cfg.Claude.Binary = on, ""
+	}
+}
+
+// useCLI records the CLI the check found, so runs use the same one. A
+// managed copy is found again on each run, since updates change its path.
+func (w *Wizard) useCLI(name string, st provider.Readiness) {
+	if st.Managed {
+		return
+	}
+	if name == provider.NameCodex {
+		w.cfg.Codex.Binary = st.Path
+	} else {
+		w.cfg.Claude.Binary = st.Path
+	}
 }
 
 // settingsDir is the settings folder AgenticID runs a CLI with, where its
@@ -114,6 +208,17 @@ func (w *Wizard) runInteractive() error {
 		orMark = okS
 	}
 	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
+	gptMark, gptDetail := badS, "not signed in"
+	if c := chatgptSaved(config.Home()); c != nil && c.ClientID != "" {
+		gptMark, gptDetail = okS, "signed in as "+c.Email
+	}
+	say("  %s %-12s  %s", gptMark, "ChatGPT", dim.Render(gptDetail))
+	for _, src := range w.cfg.Local {
+		say("  %s %-12s  %s", okS, src.Name, dim.Render("local model source at "+src.BaseURL))
+	}
+	for _, f := range w.found {
+		say("  %s %-12s  %s", okS, f.Kind, dim.Render(fmt.Sprintf("%d models at %s", len(f.Models), f.BaseURL)))
+	}
 	fmt.Println()
 
 	chosen := []string{}
@@ -126,18 +231,31 @@ func (w *Wizard) runInteractive() error {
 	if w.cfg.OpenRouter.Enabled {
 		chosen = append(chosen, provider.NameOpenRouter)
 	}
+	if w.cfg.ChatGPT.Enabled {
+		chosen = append(chosen, provider.NameChatGPT)
+	}
+	options := []huh.Option[string]{
+		huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
+		huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
+		huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
+		huh.NewOption("ChatGPT (Sign in with ChatGPT: your plan as a plain model, with your program's tools)", provider.NameChatGPT),
+	}
+	for _, src := range w.cfg.Local {
+		options = append(options, huh.NewOption(fmt.Sprintf("%s (local models, as %s/<model>)", src.Name, src.Name), sourceValue(src.Name)))
+		chosen = append(chosen, sourceValue(src.Name))
+	}
+	for _, f := range w.found {
+		options = append(options, huh.NewOption(fmt.Sprintf("%s (your local models, as %s/<model>)", f.Kind, f.Name), sourceValue(f.Name)))
+		chosen = append(chosen, sourceValue(f.Name))
+	}
 	if len(chosen) == 0 {
 		chosen = []string{provider.NameClaude}
 	}
 	if err := huh.NewForm(huh.NewGroup(
 		huh.NewMultiSelect[string]().
 			Title("Which providers do you want to use?").
-			Description("Space to toggle, Enter to continue. Pick at least one.").
-			Options(
-				huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
-				huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
-				huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
-			).
+			Description("Space to toggle, Enter to continue. Pick at least one. Add other model servers later with `agid sources add`.").
+			Options(options...).
 			Validate(func(v []string) error {
 				if len(v) == 0 {
 					return errors.New("pick at least one provider")
@@ -157,7 +275,7 @@ func (w *Wizard) runInteractive() error {
 		return false
 	}
 
-	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled = false, false, false
+	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
 	if has(provider.NameClaude) {
 		w.cfg.Claude.Enabled = w.setupCLI(provider.NameClaude)
 	}
@@ -167,6 +285,10 @@ func (w *Wizard) runInteractive() error {
 	if has(provider.NameOpenRouter) {
 		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
 	}
+	if has(provider.NameChatGPT) {
+		w.cfg.ChatGPT.Enabled = w.setupChatGPT()
+	}
+	w.chooseSources(has)
 	if len(w.cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
 	}
@@ -202,14 +324,8 @@ func (w *Wizard) runInteractive() error {
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
 func (w *Wizard) setupCLI(name string) bool {
-	label, install := "Claude Code", InstallClaude
-	if name == provider.NameCodex {
-		label, install = "Codex", InstallCodex
-	}
+	label := managed.Label(name)
 	dir := w.settingsDir(name)
-	detect := func(ctx context.Context, bin string) provider.Readiness {
-		return provider.CheckCLI(ctx, name, bin, dir)
-	}
 	st := w.claude
 	if name == provider.NameCodex {
 		st = w.codex
@@ -217,35 +333,27 @@ func (w *Wizard) setupCLI(name string) bool {
 	fmt.Println()
 	say(bold.Render(label))
 
-	if st.Path == "" {
+	if st.Path == "" || (st.TooOld && !st.Managed) {
 		if st.Detail != "" && st.Detail != "not installed" {
 			say("  %s %s", badS, st.Detail)
 		}
-		step, err := install()
-		if err != nil {
-			say("  %s %s", badS, err)
-			return false
+		title := label + " is not installed. Install SubsRelay's own copy now?"
+		if st.Path != "" {
+			title = "Install SubsRelay's own, up-to-date copy of " + label + "?"
 		}
 		doIt := true
-		if err := huh.NewConfirm().Title(label + " is not installed. Install it now?").
-			Description("This runs the official installer:\n  " + step.Display).Value(&doIt).Run(); err != nil || !doIt {
-			say("  %s Skipped. Install it yourself, then run `agid setup` again.", badS)
+		if err := huh.NewConfirm().Title(title).Description(copyNote(name)).Value(&doIt).Run(); err != nil || !doIt {
+			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", badS, label)
 			return false
 		}
-		if err := step.Run(); err != nil {
-			say("  %s Install failed: %v", badS, err)
+		if !w.installCopy(name) {
 			return false
 		}
-		st = detect(w.ctx, "")
+		st = w.check(name)
 		if st.Path == "" {
-			if st.Detail != "" && st.Detail != "not installed" {
-				say("  %s %s", badS, st.Detail)
-				return false
-			}
-			say("  %s Installed, but the command was not found. Open a new terminal (so PATH updates) and run `agid setup` again.", badS)
+			say("  %s %s", badS, st.Detail)
 			return false
 		}
-		say("  %s Installed %s %s", okS, label, st.Version)
 	}
 	if st.TooOld {
 		say("  %s %s", badS, st.Detail)
@@ -278,19 +386,21 @@ func (w *Wizard) setupCLI(name string) bool {
 			return false
 		}
 		if name == provider.NameClaude {
-			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth, w.cfg.Claude.Binary = strings.TrimSpace(key), "api_key", st.Path
+			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth = strings.TrimSpace(key), "api_key"
 		} else {
-			w.sec.CodexAPIKey, w.cfg.Codex.Auth, w.cfg.Codex.Binary = strings.TrimSpace(key), "api_key", st.Path
+			w.sec.CodexAPIKey, w.cfg.Codex.Auth = strings.TrimSpace(key), "api_key"
 		}
+		w.useCLI(name, st)
 		say("  %s %s will use the API key", okS, label)
 		return true
 	}
 
 	if name == provider.NameClaude {
-		w.cfg.Claude.Auth, w.cfg.Claude.Binary = "subscription", st.Path
+		w.cfg.Claude.Auth = "subscription"
 	} else {
-		w.cfg.Codex.Auth, w.cfg.Codex.Binary = "subscription", st.Path
+		w.cfg.Codex.Auth = "subscription"
 	}
+	w.useCLI(name, st)
 	if !st.SignedIn {
 		say(dim.Render("  AgenticID keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
 		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
@@ -313,7 +423,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		if err := step.Run(); err != nil {
 			say("  %s Sign-in did not finish: %v", badS, err)
 		}
-		st = detect(w.ctx, st.Path)
+		st = w.check(name)
 	}
 	if !st.SignedIn {
 		say("  %s %s is not signed in for AgenticID, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
@@ -489,6 +599,10 @@ func (w *Wizard) testProviders() {
 	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
 		say("  %s %-11s key verified", okS, "OpenRouter")
 	}
+	if w.cfg.ChatGPT.Enabled {
+		st := chatgptCheck(w.ctx, w.cfg)
+		say("  %s %-11s %s", map[bool]string{true: okS, false: badS}[st.Ready], "ChatGPT", st.Detail)
+	}
 }
 
 func (w *Wizard) firstKey() error {
@@ -604,7 +718,9 @@ func (w *Wizard) runNonInteractive() error {
 		}
 	}
 	if len(want) == 0 {
-		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
+		saved := chatgptSaved(config.Home())
+		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != "",
+			provider.NameChatGPT: saved != nil && saved.ClientID != ""}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
 		w.cfg.Workspace = policy.ExpandHome(v)
@@ -614,14 +730,10 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	install := env("AGID_INSTALL") == "1"
 	w.detect()
-	setupOne := func(name string, st *provider.Readiness, inst func() (Step, error)) bool {
-		if st.Path == "" && install {
-			if step, err := inst(); err == nil {
-				say("Installing %s: %s", name, step.Display)
-				if err := step.Run(); err != nil {
-					say("%s install failed: %v", badS, err)
-				}
-				*st = provider.CheckCLI(w.ctx, name, "", w.settingsDir(name))
+	setupOne := func(name string, st *provider.Readiness) bool {
+		if install && (st.Path == "" || (st.TooOld && !st.Managed)) {
+			if w.installCopy(name) {
+				*st = w.check(name)
 			}
 		}
 		say(line(*st, name))
@@ -630,13 +742,13 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		return st.Ready
 	}
-	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude)
+	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude)
 	if w.cfg.Claude.Enabled {
-		w.cfg.Claude.Binary = w.claude.Path
+		w.useCLI(provider.NameClaude, w.claude)
 	}
-	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex, InstallCodex)
+	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex)
 	if w.cfg.Codex.Enabled {
-		w.cfg.Codex.Binary = w.codex.Path
+		w.useCLI(provider.NameCodex, w.codex)
 	}
 	if want[provider.NameOpenRouter] {
 		if k := env("AGID_OPENROUTER_KEY"); k != "" {
@@ -647,6 +759,38 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		w.cfg.OpenRouter.Enabled = w.sec.OpenRouterKey != "" && len(w.cfg.OpenRouter.Models) > 0
 		say("  %s openrouter", map[bool]string{true: okS, false: badS}[w.cfg.OpenRouter.Enabled])
+	}
+	if want[provider.NameChatGPT] {
+		// Signing in needs a browser, so here it only uses a saved sign-in.
+		st := chatgptCheck(w.ctx, w.cfg)
+		w.cfg.ChatGPT.Enabled = st.SignedIn
+		say("  %s chatgpt  %s", map[bool]string{true: okS, false: badS}[st.SignedIn], st.Detail)
+	} else {
+		w.cfg.ChatGPT.Enabled = false
+	}
+	w.chooseSources(func(v string) bool {
+		name := strings.TrimPrefix(v, "source:")
+		return want[name] || w.cfg.Source(name) != nil
+	})
+	for _, k := range []string{"ollama", "lmstudio"} {
+		if want[k] && w.cfg.Source(k) == nil {
+			say("  %s %s is not running on this machine; start it and run setup again, or set AGID_SOURCES=%s=<url>", badS, k, k)
+		}
+	}
+	for _, entry := range splitList(env("AGID_SOURCES")) {
+		name, url, ok := strings.Cut(entry, "=")
+		src := config.LocalSource{Name: strings.TrimSpace(name), BaseURL: strings.TrimRight(strings.TrimSpace(url), "/")}
+		if !ok {
+			return fmt.Errorf("AGID_SOURCES: %q is not name=url", entry)
+		}
+		if w.cfg.Source(src.Name) != nil {
+			continue
+		}
+		w.cfg.Local = append(w.cfg.Local, src)
+		if err := w.cfg.CheckSource(src); err != nil {
+			return fmt.Errorf("AGID_SOURCES: %w", err)
+		}
+		say("  %s %s (%s)", okS, src.Name, src.BaseURL)
 	}
 	if v := env("AGID_LISTEN"); v != "" {
 		w.cfg.Listen = v
@@ -666,7 +810,7 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
 	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`) or set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, then run setup again")
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {

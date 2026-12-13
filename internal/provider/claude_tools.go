@@ -62,7 +62,7 @@ type claudeToolRun struct {
 // StartTools starts Claude Code with its own tools off and the client's
 // tools offered through AgenticID's MCP server.
 func (c *Claude) StartTools(req Request, tools []Tool) (ToolRun, error) {
-	bin, why := resolveCLI(c.Binary, "claude")
+	bin, why := c.program()
 	if bin == "" {
 		return nil, &Error{Type: "not_installed", Message: "claude: " + why + "; run `agid setup`"}
 	}

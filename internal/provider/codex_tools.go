@@ -82,7 +82,7 @@ type codexToolRun struct {
 // a client can send other tools on its next turn, so every turn starts a new
 // thread with the conversation so far in its prompt.
 func (c *Codex) StartTools(req Request, tools []Tool) (ToolRun, error) {
-	bin, why := resolveCLI(c.Binary, "codex")
+	bin, why := c.program()
 	if bin == "" {
 		return nil, &Error{Type: "not_installed", Message: "codex: " + why + "; run `agid setup`"}
 	}

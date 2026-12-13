@@ -315,3 +315,25 @@ func TestGrantSettingsFolders(t *testing.T) {
 		}
 	}
 }
+
+// TestRunFolderNotInCLICopies checks that no run folder may be, sit in or
+// hold cli/, where SubsRelay's copies of the CLIs live, while the default
+// workspace stays allowed.
+func TestRunFolderNotInCLICopies(t *testing.T) {
+	l := newLayout(t)
+	cli := filepath.Join(l.data, "cli")
+	version := filepath.Join(cli, "codex", "0.180.0")
+	os.MkdirAll(version, 0o700)
+	for _, folder := range []string{cli, version} {
+		pol, prof := l.policy(folder)
+		if _, err := pol.Grant(prof, folder, ""); err == nil {
+			t.Errorf("run folder %s was allowed", folder)
+		} else if k, _ := kindOf(err); k != HoldsData {
+			t.Errorf("run folder %s: %v", folder, err)
+		}
+	}
+	pol, prof := l.policy()
+	if _, err := pol.Grant(prof, "", ""); err != nil {
+		t.Errorf("the default workspace was refused: %v", err)
+	}
+}

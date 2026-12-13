@@ -4,8 +4,8 @@ One local API for your own **Claude Code**, **Codex** and **OpenRouter** account
 
 AgenticID (`agid`) is a single Go binary that runs on your machine, server or Docker host. It wraps the official `claude` and `codex` CLIs you are already signed in to, adds OpenRouter for any other model, and serves them all through an **OpenAI-compatible API** with API keys you create for your own programs, such as n8n, scripts, LangChain or the OpenAI SDKs. A built-in dashboard shows usage, cost estimates, latency and errors per key and per model.
 
-- **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan) or OpenRouter (API key). The others are optional.
-- **Your sign-ins stay with the CLIs.** AgenticID runs the unmodified `claude` and `codex` binaries, which use their own login. It never reads or stores their tokens.
+- **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan), ChatGPT (your ChatGPT plan, through Sign in with ChatGPT), OpenRouter (API key) or a local model server. The others are optional.
+- **Your sign-ins stay with the CLIs.** AgenticID runs the unmodified `claude` and `codex` binaries, which use their own login. It never reads or stores their tokens. The one exception is the ChatGPT provider, which you turn on yourself with OpenAI's Sign in with ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
 - **AgenticID signs each CLI in separately from you.** It runs Claude Code and Codex with settings folders of its own, so your personal settings, instructions, hooks, MCP servers and history stay out of API runs, and signing out of your own CLI does not break AgenticID.
 - **Single-user by design.** Each person runs their own copy with their own accounts, for their own programs. Do not share keys with other people: Claude and ChatGPT plans are for individual use.
 
@@ -20,7 +20,7 @@ AgenticID (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.
 
-**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 
@@ -34,19 +34,38 @@ The first run opens a guided setup in the terminal:
 
 1. Detects Claude Code and Codex and whether each is signed in.
 2. Lets you pick providers (at least one).
-3. Offers to install anything missing with the **official installer**, after showing the command.
+3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to AgenticID's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
-6. Sends a test prompt to each provider.
-7. Asks for a working folder, who can reach the API, and an optional dashboard password.
-8. Creates your first API key and prints the base URL.
-9. Offers to run AgenticID in the background at login (systemd user unit, launchd agent, or Windows logon task).
+6. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
+7. Sends a test prompt to each provider.
+8. Asks for a working folder, who can reach the API, and an optional dashboard password.
+9. Creates your first API key and prints the base URL.
+10. Offers to run AgenticID in the background at login (systemd user unit, launchd agent, or Windows logon task).
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
 
-To sign a CLI in again, or for the first time in a container, run `agid login claude-code` or `agid login codex`.
+To sign a CLI in again, or for the first time in a container, run `agid login claude-code` or `agid login codex`. `agid login chatgpt` does the same for ChatGPT.
 
-For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTALL=1` installs SubsRelay's own copy of a missing CLI) and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+
+### CLI installs
+
+When you already have Claude Code or Codex, AgenticID runs yours. When one is missing or too old, setup offers to install SubsRelay's own copy instead, and leaves any install of yours as it is:
+
+- **Official builds, checked before use.** Claude Code comes from Anthropic's release server: its release manifest must carry Anthropic's signature (key `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`, built into `agid`) and the program must match the manifest's checksum. Codex comes from OpenAI's release server, or GitHub when that is down, and the package must match the checksum in its release record and in the release's checksum list, as Codex's own installer checks it. The new program must also run and report the expected version before runs use it.
+- **Kept in the data folder**, in `cli/claude-code/<version>` and `cli/codex/<version>`. Each CLI's `current` file names the version runs use. Its sign-in still goes to AgenticID's settings folder for that CLI.
+- **Updated daily.** While the server runs it checks for a new release a minute after it starts and then every day: Claude Code's `stable` channel, Codex's latest release. A new version is unpacked and checked beside the old one and only then made current, so runs in progress finish on the version they started with; the version before it is kept for them. Claude Code's own updater is off for this copy (`DISABLE_AUTOUPDATER`). Set `cli_updates = "off"` in `config.toml` to update only with `agid cli update`.
+
+```sh
+agid cli                       # which CLI runs use, and SubsRelay's copies
+agid cli install codex         # install SubsRelay's copy and switch runs to it (--version X for a given one;
+                               # with cli_updates = "off" it stays on that version)
+agid cli update                # update SubsRelay's copies now
+agid cli remove claude-code    # delete SubsRelay's copy; runs go back to your own install
+```
+
+`managed = true` under `[claude]` or `[codex]` in `config.toml` is what switches runs to the copy; `agid cli install` and `agid cli remove` set and clear it.
 
 ## Use it from n8n (or anything OpenAI-compatible)
 
@@ -67,9 +86,47 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | --- | --- |
 | `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with its own tools in the working folder, or with your program's tools) |
 | `codex`, `codex/<model>` | Your Codex CLI (an agent with its own tools in the working folder, or with your program's tools) |
+| `chatgpt/<model>`, such as `chatgpt/gpt-5.5` | Your ChatGPT plan through Sign in with ChatGPT, plain chat with function calling |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
+| `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
 
 `GET /v1/models` lists what the calling key may use.
+
+### Local models
+
+SubsRelay can offer the models of a model server on your machine or network, such as Ollama or LM Studio, under the same keys, limits and request log as everything else. Setup looks for Ollama (port 11434) and LM Studio (port 1234) and offers to add them; you can also manage them yourself:
+
+```sh
+agid sources find                                   # look for Ollama and LM Studio and add them
+agid sources add lab http://10.0.0.5:8000/v1        # any OpenAI-compatible server, as lab/<model>
+agid sources add lab http://10.0.0.5:8000/v1 --models qwen3:32b,llama3.3 --key-stdin < key.txt
+agid sources                                        # list them and check they answer
+agid sources remove lab
+```
+
+- The name you give a source is the prefix of its model ids (`lab/qwen3:32b`). Names are lowercase letters, digits and dashes; provider names such as `codex` are taken.
+- Requests pass through unchanged apart from the model name, so `tools`, `temperature` and streaming work as the server supports them. Usage shows the tokens the server reports, at $0.
+- Without `--models`, a source offers whatever the server lists (asked again at most every 30 seconds); with it, only those models.
+- `--key-stdin` reads an API key for servers that need one (it is kept in `secrets.json`).
+- Restart the server after adding or removing a source.
+- The default `readonly` and `workspace-write` profiles allow every model. `chat-only` allows only `openrouter/*` and `chatgpt/*`; add `"ollama/*"` (or your source's name) to its `models` to give such keys local models too.
+- In Docker, setup also looks on the host at `host.docker.internal` (the included `docker-compose.yml` maps that name on Linux too). Ollama listens only on 127.0.0.1 by default, which a container cannot reach; set `OLLAMA_HOST` to an address the container can reach, such as the Docker bridge (`172.17.0.1`). `0.0.0.0` works too, but also opens Ollama to your network without a password. For scripts, `AGID_PROVIDERS=ollama` (or `lmstudio`) adds a server setup finds, and `AGID_SOURCES=lab=http://10.0.0.5:8000/v1` adds any.
+
+### ChatGPT plan
+
+The ChatGPT provider lets your programs use your ChatGPT Plus or Pro plan as a plain model, `chatgpt/<model>`, through OpenAI's [Sign in with ChatGPT](https://developers.openai.com/siwc). Unlike `codex/…`, no CLI runs: each request goes straight to OpenAI, with your program's own tools.
+
+```sh
+agid login chatgpt      # sign in in the browser; turns the provider on
+agid logout chatgpt     # revoke the sign-in at OpenAI, delete it here, turn the provider off
+```
+
+- **Signing in.** `agid login chatgpt` (or picking ChatGPT in `agid setup`) opens OpenAI's sign-in page. The browser comes back to `http://127.0.0.1:1455` (another port if that one is taken). On a server, over SSH or in Docker, the browser usually runs on another machine and ends on a page that cannot load: copy that page's address and paste it into the terminal. The first sign-in registers SubsRelay with OpenAI for this data folder; signing in again reuses that registration.
+- **Where the sign-in lives.** The record, refresh token included, is `chatgpt/credential.json` in the data folder: only you can read it, and runs cannot (it is on their deny list). SubsRelay does not use the system keychain for it, because any program you run could read a keychain entry without asking. Access tokens are refreshed shortly before they run out; a running server picks up a new `agid login chatgpt` by itself.
+- **Models.** By default the account's own model list (asked at most every 5 minutes). To offer only some, set `models = ["gpt-5.5"]` under `[chatgpt]` in `config.toml`.
+- **What changes in a request.** A ChatGPT plan takes fewer settings than the API, so SubsRelay sends every request streamed and not stored, turns system and developer messages into instructions, and leaves out `temperature`, `top_p`, `max_tokens`, `user` and `metadata`. Function tools work (they go to OpenAI as one group, and come back under their own names); built-in tools such as web search, and audio input, are refused with a 400. Text, images and files work.
+- **Limits and cost.** Requests count against your plan's limits. At [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage) you can see SubsRelay's usage, cap its weekly share of your plan, or disconnect it. Past a limit, requests get 429. Usage shows the tokens OpenAI reports, at $0, since the plan pays.
+- `agid doctor` and the dashboard show who is signed in and how many models the account offers.
 
 ### API
 
@@ -128,7 +185,7 @@ Each key has a **profile** that limits it:
 | --- | --- | --- | --- |
 | `readonly` (default) | `dontAsk`; Read, Grep, Glob, WebSearch, WebFetch | `read-only` sandbox | 2 at once, 60/h, 10 min |
 | `workspace-write` | `acceptEdits`; adds Edit, Write | `workspace-write` sandbox | 2 at once, 60/h, 20 min |
-| `chat-only` | – | – | OpenRouter models only |
+| `chat-only` | – | – | OpenRouter and ChatGPT models only |
 
 Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Folders must be absolute paths; `~` stands for your home folder. Unattended runs never wait for a person: anything a profile does not allow is denied. `agid serve` and `agid doctor` check every profile's folders when they start, and warn about settings that let runs reach AgenticID's private files.
 
@@ -144,7 +201,7 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **API keys:** create, revoke
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
 
-Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
+Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
 
 ## Docker
 
@@ -154,7 +211,7 @@ docker compose exec -it agenticid agid setup   # installs the CLIs into the volu
 docker compose restart agenticid
 ```
 
-- The `/data` volume holds AgenticID's config, keys and usage log, plus the Claude Code and Codex installs and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`).
+- The `/data` volume holds AgenticID's config, keys and usage log, plus SubsRelay's copies of Claude Code and Codex (in `/data/.agenticid/cli`) and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`, or `chatgpt`: paste the address the browser ends on).
 - Mount the folders agents may work in at `/workspaces`.
 - The port is published on the host's `127.0.0.1` only. Other containers on the same network can use `http://agenticid:8787/v1`.
 
@@ -178,7 +235,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
@@ -186,11 +243,14 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 agid                      setup on first run, then a menu
 agid setup [--yes]        setup wizard
 agid login <cli>          sign claude-code or codex in for AgenticID
+agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link
 agid keys ...             create, list, disable, enable, scope, rotate, revoke keys
 agid profiles             list profiles
+agid sources ...          local model sources: list, find, add, remove
+agid cli ...              SubsRelay's copies of Claude Code and Codex: list, install, update, remove
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
 agid service ...          install, uninstall, status

@@ -245,7 +245,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		return
 	}
 	if model.Provider == provider.NameOpenRouter {
-		s.chatOpenRouter(w, r, cl, a, body, model, req)
+		s.chatForward(w, r, cl, a, body, model, req, s.Providers.OpenRouter())
+		return
+	}
+	if src := s.Providers.Local(model.Provider); src != nil {
+		s.chatForward(w, r, cl, a, body, model, req, src)
+		return
+	}
+	if model.Provider == provider.NameChatGPT && s.Providers.ChatGPT() != nil {
+		s.chatForward(w, r, cl, a, body, model, req, s.Providers.ChatGPT())
 		return
 	}
 	s.chatAgent(w, r, cl, a, model, req)
@@ -291,9 +299,16 @@ func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (releas
 	return release, true
 }
 
-// chatOpenRouter passes the raw request through, so OpenRouter sees fields
+// forwarder is a provider that AgenticID passes the client's request
+// through to: OpenRouter, a Local model source, or the ChatGPT plan (which
+// translates it).
+type forwarder interface {
+	Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, model string) provider.ForwardResult
+}
+
+// chatForward passes the raw request through, so the provider sees fields
 // AgenticID does not read, such as tools.
-func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, body []byte, model provider.Model, req ChatRequest) {
+func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, body []byte, model provider.Model, req ChatRequest, fw forwarder) {
 	release, ok := s.startRun(w, cl, a)
 	if !ok {
 		return
@@ -302,7 +317,7 @@ func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *call
 	var m map[string]any
 	_ = json.Unmarshal(body, &m)
 	delete(m, "metadata") // AgenticID-only fields stay here
-	res := s.Providers.OpenRouter().Forward(r.Context(), w, m, model.Sub)
+	res := fw.Forward(r.Context(), w, m, model.Sub)
 	if res.ErrType != "" {
 		s.fail(w, cl, res.Status, res.ErrType, res.ErrMsg)
 		return

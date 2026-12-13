@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises'
 import postgres from 'postgres'
 if (!process.env.DATABASE_URL) throw Error('Provide DATABASE_URL for the migration owner.')
 const db = postgres(process.env.DATABASE_URL, { max: 1, prepare: false })
-const files = ['001-portal.sql', '003-bridge.sql']
-if (process.argv.includes('--with-relay-contract')) files.splice(1, 0, '002-relay-contract.sql')
+// The machine service (cmd/machine-service) uses 002's relay tables and keeps its secrets in 004's schema.
+const files = ['001-portal.sql', '002-relay-contract.sql', '003-bridge.sql', '004-machine-service.sql']
 try {
   await db`create table if not exists portal_migrations(name text primary key, installed_at timestamptz default now())`
   for (const name of files) {

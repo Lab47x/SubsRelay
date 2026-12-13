@@ -303,3 +303,29 @@ test('new email goes out at once, and a removed machine frees the Free slot stra
     ['Welcome to SubsRelay', 'New machine linked'],
   )
 })
+test('one hourly run sends a backlog bigger than a batch, and stops after a batch that all fails', async (t) => {
+  let status = 200,
+    calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return new Response('{}', { status })
+  })
+  t.mock.method(console, 'error', () => {})
+  // Earlier tests may have left email due; send it first so the counts below are this test's own.
+  await processMail(sql, env)
+  await db.exec(`insert into "user"(id,email,name) select 'bulk-'||i,'bulk-'||i||'@example.com','Bulk' from generate_series(1000,1024) i;
+    insert into profiles(user_id,handle) select 'bulk-'||i,'bulk-'||i from generate_series(1000,1024) i;
+    insert into mail_queue(event_key,user_id,kind) select 'welcome:bulk-'||i,'bulk-'||i,'welcome' from generate_series(1000,1024) i;`)
+  const unsent = async () => (await count(`mail_queue where user_id like 'bulk-%' and sent_at is null`)).n
+  calls = 0
+  await processMail(sql, env)
+  assert.equal(calls, 25)
+  assert.equal(await unsent(), 0)
+  // With Resend down and no Cloudflare binding, the run gives up after one batch and leaves the rest due.
+  await db.exec(`update mail_queue set sent_at=null,next_attempt=now() where user_id like 'bulk-%'`)
+  status = 500
+  calls = 0
+  await processMail(sql, env)
+  assert.equal(calls, 10)
+  assert.equal(await unsent(), 25)
+})

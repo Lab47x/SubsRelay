@@ -577,3 +577,14 @@ func TestLimitKey(t *testing.T) {
 		}
 	}
 }
+
+func TestASweepAppliesMoreThanOneBatch(t *testing.T) {
+	e := newEnv(t)
+	e.sql(`insert into commands(user_id, kind) select 'alice', 'revoke_all' from generate_series(1, 150)`)
+	if n := e.apply(); n != 150 {
+		t.Fatalf("one sweep applied %d of 150 commands", n)
+	}
+	if n := e.count(`select count(*) from ready_commands`); n != 0 {
+		t.Fatalf("%d commands left ready", n)
+	}
+}

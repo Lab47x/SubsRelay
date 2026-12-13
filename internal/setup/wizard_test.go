@@ -2,14 +2,15 @@ package setup
 
 import (
 	"context"
+	"io"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
-	"os"
-	"runtime"
 )
 
 // TestNonInteractiveRefusesParentWorkspace checks that setup refuses an
@@ -146,4 +147,89 @@ func TestNonInteractiveInstallsCopies(t *testing.T) {
 	if cfg.Claude.Enabled || cfg.Claude.Managed {
 		t.Fatalf("claude config %+v", cfg.Claude)
 	}
+}
+
+// TestNonInteractiveAntigravity checks that setup turns Antigravity on only
+// when agy is signed in for SubsRelay, records the agy it found, tries it by
+// default when agy is found, and never offers it on macOS.
+func TestNonInteractiveAntigravity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(home, ".agenticid"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(home, "ws"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin) // only the fake agy
+	signedIn := filepath.Join(home, "signed-in")
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'agy 1.5.30'; exit 0; fi\n" +
+		"if [ \"$1\" = login ] && [ \"$2\" = --status ]; then\n" +
+		"  if [ -f '" + signedIn + "' ]; then echo 'Signed in as owner@example.test'; exit 0; fi\n" +
+		"  echo 'Not signed in. Run agy login.'; exit 1\nfi\nexit 9\n"
+	agy := filepath.Join(bin, "agy")
+	os.WriteFile(agy, []byte(script), 0o755)
+	findSources = func(context.Context) []provider.FoundSource { return nil }
+	t.Cleanup(func() { findSources = provider.FindSources })
+	var printed string // what the last run printed
+	run := func(providers, goos string) (*config.Config, error) {
+		t.Setenv("AGID_PROVIDERS", providers)
+		w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}, goos: goos}
+		var err error
+		printed = captureStdout(t, func() { err = w.runNonInteractive() })
+		cfg, _ := config.Load()
+		return cfg, err
+	}
+
+	// Signed out: it stays off, and setup says how to sign in.
+	if _, err := run("antigravity", "linux"); err == nil || !strings.Contains(err.Error(), "agid login antigravity") {
+		t.Fatalf("signed out: %v", err)
+	}
+	if !strings.Contains(printed, "sign in for SubsRelay with `agid login antigravity`") {
+		t.Fatalf("signed out: no sign-in hint in %q", printed)
+	}
+
+	os.WriteFile(signedIn, nil, 0o600)
+	cfg, err := run("antigravity", "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Antigravity.Enabled || cfg.Antigravity.Binary != agy || cfg.Claude.Enabled || cfg.Codex.Enabled {
+		t.Fatalf("antigravity %+v, claude %v, codex %v", cfg.Antigravity, cfg.Claude.Enabled, cfg.Codex.Enabled)
+	}
+
+	// By default it is tried because agy is found.
+	if cfg, err = run("", "linux"); err != nil || !cfg.Antigravity.Enabled {
+		t.Fatalf("default: %v %+v", err, cfg)
+	}
+
+	// Never on macOS, even when asked for.
+	if _, err := run("antigravity", "darwin"); err == nil {
+		t.Fatal("macOS: Antigravity was turned on")
+	}
+	if _, err := run("", "darwin"); err == nil || !strings.Contains(err.Error(), "no provider is ready") {
+		t.Fatalf("macOS default: %v", err)
+	}
+}
+
+// captureStdout returns what fn prints to standard output.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	defer func() { os.Stdout = old }()
+	fn()
+	w.Close()
+	os.Stdout = old
+	return <-done
 }

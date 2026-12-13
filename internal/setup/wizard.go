@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,8 +47,11 @@ type Wizard struct {
 	ctx     context.Context
 	claude  provider.Readiness
 	codex   provider.Readiness
+	agy     provider.Readiness
 	orReady bool
-	found   []provider.FoundSource // model servers found that are not sources yet
+	// goos is the operating system; empty means this one. Tests set it.
+	goos  string
+	found []provider.FoundSource // model servers found that are not sources yet
 }
 
 // Run executes the wizard and saves the configuration.
@@ -78,6 +82,7 @@ func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home(
 func (w *Wizard) detect() {
 	w.claude = w.check(provider.NameClaude)
 	w.codex = w.check(provider.NameCodex)
+	w.agy = w.agyCheck()
 	w.found = nil
 	for _, f := range findSources(w.ctx) {
 		if !w.hasSourceAt(f.BaseURL) {
@@ -134,6 +139,25 @@ func (w *Wizard) check(name string) provider.Readiness {
 		return provider.CheckCLI(w.ctx, name, w.cfg.Codex.Binary, w.cfg.CodexManaged(), w.cfg.CodexSettingsDir())
 	}
 	return provider.CheckCLI(w.ctx, name, w.cfg.Claude.Binary, w.cfg.ClaudeManaged(), w.cfg.ClaudeSettingsDir())
+}
+
+// agyCheck checks Antigravity as the configuration being edited would run
+// it. It never starts a sign-in.
+func (w *Wizard) agyCheck() provider.Readiness {
+	return w.antigravity().Check(w.ctx)
+}
+
+func (w *Wizard) antigravity() *provider.Antigravity {
+	return &provider.Antigravity{Binary: w.cfg.Antigravity.Binary, SettingsDir: w.cfg.AntigravitySettingsDir(), GOOS: w.goos}
+}
+
+// agyOffered reports whether Antigravity can be offered on this machine.
+func (w *Wizard) agyOffered() bool {
+	goos := w.goos
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return goos != "darwin"
 }
 
 // installCopy installs SubsRelay's own copy of a CLI and switches the
@@ -196,13 +220,14 @@ func line(s provider.Readiness, label string) string {
 func (w *Wizard) runInteractive() error {
 	fmt.Println()
 	say(title.Render("SubsRelay setup"))
-	say("Connect your Claude Code, Codex and OpenRouter accounts, then create API keys for your own programs.")
+	say("Connect your Claude Code, Codex, Antigravity, ChatGPT, OpenRouter and local model accounts, then create API keys for your own programs.")
 	say(dim.Render("At least one provider is required; the others are optional and can be added later with `agid providers`."))
 	fmt.Println()
 	w.detect()
 	say(bold.Render("Found on this machine"))
 	say(line(w.claude, "Claude Code"))
 	say(line(w.codex, "Codex"))
+	say(line(w.agy, "Antigravity"))
 	orMark := badS
 	if w.sec.OpenRouterKey != "" {
 		orMark = okS
@@ -228,6 +253,9 @@ func (w *Wizard) runInteractive() error {
 	if w.cfg.Codex.Enabled || w.codex.Path != "" {
 		chosen = append(chosen, provider.NameCodex)
 	}
+	if w.agyOffered() && (w.cfg.Antigravity.Enabled || w.agy.Path != "") {
+		chosen = append(chosen, provider.NameAntigravity)
+	}
 	if w.cfg.OpenRouter.Enabled {
 		chosen = append(chosen, provider.NameOpenRouter)
 	}
@@ -237,9 +265,14 @@ func (w *Wizard) runInteractive() error {
 	options := []huh.Option[string]{
 		huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
 		huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
+	}
+	if w.agyOffered() {
+		options = append(options, huh.NewOption("Antigravity (Google's agy CLI, with your Google account)", provider.NameAntigravity))
+	}
+	options = append(options,
 		huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
 		huh.NewOption("ChatGPT (Sign in with ChatGPT: your plan as a plain model, with your program's tools)", provider.NameChatGPT),
-	}
+	)
 	for _, src := range w.cfg.Local {
 		options = append(options, huh.NewOption(fmt.Sprintf("%s (local models, as %s/<model>)", src.Name, src.Name), sourceValue(src.Name)))
 		chosen = append(chosen, sourceValue(src.Name))
@@ -276,11 +309,15 @@ func (w *Wizard) runInteractive() error {
 	}
 
 	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
+	w.cfg.Antigravity.Enabled = false
 	if has(provider.NameClaude) {
 		w.cfg.Claude.Enabled = w.setupCLI(provider.NameClaude)
 	}
 	if has(provider.NameCodex) {
 		w.cfg.Codex.Enabled = w.setupCLI(provider.NameCodex)
+	}
+	if has(provider.NameAntigravity) {
+		w.cfg.Antigravity.Enabled = w.setupAntigravity()
 	}
 	if has(provider.NameOpenRouter) {
 		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
@@ -437,6 +474,49 @@ func (w *Wizard) setupCLI(name string) bool {
 	}
 	return true
 }
+
+// setupAntigravity signs Antigravity in for SubsRelay, in its own home
+// folder. SubsRelay does not install agy; agy prints a sign-in address for
+// the Owner to open, and never opens a browser itself.
+func (w *Wizard) setupAntigravity() bool {
+	fmt.Println()
+	say(bold.Render("Antigravity"))
+	st := w.agy
+	switch {
+	case st.Path == "":
+		say("  %s %s. Install Antigravity's CLI from %s, then run `agid login antigravity`.", badS, st.Detail, antigravityInstallURL)
+		return false
+	case st.TooOld:
+		say("  %s %s", badS, st.Detail)
+		return false
+	}
+	w.cfg.Antigravity.Binary = st.Path
+	if !st.SignedIn {
+		dir := w.cfg.AntigravitySettingsDir()
+		say(dim.Render("  SubsRelay keeps its own Antigravity sign-in, in " + dir + ", apart from yours."))
+		doIt := true
+		if err := huh.NewConfirm().Title("Sign in to Antigravity for SubsRelay now?").
+			Description("Runs `agy login --no-browser`. It prints a Google sign-in address: open it in your browser, sign in, and paste the code back here.").
+			Value(&doIt).Run(); err != nil || !doIt {
+			say("  %s Antigravity is not signed in for SubsRelay, so it stays off. Run `agid login antigravity` later.", badS)
+			return false
+		}
+		step := LoginAntigravity(st.Path, dir)
+		if err := step.Run(); err != nil {
+			say("  %s `%s` failed: %v", badS, step.Display, err)
+		}
+		if st = w.agyCheck(); !st.SignedIn {
+			say("  %s Antigravity is still not signed in for SubsRelay (%s). Run `agid login antigravity` later.", badS, st.Detail)
+			return false
+		}
+	}
+	w.agy = st
+	say("  %s Antigravity %s", okS, st.Detail)
+	return true
+}
+
+// antigravityInstallURL is where Google explains how to install agy.
+const antigravityInstallURL = "https://antigravity.google/docs/getting-started"
 
 func (w *Wizard) setupOpenRouter() bool {
 	fmt.Println()
@@ -596,6 +676,9 @@ func (w *Wizard) testProviders() {
 	}
 	test("Claude Code", reg.Agent(provider.NameClaude))
 	test("Codex", reg.Agent(provider.NameCodex))
+	if w.cfg.Antigravity.Enabled {
+		test("Antigravity", reg.Agent(provider.NameAntigravity))
+	}
 	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
 		say("  %s %-11s key verified", okS, "OpenRouter")
 	}
@@ -717,7 +800,8 @@ func (w *Wizard) runNonInteractive() error {
 			want[p] = true
 		}
 	}
-	if len(want) == 0 {
+	defaults := len(want) == 0
+	if defaults {
 		saved := chatgptSaved(config.Home())
 		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != "",
 			provider.NameChatGPT: saved != nil && saved.ClientID != ""}
@@ -749,6 +833,22 @@ func (w *Wizard) runNonInteractive() error {
 	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex)
 	if w.cfg.Codex.Enabled {
 		w.useCLI(provider.NameCodex, w.codex)
+	}
+	// Antigravity is never installed here, and signing in needs the
+	// Owner at the keyboard, so setup only turns on an agy that is already
+	// signed in for SubsRelay. By default it is tried when agy is found.
+	if want[provider.NameAntigravity] || (defaults && w.agy.Path != "" && w.agyOffered()) {
+		st := w.agy
+		say(line(st, provider.NameAntigravity))
+		if st.Path != "" && !st.SignedIn && !st.TooOld && w.agyOffered() {
+			say("    sign in for SubsRelay with `agid login antigravity`, then run setup again")
+		}
+		w.cfg.Antigravity.Enabled = st.Ready
+		if st.Ready {
+			w.cfg.Antigravity.Binary = st.Path
+		}
+	} else {
+		w.cfg.Antigravity.Enabled = false
 	}
 	if want[provider.NameOpenRouter] {
 		if k := env("AGID_OPENROUTER_KEY"); k != "" {
@@ -810,7 +910,7 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
 	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login antigravity`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {

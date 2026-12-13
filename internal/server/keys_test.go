@@ -59,8 +59,8 @@ func TestCloudEntrance(t *testing.T) {
 
 // TestGlobalKeysStayOffTheDisk checks that a global key reaches only Runs
 // that stay off the disk outside the Run folder: Codex Agent mode and
-// Claude Code with a command tool are refused, on every entrance, while a
-// local key with the same profiles is unchanged.
+// Claude Code with a command tool are refused, on every entrance, client-tool
+// Runs are not, and a local key with the same profiles is unchanged.
 func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) {
 		c.Codex.Enabled = true
@@ -162,14 +162,12 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 		}
 	}
 
-	if got := models(globalRO); strings.Contains(got, "codex") || !strings.Contains(got, "claude-code") {
-		t.Errorf("global readonly key lists %s", got)
-	}
-	if got := models(globalShell); strings.Contains(got, "codex") || strings.Contains(got, "claude-code") {
-		t.Errorf("global shell key lists %s", got)
-	}
-	if got := models(localShell); !strings.Contains(got, "codex") || !strings.Contains(got, "claude-code") {
-		t.Errorf("local shell key lists %s", got)
+	// Every key lists the models its profile allows, since a global key can
+	// use each of them with client tools.
+	for name, key := range map[string]string{"global readonly": globalRO, "global shell": globalShell, "local shell": localShell} {
+		if got := models(key); !strings.Contains(got, "codex/gpt-5.5") || !strings.Contains(got, "claude-code") {
+			t.Errorf("%s key lists %s", name, got)
+		}
 	}
 }
 

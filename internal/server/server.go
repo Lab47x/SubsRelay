@@ -193,9 +193,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 	}
 	data := []entry{}
 	for _, m := range s.Providers.Models() {
-		// The list shows what a plain request can use, so a model that a
-		// global key reaches only with client tools is left out.
-		if policy.AllowsModel(a.Profile, m.ID) && globalRefusal(a, m, false) == "" {
+		// globalRefusal is not checked here: every model the profile allows
+		// can take client tools, so a global key can use each of them.
+		if policy.AllowsModel(a.Profile, m.ID) {
 			data = append(data, entry{m.ID, "model", 0, m.Provider})
 		}
 	}

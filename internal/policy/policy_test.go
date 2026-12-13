@@ -250,13 +250,16 @@ func TestGrantSettingsFolders(t *testing.T) {
 	cfg := config.Default()
 	cfg.Workspace = l.workspace
 	cfg.Claude.SettingsDir = "~/.claude-agid"
+	cfg.Antigravity.SettingsDir = "~/.agy-agid"
 	out := New(cfg, l.data)
 	g, err = out.Grant(cfg.Profiles["readonly"], "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(g.DenyRead, filepath.Join(l.home, ".claude-agid")) {
-		t.Errorf("DenyRead %v misses the custom settings folder", g.DenyRead)
+	for _, d := range []string{".claude-agid", ".agy-agid"} {
+		if !slices.Contains(g.DenyRead, filepath.Join(l.home, d)) {
+			t.Errorf("DenyRead %v misses the custom settings folder %s", g.DenyRead, d)
+		}
 	}
 
 	// So is one elsewhere in the data folder, outside settings/.

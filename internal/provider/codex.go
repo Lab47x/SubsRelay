@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/lab47x/agenticid/internal/policy"
 )
 
 // Codex runs turns on the local `codex` CLI with `codex exec --json`.
@@ -40,21 +42,11 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	args := []string{"exec", "--json", "--skip-git-repo-check"}
-	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
-	if base != "" && len(req.Grant.DenyRead) > 0 {
-		var fs []string
-		for _, d := range req.Grant.DenyRead {
-			fs = append(fs, tomlString(d)+"="+tomlString("deny"))
-		}
-		// More specific entries win, so these reopen folders inside a
-		// denied one.
-		for _, d := range req.Grant.AllowRead {
-			fs = append(fs, tomlString(d)+"="+tomlString("read"))
-		}
-		args = append(args,
-			"-c", `default_permissions="agid"`,
-			"-c", "permissions.agid={extends="+tomlString(base)+", filesystem={"+strings.Join(fs, ", ")+"}}")
+	// Shell snapshots would write the run's environment, keys included, into
+	// the settings folder; runs do without them.
+	args := []string{"exec", "--json", "--skip-git-repo-check", "-c", "features.shell_snapshot=false"}
+	if perms := codexPermissions(sandbox, req.Grant); perms != nil {
+		args = append(args, perms...)
 	} else {
 		args = append(args, "--sandbox", sandbox)
 	}
@@ -72,6 +64,30 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 		args = append(args, "resume", req.ResumeID)
 	}
 	return append(args, "-") // prompt from stdin
+}
+
+// codexPermissions are the arguments that make the grant's deny list a
+// Codex permissions profile ("agid") on top of sandbox mode sandbox, or nil
+// when there is nothing to deny (or a sandbox mode without a profile, such
+// as danger-full-access).
+func codexPermissions(sandbox string, g policy.Grant) []string {
+	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
+	if base == "" || len(g.DenyRead) == 0 {
+		return nil
+	}
+	var fs []string
+	for _, d := range g.DenyRead {
+		fs = append(fs, tomlString(d)+"="+tomlString("deny"))
+	}
+	// More specific entries win, so these reopen folders inside a denied
+	// one.
+	for _, d := range g.AllowRead {
+		fs = append(fs, tomlString(d)+"="+tomlString("read"))
+	}
+	return []string{
+		"-c", `default_permissions="agid"`,
+		"-c", "permissions.agid={extends=" + tomlString(base) + ", filesystem={" + strings.Join(fs, ", ") + "}}",
+	}
 }
 
 // tomlString quotes s as a TOML basic string.

@@ -41,6 +41,7 @@ type Server struct {
 
 	sessions *sessions
 	limits   *limits.Limiter
+	toolRuns *pausedRuns // Runs waiting for a client's tool results
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
@@ -59,25 +60,38 @@ type Options struct {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts),
+		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
-// Handler returns the HTTP routes.
+// Handler returns the HTTP routes for requests that reach the Machine
+// directly: the API, the health check and the dashboard.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
 	})
-	mux.HandleFunc("GET /v1/models", s.withKey(s.handleModels))
-	mux.HandleFunc("POST /v1/chat/completions", s.withKey(s.handleChat))
-	mux.HandleFunc("GET /v1/sessions", s.withKey(s.handleListSessions))
-	mux.HandleFunc("DELETE /v1/sessions/{id}", s.withKey(s.handleDeleteSession))
+	s.mountAPI(mux, keys.Direct)
 	if s.Cfg.Dashboard.Enabled {
 		s.mountDashboard(mux)
 	}
 	return securityHeaders(hostGuard(s.Cfg.Listen, mux))
+}
+
+// CloudHandler returns the routes for requests that come through Cloud:
+// the API only, never the dashboard, and only for Global keys.
+func (s *Server) CloudHandler() http.Handler {
+	mux := http.NewServeMux()
+	s.mountAPI(mux, keys.ViaCloud)
+	return securityHeaders(mux)
+}
+
+func (s *Server) mountAPI(mux *http.ServeMux, via keys.Entrance) {
+	mux.HandleFunc("GET /v1/models", s.withKey(via, s.handleModels))
+	mux.HandleFunc("POST /v1/chat/completions", s.withKey(via, s.handleChat))
+	mux.HandleFunc("GET /v1/sessions", s.withKey(via, s.handleListSessions))
+	mux.HandleFunc("DELETE /v1/sessions/{id}", s.withKey(via, s.handleDeleteSession))
 }
 
 func securityHeaders(h http.Handler) http.Handler {
@@ -134,13 +148,13 @@ type authed struct {
 
 type keyHandler func(w http.ResponseWriter, r *http.Request, a *authed)
 
-func (s *Server) withKey(h keyHandler) http.HandlerFunc {
+func (s *Server) withKey(via keys.Entrance, h keyHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if raw == "" || raw == r.Header.Get("Authorization") {
 			raw = r.Header.Get("X-Api-Key")
 		}
-		k, prof, err := s.Keys.Authenticate(raw)
+		k, prof, err := s.Keys.Authenticate(raw, via)
 		switch {
 		case errors.Is(err, keys.ErrMalformed):
 			writeError(w, 401, "invalid_api_key", "Missing or malformed API key. Send `Authorization: Bearer agid_sk_...`.")
@@ -150,6 +164,12 @@ func (s *Server) withKey(h keyHandler) http.HandlerFunc {
 			return
 		case errors.Is(err, keys.ErrInactive):
 			writeError(w, 401, "invalid_api_key", "This API key was revoked or has expired.")
+			return
+		case errors.Is(err, keys.ErrDisabled):
+			writeError(w, 401, "invalid_api_key", "This API key is disabled. Its owner can enable it again.")
+			return
+		case errors.Is(err, keys.ErrLocalOnly):
+			writeError(w, 403, "permission_denied", "This API key works only on the machine itself, not through Cloud. Its owner can make it a global key.")
 			return
 		case errors.Is(err, keys.ErrNoProfile):
 			writeError(w, 403, "permission_denied", fmt.Sprintf("Profile %q no longer exists; edit the key's profile.", k.Profile))
@@ -173,6 +193,8 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 	}
 	data := []entry{}
 	for _, m := range s.Providers.Models() {
+		// globalRefusal is not checked here: every model the profile allows
+		// can take client tools, so a global key can use each of them.
 		if policy.AllowsModel(a.Profile, m.ID) {
 			data = append(data, entry{m.ID, "model", 0, m.Provider})
 		}
@@ -214,15 +236,50 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		s.fail(w, cl, 403, "permission_denied", fmt.Sprintf("This key's profile %q does not allow model %q.", a.Key.Profile, model.ID))
 		return
 	}
+	if why := globalRefusal(a, model, usesClientTools(req)); why != "" {
+		s.fail(w, cl, 403, "permission_denied", why)
+		return
+	}
 	if len(req.Messages) == 0 {
 		s.fail(w, cl, 400, "invalid_request_error", "messages must be a non-empty array")
 		return
 	}
 	if model.Provider == provider.NameOpenRouter {
-		s.chatOpenRouter(w, r, cl, a, body, model, req)
+		s.chatForward(w, r, cl, a, body, model, req, s.Providers.OpenRouter())
+		return
+	}
+	if src := s.Providers.Local(model.Provider); src != nil {
+		s.chatForward(w, r, cl, a, body, model, req, src)
+		return
+	}
+	if model.Provider == provider.NameChatGPT && s.Providers.ChatGPT() != nil {
+		s.chatForward(w, r, cl, a, body, model, req, s.Providers.ChatGPT())
 		return
 	}
 	s.chatAgent(w, r, cl, a, model, req)
+}
+
+// globalRefusal says why the key may not run this model, or "" when it may.
+// A global key can be used from anywhere, so until Runs get sandboxes it
+// reaches only Runs that stay off the disk outside the Run folder: chat-only
+// models, Claude Code without a command tool, and client-tool Runs, which
+// offer the model only the caller's tools (Claude Code with --tools "",
+// Codex with its shell and other built-ins turned off). Codex Agent mode
+// runs commands, which can read any file the Owner can, so it is refused.
+// The rule is about the key, so it holds on every entrance, not only Cloud.
+func globalRefusal(a *authed, model provider.Model, clientTools bool) string {
+	if keys.Scope(a.Key.Scope) != keys.Global || clientTools {
+		return ""
+	}
+	switch model.Provider {
+	case provider.NameCodex:
+		return fmt.Sprintf("Global keys cannot use Codex (%q) without client tools: its commands can read files outside the run folder. Send `tools`, or use a local key.", model.ID)
+	case provider.NameClaude:
+		if t, ok := policy.CommandTool(a.Profile); ok {
+			return fmt.Sprintf("Global keys cannot use Claude Code under profile %q, which lets it run %s: commands can read files outside the run folder. Send `tools`, use a local key, or use a profile without command tools.", a.Key.Profile, t)
+		}
+	}
+	return ""
 }
 
 // startRun counts a run against the key's limits, once the request has
@@ -242,9 +299,16 @@ func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (releas
 	return release, true
 }
 
-// chatOpenRouter passes the raw request through, so OpenRouter sees fields
+// forwarder is a provider that AgenticID passes the client's request
+// through to: OpenRouter, a Local model source, or the ChatGPT plan (which
+// translates it).
+type forwarder interface {
+	Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, model string) provider.ForwardResult
+}
+
+// chatForward passes the raw request through, so the provider sees fields
 // AgenticID does not read, such as tools.
-func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, body []byte, model provider.Model, req ChatRequest) {
+func (s *Server) chatForward(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, body []byte, model provider.Model, req ChatRequest, fw forwarder) {
 	release, ok := s.startRun(w, cl, a)
 	if !ok {
 		return
@@ -253,7 +317,7 @@ func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *call
 	var m map[string]any
 	_ = json.Unmarshal(body, &m)
 	delete(m, "metadata") // AgenticID-only fields stay here
-	res := s.Providers.OpenRouter().Forward(r.Context(), w, m, model.Sub)
+	res := fw.Forward(r.Context(), w, m, model.Sub)
 	if res.ErrType != "" {
 		s.fail(w, cl, res.Status, res.ErrType, res.ErrMsg)
 		return
@@ -271,9 +335,8 @@ func (s *Server) chatOpenRouter(w http.ResponseWriter, r *http.Request, cl *call
 }
 
 func (s *Server) chatAgent(w http.ResponseWriter, r *http.Request, cl *callLog, a *authed, model provider.Model, req ChatRequest) {
-	if len(req.Tools) > 0 && string(req.Tools) != "null" && string(req.Tools) != "[]" {
-		s.fail(w, cl, 400, "unsupported_parameter",
-			"Client-defined tools are not supported for Claude Code and Codex models, which use their own tools. Use an openrouter/* model for function calling, or remove `tools`.")
+	if usesClientTools(req) {
+		s.chatTools(w, r, cl, a, model, req)
 		return
 	}
 	system, convo := splitMessages(req.Messages)

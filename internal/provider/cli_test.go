@@ -2,9 +2,11 @@ package provider
 
 import (
 	"context"
+	"github.com/lab47x/agenticid/internal/managed"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,5 +99,72 @@ func TestParseVersion(t *testing.T) {
 		if got := parseVersion(in); got != want {
 			t.Errorf("parseVersion(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// managedCopy puts a fake CLI where SubsRelay keeps its own copy of cli,
+// under root, and names it current.
+func managedCopy(t *testing.T, root, cli, version, versionLine, body string) string {
+	t.Helper()
+	prog := fakeCLI(t, "prog", versionLine, body)
+	b, _ := os.ReadFile(prog)
+	rel := "claude"
+	if cli == managed.Codex {
+		rel = filepath.Join("bin", "codex")
+	}
+	dst := filepath.Join(root, cli, version, rel)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, cli, "current"), []byte(version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+// TestManagedCopy checks that a CLI set to SubsRelay's own copy runs that
+// copy whatever else is installed, follows its updates, and runs Claude Code
+// with its own updater off.
+func TestManagedCopy(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	signedIn := `if [ -z "$DISABLE_AUTOUPDATER" ]; then echo '{"loggedIn":false}'; exit 0; fi; echo '{"loggedIn":true,"authMethod":"claude.ai"}'`
+	prog := managedCopy(t, root, managed.Claude, "2.1.340", "2.1.340 (Claude Code)", signedIn)
+	own := fakeCLI(t, "claude", "2.1.200 (Claude Code)", signedIn)
+
+	extra := map[string]string{"X": "1"}
+	c := &Claude{Binary: own, Managed: root, ExtraEnv: extra}
+	r := c.Check(ctx)
+	if r.Path != prog || !r.Managed || r.Version != "2.1.340" || !r.Ready {
+		t.Fatalf("check: %+v", r)
+	}
+	env, _ := c.env()
+	if !slices.Contains(env, "DISABLE_AUTOUPDATER=1") || !slices.Contains(env, "DISABLE_UPDATES=1") {
+		t.Fatalf("env %v", env)
+	}
+	if len(extra) != 1 {
+		t.Fatalf("env changed the adapter's own map: %v", extra)
+	}
+
+	// An update switches new runs to the new version.
+	next := managedCopy(t, root, managed.Claude, "2.1.341", "2.1.341 (Claude Code)", signedIn)
+	if p, _ := c.program(); p != next {
+		t.Fatalf("after update: %q", p)
+	}
+
+	// Without the copy, the check says how to get it back.
+	r = (&Codex{Managed: root}).Check(ctx)
+	if r.Path != "" || !r.Managed || !strings.Contains(r.Detail, "agid cli install codex") {
+		t.Fatalf("missing copy: %+v", r)
+	}
+
+	// A copy too old for SubsRelay says to update it with agid.
+	managedCopy(t, root, managed.Codex, "0.120.0", "codex-cli 0.120.0", "echo 'Logged in using ChatGPT'")
+	r = (&Codex{Managed: root}).Check(ctx)
+	if !r.TooOld || !strings.Contains(r.Detail, "agid cli update codex") {
+		t.Fatalf("old copy: %+v", r)
 	}
 }

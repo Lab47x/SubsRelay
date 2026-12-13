@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 )
 
@@ -12,6 +13,13 @@ type Claude struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. ANTHROPIC_API_KEY when the user chose API-key auth
+	// SettingsDir is the settings folder runs use (CLAUDE_CONFIG_DIR),
+	// which holds the sign-in AgenticID's runs use. Empty leaves Claude
+	// Code's default.
+	SettingsDir string
+	// Managed is the folder of SubsRelay's own CLI copies when runs use its
+	// copy of Claude Code instead of Binary or the user's install.
+	Managed string
 }
 
 // Args builds the command line for a request. Exported for tests.
@@ -79,9 +87,11 @@ type claudeStream struct {
 
 type claudeMessage struct {
 	Content []struct {
-		Type  string          `json:"type"`
-		Name  string          `json:"name"`
-		Input json.RawMessage `json:"input"`
+		Type      string          `json:"type"`
+		ID        string          `json:"id"`
+		Name      string          `json:"name"`
+		Input     json.RawMessage `json:"input"`
+		ToolUseID string          `json:"tool_use_id"`
 	} `json:"content"`
 }
 
@@ -95,22 +105,51 @@ type claudeUsage struct {
 func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Result, error) {
 	ctx, cancel := withTimeout(ctx, req.Grant.Timeout)
 	defer cancel()
-	bin, why := resolveCLI(c.Binary, "claude")
+	bin, why := c.program()
 	if bin == "" {
 		return nil, &Error{Type: "not_installed", Message: "claude: " + why + "; run `agid setup`"}
 	}
+	env, err := c.env()
+	if err != nil {
+		return nil, err
+	}
 	p := &ClaudeParser{Emit: emit}
-	stderr, err := runJSONL(ctx, bin, c.Args(req), req.Grant.Folder, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
+	stderr, err := runJSONL(ctx, bin, c.Args(req), req.Grant.Folder, env, req.Prompt, p.Line)
 	return p.Finish(stderr, err)
 }
 
+// env is the environment Claude Code runs and checks get, with its settings
+// folder, which is created if missing.
+func (c *Claude) env() ([]string, error) {
+	extra := c.ExtraEnv
+	if c.Managed != "" {
+		// SubsRelay updates its own copy; Claude Code's updater would
+		// install into the user's ~/.local instead.
+		extra = maps.Clone(extra)
+		if extra == nil {
+			extra = map[string]string{}
+		}
+		extra["DISABLE_AUTOUPDATER"], extra["DISABLE_UPDATES"] = "1", "1"
+	}
+	return cliEnv(extra, "CLAUDE_CONFIG_DIR", c.SettingsDir)
+}
+
+// program is the Claude Code to run, or "" and why there is none.
+func (c *Claude) program() (string, string) { return resolveCLI(c.Binary, "claude", c.Managed) }
+
 // ClaudeParser turns stream-json lines into events and a result.
 type ClaudeParser struct {
-	Emit     func(Event)
-	res      Result
-	streamed strings.Builder
-	final    *claudeLine
-	apiError string
+	Emit func(Event)
+	// OnToolUse, if set, gets each tool call of the main conversation as
+	// soon as its message is written.
+	OnToolUse func(id, name string, input json.RawMessage)
+	// OnToolResult, if set, gets the id of each tool call of the main
+	// conversation whose result Claude Code has given the model.
+	OnToolResult func(id string)
+	res          Result
+	streamed     strings.Builder
+	final        *claudeLine
+	apiError     string
 }
 
 func (p *ClaudeParser) Line(b []byte) error {
@@ -137,6 +176,17 @@ func (p *ClaudeParser) Line(b []byte) error {
 				if part.Type == "tool_use" {
 					p.res.ToolCalls++
 					p.Emit(Event{Type: EventTool, Text: part.Name})
+					if p.OnToolUse != nil {
+						p.OnToolUse(part.ID, part.Name, part.Input)
+					}
+				}
+			}
+		}
+	case "user":
+		if p.OnToolResult != nil && l.Message != nil && l.ParentToolUseID == nil {
+			for _, part := range l.Message.Content {
+				if part.Type == "tool_result" {
+					p.OnToolResult(part.ToolUseID)
 				}
 			}
 		}

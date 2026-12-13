@@ -48,6 +48,9 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dashboard/api/keys", s.admin(s.apiCreateKey))
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/revoke", s.admin(s.apiRevokeKey))
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/rotate", s.admin(s.apiRotateKey))
+	mux.HandleFunc("POST /dashboard/api/keys/{id}/disable", s.admin(s.apiDisableKey))
+	mux.HandleFunc("POST /dashboard/api/keys/{id}/enable", s.admin(s.apiEnableKey))
+	mux.HandleFunc("POST /dashboard/api/keys/{id}/scope", s.admin(s.apiKeyScope))
 	mux.HandleFunc("GET /dashboard/api/providers", s.admin(s.apiProviders))
 }
 
@@ -227,10 +230,12 @@ func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		return t.Unix()
 	}
+	now := time.Now()
 	for _, k := range list {
-		out = append(out, map[string]any{"id": k.ID, "name": k.Name, "profile": k.Profile,
+		out = append(out, map[string]any{"id": k.ID, "name": k.Name, "profile": k.Profile, "scope": k.Scope,
 			"created_at": k.CreatedAt.Unix(), "expires_at": unix(k.ExpiresAt), "last_used_at": unix(k.LastUsedAt),
-			"revoked_at": unix(k.RevokedAt), "active": k.Active(time.Now()), "prefix": keys.Prefix + k.ID + "_…"})
+			"revoked_at": unix(k.RevokedAt), "disabled_at": unix(k.DisabledAt), "active": k.Active(now),
+			"status": k.Status(now), "prefix": keys.Prefix + k.ID + "_…"})
 	}
 	profiles := []map[string]any{}
 	for name, p := range s.Cfg.Profiles {
@@ -244,12 +249,16 @@ func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
 		Name        string `json:"name"`
 		Profile     string `json:"profile"`
 		ExpiresDays int    `json:"expires_days"`
+		Scope       string `json:"scope"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
 		writeJSON(w, 400, map[string]any{"error": "invalid JSON"})
 		return
 	}
-	full, k, err := s.Keys.Issue(body.Name, body.Profile, time.Duration(body.ExpiresDays)*24*time.Hour)
+	if body.Scope == "" {
+		body.Scope = string(keys.Local)
+	}
+	full, k, err := s.Keys.Issue(body.Name, body.Profile, time.Duration(body.ExpiresDays)*24*time.Hour, keys.Scope(body.Scope))
 	if err != nil {
 		keyError(w, err)
 		return
@@ -259,6 +268,34 @@ func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiRevokeKey(w http.ResponseWriter, r *http.Request) {
 	if err := s.Keys.Revoke(r.PathValue("id")); err != nil {
+		keyError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) apiDisableKey(w http.ResponseWriter, r *http.Request) {
+	s.keyChange(w, s.Keys.Disable(r.PathValue("id")))
+}
+
+func (s *Server) apiEnableKey(w http.ResponseWriter, r *http.Request) {
+	s.keyChange(w, s.Keys.Enable(r.PathValue("id")))
+}
+
+func (s *Server) apiKeyScope(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Scope string `json:"scope"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "invalid JSON"})
+		return
+	}
+	s.keyChange(w, s.Keys.SetScope(r.PathValue("id"), keys.Scope(body.Scope)))
+}
+
+// keyChange answers a change to a key.
+func (s *Server) keyChange(w http.ResponseWriter, err error) {
+	if err != nil {
 		keyError(w, err)
 		return
 	}

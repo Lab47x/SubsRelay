@@ -19,10 +19,11 @@ const MinAntigravityVersion = "1.5.30"
 const antigravityAgent = "subsrelay"
 
 // Antigravity runs turns on Google's Antigravity CLI (`agy`) in headless
-// mode. Runs are chat only for now: SubsRelay's own agent with no tools, in
-// an empty workspace, so nothing in a run folder (its files, or the agents
-// and rules a folder can carry) reaches the model. Client tools come later,
-// through the same MCP bridge as Claude Code.
+// mode. Runs never get agy's own tools: SubsRelay's own agent has none, and
+// runs start in a folder of SubsRelay's, so nothing in a run folder (its
+// files, or the agents and rules a folder can carry) reaches the model. A
+// request with client tools gets them through the same MCP bridge as
+// Claude Code (see StartTools).
 //
 // agy keeps its sign-in in the system keyring under a fixed name, so a
 // sign-in of its own for SubsRelay needs a home folder of its own: runs and
@@ -95,9 +96,9 @@ func (a *Antigravity) prepare() ([]string, error) {
 		}
 	}
 	agent := "---\nname: " + antigravityAgent + "\n" +
-		"description: Answers requests that programs send through SubsRelay, with no tools.\n" +
+		"description: Answers requests that programs send through SubsRelay, with none of agy's own tools.\n" +
 		"tools: []\n---\n" +
-		"Answer the request from the conversation alone.\n"
+		"Answer the request. Use only the tools you are offered in this conversation, if any.\n"
 	path := filepath.Join(agentDir, "agent.md")
 	if b, err := os.ReadFile(path); err != nil || string(b) != agent {
 		if err := os.WriteFile(path, []byte(agent), 0o600); err != nil {
@@ -243,7 +244,9 @@ type agyResult struct {
 // Each line names its kind in "event"; the payload is under a key of the
 // same name, or, read the same way, at the top level.
 type AntigravityParser struct {
-	Emit     func(Event)
+	Emit func(Event)
+	// ToolName, if set, gives the name to report for a tool step.
+	ToolName func(string) string
 	res      Result
 	streamed strings.Builder
 	tools    map[int]bool // tool steps already reported
@@ -291,6 +294,9 @@ func (p *AntigravityParser) Line(b []byte) error {
 				name := s.ToolName
 				if name == "" && s.ToolInfo != nil {
 					name = s.ToolInfo.Name
+				}
+				if p.ToolName != nil {
+					name = p.ToolName(name)
 				}
 				p.res.ToolCalls++
 				p.Emit(Event{Type: EventTool, Text: name})

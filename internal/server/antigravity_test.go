@@ -1,7 +1,6 @@
 package server
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
@@ -9,7 +8,8 @@ import (
 )
 
 // TestAntigravityModels checks that antigravity/<model> runs through the
-// agent path, resumes its session, and refuses client tools for now.
+// agent path, resumes its session, and is listed. Client tools are in
+// TestClientToolsForgetThread.
 func TestAntigravityModels(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) { c.Antigravity.Enabled = true })
 	agy := &fakeAgent{}
@@ -33,12 +33,6 @@ func TestAntigravityModels(t *testing.T) {
 		t.Fatalf("second turn: %d, session %q (was %q), resume %q", r.StatusCode, r.Header.Get("X-Agid-Session"), session, agy.last().ResumeID)
 	}
 
-	tools := []map[string]any{{"type": "function", "function": map[string]any{"name": "lookup", "parameters": map[string]any{"type": "object"}}}}
-	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "antigravity", "messages": msgs("user", "hi"), "tools": tools}, nil)
-	m = decode(t, r)
-	if r.StatusCode != 400 || !strings.Contains(m["error"].(map[string]any)["message"].(string), "not supported for antigravity") {
-		t.Fatalf("tools: %d %v", r.StatusCode, m)
-	}
 	if n := len(agy.reqs); n != 2 {
 		t.Fatalf("%d runs, want 2", n)
 	}

@@ -385,22 +385,30 @@ func TestClientToolsRefused(t *testing.T) {
 	}
 }
 
-// TestClientToolsCodexForgetsThread checks that a Codex turn with client
-// tools gets the whole conversation, and that the next turn does not
+// TestClientToolsForgetThread checks that a Codex or Antigravity turn with
+// client tools gets the whole conversation, and that the next turn does not
 // resume a thread from before it.
-func TestClientToolsCodexForgetsThread(t *testing.T) {
-	e := newEnv(t, func(c *config.Config) { c.Codex.Enabled = true })
+func TestClientToolsForgetThread(t *testing.T) {
+	for _, c := range []struct{ name, model string }{
+		{provider.NameCodex, "codex"}, {provider.NameAntigravity, "antigravity"},
+	} {
+		t.Run(c.name, func(t *testing.T) { testClientToolsForgetThread(t, c.name, c.model) })
+	}
+}
+
+func testClientToolsForgetThread(t *testing.T, name, model string) {
+	e := newEnv(t, func(c *config.Config) { c.Codex.Enabled, c.Antigravity.Enabled = true, true })
 	codex := &fakeToolAgent{}
-	e.srv.Providers.Use(provider.NameCodex, codex)
+	e.srv.Providers.Use(name, codex)
 	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "codex", "messages": msgs("user", "hi")}, nil)
+		"model": model, "messages": msgs("user", "hi")}, nil)
 	decode(t, r)
 	if got := codex.fakeAgent.last().ResumeID; got != "" {
 		t.Fatalf("first turn resumed %q", got)
 	}
 	convo := msgs("user", "hi", "assistant", "Hello world", "user", "Weather?")
 	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "codex", "tools": []any{}, "tool_choice": "none", "messages": convo}, nil)
+		"model": model, "tools": []any{}, "tool_choice": "none", "messages": convo}, nil)
 	decode(t, r)
 	// tools [] is no tools: agent mode, resuming the thread.
 	if got := codex.fakeAgent.last().ResumeID; got != "native-1" {
@@ -408,7 +416,7 @@ func TestClientToolsCodexForgetsThread(t *testing.T) {
 	}
 	convo = append(convo, map[string]string{"role": "assistant", "content": "Hello world"}, map[string]string{"role": "user", "content": "And Rome?"})
 	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "codex", "tools": weatherTools, "messages": convo}, nil)
+		"model": model, "tools": weatherTools, "messages": convo}, nil)
 	_, _, calls := toolCallsOf(t, decode(t, r))
 	if len(codex.reqs) != 1 || codex.reqs[0].ResumeID != "" || !strings.Contains(codex.reqs[0].Prompt, "Weather?") {
 		t.Fatalf("tool turn request %+v", codex.reqs)
@@ -420,11 +428,11 @@ func TestClientToolsCodexForgetsThread(t *testing.T) {
 	}
 	full = withResult(callID, full...)
 	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "codex", "tools": weatherTools, "messages": full}, nil)
+		"model": model, "tools": weatherTools, "messages": full}, nil)
 	decode(t, r)
 	full = append(full, map[string]any{"role": "assistant", "content": "It is sunny."}, map[string]any{"role": "user", "content": "Bye"})
 	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
-		"model": "codex", "messages": full}, nil)
+		"model": model, "messages": full}, nil)
 	io.Copy(io.Discard, r.Body)
 	r.Body.Close()
 	last := codex.fakeAgent.last()

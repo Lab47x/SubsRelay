@@ -1,0 +1,120 @@
+/*
+  SubsRelay design tokens. This is the only file in the repository where a colour is written as a
+  value; everything else uses these names (tests/brand.test.ts in portal/ enforces it). After an
+  edit, run `npm run brand` in portal/ to refresh tokens.json and brand-kit.html.
+*/
+:root {
+  color-scheme: light;
+
+  /* Core palette. design.md says where each one is used. */
+  --paper: #fcfbf8;
+  --panel: #ffffff;
+  --ink: #1c1c1c;
+  --quiet: #626262;
+  --line: #e3e1db;
+  --signal: #ff591f;
+  --action: #ce3905;
+  --action-text: #ce3905;
+  --success: #08744f;
+  --danger: #b02d24;
+  --focus: #226bc0;
+
+  /* Warm neutrals for surfaces, rules and secondary text. */
+  --paper-raised: #fdfcf9;
+  --paper-sunk: #f9f7f1;
+  --paper-hover: #efede8;
+  --line-strong: #dddad5;
+  --line-input: #cdcac4;
+  --idle: #929190;
+  --quiet-soft: #797976;
+  --quiet-warm: #736f69;
+  --ink-muted: #55514b;
+  --ink-soft: #42413f;
+
+  /* Dark surfaces: dark buttons, the active nav item and the install console. */
+  --ink-raised: #282828;
+  --ink-hover: #353535;
+  --console: #222224;
+  --console-edge: #181817;
+  --console-active: #454546;
+  --console-text: #c2c1bd;
+
+  /* Signal tints, lightest first, and the deep orange used for text on them. */
+  --signal-wash: #fff5ef;
+  --signal-tint: #fff1e8;
+  --signal-tint-strong: #ffe9dd;
+  --signal-tint-line: #ffd8c6;
+  --signal-line: #feb795;
+  --signal-soft: #fa8851;
+  --signal-glow: #ff9861;
+  --signal-strong: #ef511b;
+  --signal-ink: #a8380c;
+
+  /* Filled primary button: gradient top and border, and hover. */
+  --action-light: #d9440c;
+  --action-hover: #c43a08;
+
+  /* Status: online dot, confirmations, errors, and the brown note on simulated data. */
+  --online: #24b275;
+  --success-wash: #f1fdf8;
+  --success-line: #b5e2d1;
+  --success-ink: #135b42;
+  --danger-line: #efc6b8;
+  --note-line: #f2ddc6;
+  --note-ink: #804421;
+
+  /* Bases for shadows, backdrops and dot grids. Use them through color-mix with transparent. */
+  --shade: #17140f;
+  --shade-warm: #30251a;
+  --grid-dot: #6c5130;
+
+  /* The homepage diagram's hardware illustration only. Not for interface elements. */
+  --art-wire: #d3c7bd;
+  --art-mark: #b5ada1;
+  --art-port-ring: #e67d4c;
+  --art-socket-top: #c8c2b8;
+  --art-socket-bottom: #9a877a;
+  --art-socket-edge: #918477;
+  --art-socket-ring: #e4c1a5;
+  --art-socket-shadow: #46200a;
+  --art-stripe-dark: #b7a498;
+  --art-stripe-light: #fff1dc;
+  --art-stripe-mid: #c7aea1;
+  --art-chip-light: #3f4042;
+  --art-chip: #212123;
+  --art-chip-dark: #131315;
+  --art-chip-edge: #282829;
+  --art-pin: #525252;
+  --art-chip-shadow: #873410;
+
+  /* Type, layout and depth. */
+  --sans: 'DM Sans Variable', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --serif: Georgia, 'Times New Roman', serif;
+  --wrap: 1180px;
+  --radius: 16px;
+  --shadow:
+    0 2px 4px color-mix(in srgb, var(--shade-warm) 2%, transparent),
+    0 8px 28px color-mix(in srgb, var(--shade-warm) 3%, transparent);
+}
+
+/*
+  Dark set for the core palette. The website and portal stay light. A page that wants it, such as
+  the local dashboard, sets data-theme="auto" on <html> to follow the system setting. Action keeps
+  its fill so white button text stays at 4.99:1; text links use --action-text instead.
+*/
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] {
+    color-scheme: dark;
+    --paper: #161513;
+    --panel: #1f1d1a;
+    --ink: #f2f0ea;
+    --quiet: #a39f97;
+    --line: #38352f;
+    --signal: #ff6a33;
+    --action-text: #ff7f4d;
+    --success: #3fbf8a;
+    --danger: #ff7d70;
+    --focus: #6aa5f5;
+  }
+}

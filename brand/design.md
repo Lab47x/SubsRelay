@@ -6,9 +6,9 @@ Make the path from a paid subscription or local model to a working app obvious. 
 
 ## Brand kit
 
-Use `public/brand/mark.svg` as the symbol and favicon. Open `brand-kit.html` for the visual reference. Its two opposing paths form an S, representing a request and response. Use `public/brand/wordmark.svg` for the horizontal lockup or pair the mark with live text on the web. Write SubsRelay as one word. Keep `agid` lowercase in monospace. Allow a quarter of the mark’s width as clear space, with a 20px minimum for interactive headers. Keep the mark upright and solid. The dark chip in the diagram is the only dimensional treatment of the mark.
+This folder is the one source for the brand. The website and portal (`portal/`) and the agid dashboard (through `brand.go`) both use it. Use `mark.svg` as the symbol and favicon. Open `brand-kit.html` for the visual reference. Its two opposing paths form an S, representing a request and response. Use `wordmark.svg` for the horizontal lockup or pair the mark with live text on the web. Write SubsRelay as one word. Keep `agid` lowercase in monospace. Allow a quarter of the mark’s width as clear space, with a 20px minimum for interactive headers. Keep the mark upright and solid. The dark chip in the diagram is the only dimensional treatment of the mark.
 
-`src/brand.css` is the token source. Use these combinations consistently.
+`tokens.css` is the token source and the only file where a colour is written as a value. Everywhere else, use a token by name; the portal's tests fail on a raw colour. Use these core combinations consistently.
 
 | Role | Value | Use |
 | --- | --- | --- |
@@ -21,8 +21,13 @@ Use `public/brand/mark.svg` as the symbol and favicon. Open `brand-kit.html` for
 | Action | #CE3905 | Filled primary controls |
 | Success | #08744F | Confirmed actions and online text |
 | Danger | #B02D24 | Errors and destructive confirmations |
+| Focus | #226BC0 | Keyboard focus ring |
 
-Use locally shipped DM Sans for UI and display. Use IBM Plex Mono for commands, addresses, labels and numbers. Reserve italic Georgia for a short editorial emphasis in large marketing headings. Aim for 60–72px desktop hero type with tight tracking and 36–44px on phones. Use 16–19px body copy, at least 14px for controls and 11–13px for technical captions. Use sentence case, except for short technical labels.
+Beyond the core, `tokens.css` names the tints and shades the site already uses: warm neutrals, dark console surfaces, Signal washes with a deep orange for text on them, the primary button's gradient, status colours, shadow bases and a separate `--art-*` group for the homepage hardware illustration. Reuse one of these before adding a value. Write translucent colours as `color-mix(in srgb, var(--token) N%, transparent)`. Emails cannot read CSS variables, so `npm run brand` copies the hex tokens into `tokens.json` for them.
+
+The website and portal have no dark palette. `tokens.css` also holds a dark set for the core colours, used only by the local dashboard, which sets `data-theme="auto"` on its `<html>` to follow the system setting. In it, Action keeps its fill so white button text stays readable, and links use `--action-text`. The portal's tests check AA contrast for both sets.
+
+Use locally shipped DM Sans for UI and display (`fonts/`, loaded by `fonts.css`). Use IBM Plex Mono for commands, addresses, labels and numbers. Reserve italic Georgia for a short editorial emphasis in large marketing headings. Aim for 60–72px desktop hero type with tight tracking and 36–44px on phones. Use 16–19px body copy, at least 14px for controls and 11–13px for technical captions. Use sentence case, except for short technical labels.
 
 ## Layout and interaction
 
@@ -39,4 +44,4 @@ Use locally shipped DM Sans for UI and display. Use IBM Plex Mono for commands, 
 
 Use precise verbs like “Install agid”, “Link this machine” and “Move Cloud address”. Explain consequences near the action. Distinguish provider usage limits from the Free run allowance. Avoid unverified speed, savings, security and availability claims. Use technical language where it helps someone configure a tool.
 
-Before merging, check 360px, 768px and 1440px layouts, keyboard operation, reduced motion, browser back, refresh, validation, pending operations, failure recovery and a long machine name. Run the type checks, tests and Worker build from the README.
+Before merging, check 360px, 768px and 1440px layouts, keyboard operation, reduced motion, browser back, refresh, validation, pending operations, failure recovery and a long machine name. Run the type checks, tests and Worker build from `portal/README.md`.

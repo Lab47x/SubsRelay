@@ -1,12 +1,5 @@
-@import '@fontsource/ibm-plex-mono/latin-400.css';
-@import './brand.css';
-@font-face {
-  font-family: 'DM Sans Variable';
-  font-style: normal;
-  font-weight: 100 1000;
-  font-display: swap;
-  src: url('@fontsource-variable/dm-sans/files/dm-sans-latin-standard-normal.woff2') format('woff2');
-}
+@import '../../brand/fonts.css';
+@import '../../brand/tokens.css';
 * {
   box-sizing: border-box;
 }
@@ -59,7 +52,7 @@ em {
   font-family: var(--serif);
   font-weight: 400;
   letter-spacing: -0.055em;
-  color: #ef511b;
+  color: var(--signal-strong);
 }
 code,
 pre,
@@ -114,7 +107,7 @@ button:disabled {
   opacity: 0.58;
 }
 :focus-visible {
-  outline: 3px solid #226bc0;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 svg {
@@ -123,7 +116,7 @@ svg {
 }
 ::selection {
   color: var(--ink);
-  background: #ffd6c6;
+  background: var(--signal-tint-line);
 }
 .skip {
   position: fixed;
@@ -175,11 +168,11 @@ svg {
   background: var(--panel);
   min-height: 49px;
   padding: 0 22px;
-  border: 1px solid #dbd9d4;
+  border: 1px solid var(--line-strong);
   gap: 10px;
   box-shadow:
-    0 1px 2px #15120b0a,
-    inset 0 -2px 0 #18140c04;
+    0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, var(--shade) 2%, transparent);
   font-size: 15px;
   letter-spacing: -0.012em;
   font-weight: 600;
@@ -203,18 +196,18 @@ svg {
   color: white;
   border-color: var(--ink);
   box-shadow:
-    inset 0 1px 0 #ffffff20,
-    0 2px 3px #0001;
+    inset 0 1px 0 color-mix(in srgb, white 13%, transparent),
+    0 2px 3px color-mix(in srgb, var(--shade) 7%, transparent);
 }
 .button.primary {
-  background: linear-gradient(#d84008, #ce3905);
-  border-color: #da470f;
+  background: linear-gradient(var(--action-light), var(--action));
+  border-color: var(--action-light);
   color: white;
   box-shadow:
-    inset 0 1px 0 #ffffff55,
-    0 2px 3px #b6380320,
-    0 4px 12px #f7540e16;
-  text-shadow: 0 1px 1px #0002;
+    inset 0 1px 0 color-mix(in srgb, white 33%, transparent),
+    0 2px 3px color-mix(in srgb, var(--action) 13%, transparent),
+    0 4px 12px color-mix(in srgb, var(--signal) 9%, transparent);
+  text-shadow: 0 1px 1px color-mix(in srgb, var(--shade) 13%, transparent);
 }
 .button.danger {
   background: var(--danger);
@@ -251,21 +244,21 @@ svg {
   white-space: nowrap;
   font: 13px/1.4 var(--sans);
   border-radius: 6px;
-  background: #282828;
+  background: var(--ink-raised);
   color: white;
   padding: 5px 9px;
 }
 @media (hover: hover) {
   .button:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 3px 8px #15120b14;
+    box-shadow: 0 3px 8px color-mix(in srgb, var(--shade) 8%, transparent);
     filter: brightness(0.975);
   }
   .button.primary:hover:not(:disabled) {
-    background: #c43a08;
+    background: var(--action-hover);
   }
   .button.dark:hover {
-    background: #353535;
+    background: var(--ink-hover);
   }
   .textlink:hover,
   p a:hover,
@@ -277,7 +270,7 @@ svg {
   }
   .icon:hover,
   .copy:hover {
-    background: #918e8920;
+    background: color-mix(in srgb, var(--idle) 13%, transparent);
   }
 }
 .button:active:not(:disabled) {
@@ -290,10 +283,10 @@ svg {
 }
 .badge {
   padding: 4px 8px;
-  background: #fff1e9;
-  color: #a43608;
+  background: var(--signal-tint);
+  color: var(--signal-ink);
   line-height: 1.4;
-  border: 1px solid #ffdbc7;
+  border: 1px solid var(--signal-tint-line);
   border-radius: 6px;
   font-size: 11px;
   font-weight: 400;
@@ -303,8 +296,8 @@ svg {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #24b275;
-  box-shadow: 0 0 0 3px #24b27518;
+  background: var(--online);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--online) 9%, transparent);
   flex-shrink: 0;
 }
 .overline,
@@ -318,7 +311,7 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: #ac3b10;
+  color: var(--signal-ink);
   font-size: 12px;
   margin-bottom: 16px;
 }
@@ -345,8 +338,8 @@ select {
   width: 100%;
   height: 47px;
   padding: 0 13px;
-  border: 1px solid #cdcac4;
-  box-shadow: 0 1px 2px #00000008;
+  border: 1px solid var(--line-input);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 3%, transparent);
   border-radius: 9px;
   background: white;
   min-width: 0;
@@ -355,12 +348,12 @@ select {
 }
 input:focus,
 select:focus {
-  outline: 3px solid #ff591f25;
+  outline: 3px solid color-mix(in srgb, var(--signal) 15%, transparent);
   outline-offset: 0;
   border-color: var(--action);
 }
 input::placeholder {
-  color: #797976;
+  color: var(--quiet-soft);
 }
 label small {
   font-weight: 400;
@@ -374,7 +367,7 @@ label small {
   min-width: 0;
 }
 .stamp {
-  background: #ffebe0;
+  background: var(--signal-tint-strong);
   color: var(--action);
   width: 62px;
   height: 62px;
@@ -384,18 +377,18 @@ label small {
 .alert {
   font-size: 14px;
   line-height: 1.55;
-  border: 1px solid #b5e2d1;
+  border: 1px solid var(--success-line);
   border-radius: 10px;
   padding: 12px 16px;
-  color: #135b42;
-  background: #f1fdf8;
+  color: var(--success-ink);
+  background: var(--success-wash);
   overflow-wrap: anywhere;
   text-align: left;
 }
 .alert.bad {
-  color: #a8271e;
-  background: #fff6f3;
-  border-color: #efc6b8;
+  color: var(--danger);
+  background: var(--signal-wash);
+  border-color: var(--danger-line);
 }
 dialog {
   margin: auto;
@@ -404,10 +397,10 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 20px;
   color: var(--ink);
-  box-shadow: 0 20px 70px #0002;
+  box-shadow: 0 20px 70px color-mix(in srgb, var(--shade) 13%, transparent);
 }
 dialog::backdrop {
-  background: #19171565;
+  background: color-mix(in srgb, var(--shade) 40%, transparent);
   backdrop-filter: blur(4px);
 }
 body:has(dialog[open]) {

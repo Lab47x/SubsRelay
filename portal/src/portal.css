@@ -6,8 +6,8 @@
   justify-content: center;
   padding: 40px 20px;
   background:
-    radial-gradient(ellipse at 50% 20%, #fff0e5, transparent 70%),
-    radial-gradient(#e6e0d7 0.7px, transparent 0.9px) 0 0/18px 18px,
+    radial-gradient(ellipse at 50% 20%, var(--signal-tint), transparent 70%),
+    radial-gradient(var(--line) 0.7px, transparent 0.9px) 0 0/18px 18px,
     var(--paper);
 }
 .gate .panel {
@@ -72,10 +72,10 @@
 }
 .preview-note {
   font-size: 13px;
-  color: #804421;
+  color: var(--note-ink);
   padding: 10px 14px;
-  background: #fff2e4;
-  border: 1px solid #f2ddc6;
+  background: var(--signal-tint);
+  border: 1px solid var(--note-line);
   border-radius: 9px;
   margin-bottom: 20px;
 }
@@ -121,8 +121,8 @@
   border-radius: 50%;
   width: 36px;
   height: 36px;
-  background: #ffe7da;
-  color: #a4340c;
+  background: var(--signal-tint-strong);
+  color: var(--signal-ink);
   font-size: 13px;
 }
 .workspace {
@@ -144,11 +144,11 @@
   border-radius: 9px;
 }
 .workspace aside a[aria-current] {
-  background: #282827;
+  background: var(--ink-raised);
   color: white;
 }
 .workspace aside a:hover:not([aria-current]) {
-  background: #efede8;
+  background: var(--paper-hover);
   color: var(--ink);
 }
 .docs-out {
@@ -248,18 +248,18 @@
   color: var(--quiet);
 }
 .off .dot {
-  background: #929291;
+  background: var(--idle);
   box-shadow: none;
 }
 .cloud-label {
-  color: #ae3c0c;
+  color: var(--signal-ink);
 }
 .remove {
   color: var(--quiet);
 }
 .remove:hover {
   color: var(--danger);
-  background: #fff1eb;
+  background: var(--signal-tint);
 }
 .address-row {
   grid-column: 1/-1;
@@ -292,13 +292,13 @@ progress {
   width: 100%;
   height: 12px;
   border: 0;
-  background: #efede8;
+  background: var(--paper-hover);
   accent-color: var(--signal);
   border-radius: 8px;
   overflow: hidden;
 }
 progress::-webkit-progress-bar {
-  background: #efede8;
+  background: var(--paper-hover);
 }
 progress::-webkit-progress-value {
   background: var(--signal);

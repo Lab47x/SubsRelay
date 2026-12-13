@@ -1,5 +1,5 @@
 .topbar {
-  background: #fdfcf9;
+  background: var(--paper-raised);
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 4;
@@ -24,7 +24,7 @@
   font-size: 15px;
   letter-spacing: -0.015em;
   font-weight: 520;
-  color: #42413f;
+  color: var(--ink-soft);
   gap: 3px;
   min-height: 44px;
   align-content: center;
@@ -62,7 +62,7 @@
   margin-top: 48px;
 }
 .steps button {
-  color: #75716b;
+  color: var(--quiet-warm);
   padding: 20px 0;
   width: 100%;
   border-top: 1px solid var(--line);
@@ -106,19 +106,20 @@
   justify-content: center;
   min-width: 0;
   background:
-    radial-gradient(#69502a20 0.8px, transparent 1px) center/14px 14px,
-    #f9f7f1;
+    radial-gradient(color-mix(in srgb, var(--grid-dot) 13%, transparent) 0.8px, transparent 1px) center/14px
+      14px,
+    var(--paper-sunk);
   border: 1px solid var(--line);
   padding: 36px;
 }
 .example .textlink {
-  background: #f9f7f1;
+  background: var(--paper-sunk);
 }
 .config,
 .console {
   box-shadow:
-    0 12px 24px -12px #28242026,
-    0 3px 4px #2824200d;
+    0 12px 24px -12px color-mix(in srgb, var(--shade-warm) 15%, transparent),
+    0 3px 4px color-mix(in srgb, var(--shade-warm) 5%, transparent);
   border: 1px solid var(--line);
   border-radius: 14px;
   background: white;
@@ -149,9 +150,9 @@
   text-align: right;
 }
 .console {
-  background: #222224;
+  background: var(--console);
   color: white;
-  border-color: #181817;
+  border-color: var(--console-edge);
   padding: 0 0 20px;
 }
 .console-top,
@@ -164,10 +165,10 @@
 }
 .console-top {
   margin-bottom: 14px;
-  border-bottom: 1px solid #ffffff25;
+  border-bottom: 1px solid color-mix(in srgb, white 15%, transparent);
   padding: 12px 18px;
   gap: 4px;
-  color: #c2c1bd;
+  color: var(--console-text);
 }
 .console-top svg {
   margin-right: 10px;
@@ -178,7 +179,7 @@
   font-size: 14px;
 }
 .console-top button[aria-pressed='true'] {
-  background: #454546;
+  background: var(--console-active);
   color: white;
 }
 .codeblock {
@@ -187,7 +188,7 @@
   padding: 0 14px 0 22px;
 }
 .codeblock code span {
-  color: #ff9861;
+  color: var(--signal-glow);
 }
 .uses,
 .plans {
@@ -209,7 +210,7 @@
   transition: border-color 0.2s;
 }
 .uses > a:hover {
-  border-color: #f58b56;
+  border-color: var(--signal-soft);
 }
 .uses p {
   margin: 14px 0 25px;
@@ -244,7 +245,7 @@
   margin-top: 8px;
 }
 .points svg {
-  background: #fff1e8;
+  background: var(--signal-tint);
   color: var(--action);
   width: 44px;
   height: 44px;
@@ -352,8 +353,8 @@ footer a:not(.brand),
   font-size: 15px;
 }
 .plans article.highlight {
-  border: 1.5px solid #ff854c;
-  background: linear-gradient(#fff4eb, white 38%);
+  border: 1.5px solid var(--signal-soft);
+  background: linear-gradient(var(--signal-wash), white 38%);
 }
 .plans .button {
   width: 100%;
@@ -469,7 +470,7 @@ footer a:not(.brand),
     margin: 0;
     background: white;
     padding: 16px 28px 24px;
-    box-shadow: 0 16px 18px #0000000a;
+    box-shadow: 0 16px 18px color-mix(in srgb, var(--shade) 4%, transparent);
     border-block: 1px solid var(--line);
     gap: 6px;
   }

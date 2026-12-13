@@ -43,7 +43,7 @@ The first run opens a guided setup in the terminal:
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
 
-For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
 
 ## Use it from n8n (or anything OpenAI-compatible)
 
@@ -65,8 +65,29 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with tools, in the working folder) |
 | `codex`, `codex/<model>` | Your Codex CLI (an agent with tools, in the working folder) |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
+| `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
 
 `GET /v1/models` lists what the calling key may use.
+
+### Local models
+
+SubsRelay can offer the models of a model server on your machine or network, such as Ollama or LM Studio, under the same keys, limits and request log as everything else. Setup looks for Ollama (port 11434) and LM Studio (port 1234) and offers to add them; you can also manage them yourself:
+
+```sh
+agid sources find                                   # look for Ollama and LM Studio and add them
+agid sources add lab http://10.0.0.5:8000/v1        # any OpenAI-compatible server, as lab/<model>
+agid sources add lab http://10.0.0.5:8000/v1 --models qwen3:32b,llama3.3 --key-stdin < key.txt
+agid sources                                        # list them and check they answer
+agid sources remove lab
+```
+
+- The name you give a source is the prefix of its model ids (`lab/qwen3:32b`). Names are lowercase letters, digits and dashes; provider names such as `codex` are taken.
+- Requests pass through unchanged apart from the model name, so `tools`, `temperature` and streaming work as the server supports them. Usage shows the tokens the server reports, at $0.
+- Without `--models`, a source offers whatever the server lists (asked again at most every 30 seconds); with it, only those models.
+- `--key-stdin` reads an API key for servers that need one (it is kept in `secrets.json`).
+- Restart the server after adding or removing a source.
+- The default `readonly` and `workspace-write` profiles allow every model. `chat-only` allows only `openrouter/*`; add `"ollama/*"` (or your source's name) to its `models` to give such keys local models too.
+- In Docker, setup also looks on the host at `host.docker.internal` (the included `docker-compose.yml` maps that name on Linux too). Ollama listens only on 127.0.0.1 by default, which a container cannot reach; set `OLLAMA_HOST` to an address the container can reach, such as the Docker bridge (`172.17.0.1`). `0.0.0.0` works too, but also opens Ollama to your network without a password. For scripts, `AGID_PROVIDERS=ollama` (or `lmstudio`) adds a server setup finds, and `AGID_SOURCES=lab=http://10.0.0.5:8000/v1` adds any.
 
 ### API
 
@@ -169,6 +190,7 @@ agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link
 agid keys ...             create, list, rotate, revoke keys
 agid profiles             list profiles
+agid sources ...          local model sources: list, find, add, remove
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
 agid service ...          install, uninstall, status

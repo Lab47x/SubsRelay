@@ -235,14 +235,14 @@ func TestGrantSettingsFolders(t *testing.T) {
 		t.Errorf("DenyRead %v misses %s", g.DenyRead, settings)
 	}
 	codex := filepath.Join(settings, "codex")
-	for _, d := range []string{"tmp", "skills", "shell_snapshots"} {
+	for _, d := range []string{"tmp", "skills"} {
 		if !slices.Contains(g.AllowRead, filepath.Join(codex, d)) {
 			t.Errorf("AllowRead %v misses %s", g.AllowRead, d)
 		}
 	}
 	for _, d := range g.AllowRead {
-		if strings.HasSuffix(d, "auth.json") || d == codex {
-			t.Errorf("AllowRead reopens the sign-in: %s", d)
+		if strings.HasSuffix(d, "auth.json") || strings.HasSuffix(d, "shell_snapshots") || d == codex {
+			t.Errorf("AllowRead reopens the sign-in or the shell snapshots: %s", d)
 		}
 	}
 
@@ -259,6 +259,26 @@ func TestGrantSettingsFolders(t *testing.T) {
 		t.Errorf("DenyRead %v misses the custom settings folder", g.DenyRead)
 	}
 
+	// So is one elsewhere in the data folder, outside settings/.
+	cfg.Codex.SettingsDir = filepath.Join(l.data, "codex-home")
+	in := New(cfg, l.data)
+	g, err = in.Grant(cfg.Profiles["readonly"], "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inData := filepath.Join(RealPath(l.data), "codex-home")
+	if !slices.Contains(g.DenyRead, inData) {
+		t.Errorf("DenyRead %v misses a settings folder in the data folder outside settings/", g.DenyRead)
+	}
+	os.MkdirAll(inData, 0o700)
+	pol, prof = l.policy(inData)
+	pol.cfg.Codex.SettingsDir = inData
+	if _, err := pol.Grant(prof, inData, ""); err == nil {
+		t.Errorf("run folder %s was allowed", inData)
+	} else if k, _ := kindOf(err); k != HoldsData {
+		t.Errorf("run folder %s: %v", inData, err)
+	}
+
 	// No run folder may be a settings folder, sit inside one, or hold one.
 	os.MkdirAll(filepath.Join(settings, "codex"), 0o700)
 	os.MkdirAll(filepath.Join(l.home, ".claude-agid", "projects"), 0o700)
@@ -270,5 +290,27 @@ func TestGrantSettingsFolders(t *testing.T) {
 		} else if k, _ := kindOf(err); k != HoldsData {
 			t.Errorf("run folder %s: %v", folder, err)
 		}
+	}
+}
+
+// TestRunFolderNotInCLICopies checks that no run folder may be, sit in or
+// hold cli/, where SubsRelay's copies of the CLIs live, while the default
+// workspace stays allowed.
+func TestRunFolderNotInCLICopies(t *testing.T) {
+	l := newLayout(t)
+	cli := filepath.Join(l.data, "cli")
+	version := filepath.Join(cli, "codex", "0.180.0")
+	os.MkdirAll(version, 0o700)
+	for _, folder := range []string{cli, version} {
+		pol, prof := l.policy(folder)
+		if _, err := pol.Grant(prof, folder, ""); err == nil {
+			t.Errorf("run folder %s was allowed", folder)
+		} else if k, _ := kindOf(err); k != HoldsData {
+			t.Errorf("run folder %s: %v", folder, err)
+		}
+	}
+	pol, prof := l.policy()
+	if _, err := pol.Grant(prof, "", ""); err != nil {
+		t.Errorf("the default workspace was refused: %v", err)
 	}
 }

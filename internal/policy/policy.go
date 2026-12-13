@@ -217,8 +217,11 @@ func (p *Policy) Grant(prof config.Profile, folder, resumed string) (Grant, erro
 // folder.
 func (p *Policy) private() []string {
 	out := config.PrivatePaths(p.dataDir)
+	// settings/ is already on the list; a custom folder anywhere else, even
+	// elsewhere in the data folder, is added.
+	root := RealPath(config.SettingsRoot(p.dataDir))
 	for _, d := range []string{p.cfg.ClaudeSettingsDir(), p.cfg.CodexSettingsDir()} {
-		if d = RealPath(d); !Within(d, p.dataDir) {
+		if d = RealPath(d); !Within(d, root) {
 			out = append(out, d)
 		}
 	}
@@ -226,12 +229,13 @@ func (p *Policy) private() []string {
 }
 
 // codexHelpers are the folders in Codex's settings folder that its sandboxed
-// commands read: the helper programs Codex links there, its skills and its
-// shell snapshots. Everything else there, such as auth.json and the history
-// of other Runs, stays denied.
+// commands read: the helper programs Codex links there and its skills.
+// Everything else there, such as auth.json, the history of other Runs and
+// shell snapshots (which can hold the run's environment; runs turn them
+// off), stays denied.
 func (p *Policy) codexHelpers() []string {
 	dir := RealPath(p.cfg.CodexSettingsDir())
-	return []string{filepath.Join(dir, "tmp"), filepath.Join(dir, "skills"), filepath.Join(dir, "shell_snapshots")}
+	return []string{filepath.Join(dir, "tmp"), filepath.Join(dir, "skills")}
 }
 
 // AllowsModel reports whether a profile may use a model id. Profile entries
@@ -266,6 +270,15 @@ func (p *Policy) checkData(dir string) error {
 	for _, priv := range p.private() {
 		if Within(real, RealPath(priv)) || Within(RealPath(priv), real) {
 			return deny(HoldsData, "folder %s is or holds %s, where AgenticID keeps secrets or sign-ins; use another folder", dir, priv)
+		}
+	}
+	// SubsRelay's copies of the CLIs are not secret, so runs may read them,
+	// but a run that could write there could replace the program every
+	// later Run starts.
+	if p.dataDir != "" {
+		cli := RealPath(config.CLIRoot(p.dataDir))
+		if Within(real, cli) || Within(cli, real) {
+			return deny(HoldsData, "folder %s is or holds %s, where SubsRelay keeps the programs every Run starts; use another folder", dir, cli)
 		}
 	}
 	return nil

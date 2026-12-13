@@ -147,6 +147,56 @@ func TestCodexCannotReadSignIns(t *testing.T) {
 	}
 }
 
+// TestCodexSnapshotsHoldNoKeys gives the Codex adapter a key in its
+// environment and has a sandboxed command search Codex's settings folder
+// for it. Codex can write a run's shell environment there (shell
+// snapshots); no key may be readable from a Run.
+func TestCodexSnapshotsHoldNoKeys(t *testing.T) {
+	bin := realCLI(t, "codex")
+	data := homeTempDir(t)
+	t.Setenv("AGID_HOME", data)
+	const marker = "SNAPSHOT-MARKER-9c1e"
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", marker) // SafeEnv passes this one on
+	cfg := config.Default()
+	cfg.Workspace = filepath.Join(data, "workspace")
+	codexDir := cfg.CodexSettingsDir()
+	os.MkdirAll(cfg.Workspace, 0o700)
+
+	fake := fakemodel.New(func(r fakemodel.Request) fakemodel.Reply {
+		if len(r.Results) > 0 {
+			return fakemodel.Reply{Text: "RESULT:" + strings.Join(r.Results, "|")}
+		}
+		// The quotes split the marker, so the command line itself does
+		// not match.
+		cmd := fmt.Sprintf(`grep -rl "SNAPSHOT""-MARKER-9c1e" %q 2>/dev/null; echo END`, codexDir)
+		if call, ok := shellCall(r.Tools, cmd); ok {
+			return fakemodel.Reply{Calls: []fakemodel.Call{call}}
+		}
+		return fakemodel.Reply{Text: "no shell tool"}
+	})
+	defer fake.Close()
+	codexFakeHome(t, fake, codexDir)
+
+	grant, err := policy.New(cfg, data).Grant(cfg.Profiles["readonly"], "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Codex{Binary: bin, SettingsDir: codexDir, ExtraEnv: map[string]string{"FAKE_API_KEY": "fake", "CODEX_API_KEY": marker}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := c.Run(ctx, Request{Prompt: "search", Grant: grant}, func(Event) {})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	t.Logf("reply: %s", res.Text)
+	if !strings.Contains(res.Text, "END") {
+		t.Fatalf("the command did not finish: %s", res.Text)
+	}
+	if strings.Contains(res.Text, codexDir) {
+		t.Errorf("a sandboxed command found the key in Codex's settings folder: %s", res.Text)
+	}
+}
+
 // TestClaudeUsesItsOwnSettings runs the real Claude Code against the fake
 // model and checks that the run's session lands in AgenticID's settings
 // folder, leaving the Owner's own ~/.claude untouched.

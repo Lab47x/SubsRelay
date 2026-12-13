@@ -14,12 +14,12 @@ SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Do
 
 | Platform | Command |
 | --- | --- |
-| macOS, Linux | `curl -fsSL https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.sh \| sh` |
-| Windows (PowerShell) | `irm https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.ps1 \| iex` |
+| macOS, Linux | `curl -fsSL https://subsrelay.com/install.sh \| sh` |
+| Windows (PowerShell) | `irm https://subsrelay.com/install.ps1 \| iex` |
 | From source (Go 1.24+) | `go install github.com/lab47x/agenticid/cmd/agid@latest` |
 | Docker | see [Docker](#docker) |
 
-The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.
+The install scripts ask `https://subsrelay.com/download/latest` for the latest release, download its archive and check it against that release's `checksums.txt`, so they work once a `v*` tag has been released (see [Releases](#releases)). `AGID_VERSION=v1.2.3` installs a given release. A build from source does not need a SubsRelay account; release builds do.
 
 **Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
@@ -291,6 +291,16 @@ agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
 agid service ...          install, uninstall, status
 ```
+
+## Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`:
+
+1. It refuses to run unless the repository variable `AGID_ACCOUNT_KEYS` holds the machine service's public key (the `PUBLIC_KEY` line that `machine-service keygen` prints; several keys may be separated by commas while rotating). GoReleaser builds every platform with that key and `AGID_ACCOUNT_SERVICE` (default `https://machines.subsrelay.com`), so release builds hold runs to a plan. The workflow checks the key is in the Linux build.
+2. It uploads the archives and `checksums.txt` to the R2 bucket the site serves downloads from (`vars.DOWNLOADS_BUCKET`, default `subsrelay-downloads`) as `releases/<tag>/<file>`, then `install.sh` and `install.ps1`, then `latest`, last, so `latest` never names a release that is not all there. It needs the secrets `CLOUDFLARE_API_TOKEN` (with R2 edit permission) and `CLOUDFLARE_ACCOUNT_ID`. A pre-release tag such as `v1.2.3-rc.1` is uploaded but does not become `latest`.
+3. It builds the Docker image with the same key.
+
+The site (`portal/server/downloads.ts`) serves `/install.sh`, `/install.ps1`, `/download/latest` and `/download/<tag>/<file>` from that bucket.
 
 ## Development
 

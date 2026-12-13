@@ -7,6 +7,7 @@ import { connect, limit, reject, type Env, type Identity } from './core'
 import { createProfile, device, profile, redeem, sessionState } from './accounts'
 import { processMail, recover } from './mail'
 import { billing, webhook } from './billing'
+import { download } from './downloads'
 import { accountPaths, isPage, nameError } from '../src/shared'
 
 const app = new Hono<{ Bindings: Env }>()
@@ -166,12 +167,8 @@ app.get('*', async (c) => {
     return asset('/app.html')
   }
   if (portal) return c.redirect(env.SITE_ORIGIN + path)
-  if (path === '/install.sh' || path === '/install.ps1') {
-    const link = path.endsWith('.sh') ? env.INSTALL_SH_URL : env.INSTALL_PS1_URL
-    if (!link || !link.startsWith('https://'))
-      return c.text('The agid installer has not been published yet.', 503)
-    return c.redirect(link, 302)
-  }
+  const file = await download(env.DOWNLOADS, path)
+  if (file) return file
   if (!isPage(path)) return c.html(await (await asset('/app.html')).text(), 404)
   const page = await asset((path === '/' ? '/index' : path) + '.html')
   if (both)

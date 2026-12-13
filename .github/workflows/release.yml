@@ -5,10 +5,22 @@ on:
 permissions:
   contents: write
   packages: write
+env:
+  # The machine service's public key (`machine-service keygen` prints it as PUBLIC_KEY). Release
+  # builds trust only this key, so they hold Runs to the Plan it signs. It is public: a repository
+  # variable, not a secret.
+  AGID_ACCOUNT_KEYS: ${{ vars.AGID_ACCOUNT_KEYS }}
+  AGID_ACCOUNT_SERVICE: ${{ vars.AGID_ACCOUNT_SERVICE || 'https://machines.subsrelay.com' }}
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Require the machine service key
+        run: |
+          if [ -z "$AGID_ACCOUNT_KEYS" ]; then
+            echo "::error::Set the repository variable AGID_ACCOUNT_KEYS to the PUBLIC_KEY that machine-service keygen printed. Without it this release would not hold runs to a plan."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -20,7 +32,39 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check that the build carries the key
+        run: |
+          bin=$(find dist -path '*linux_amd64*' -name agid -type f | head -1)
+          grep -qaF "$AGID_ACCOUNT_KEYS" "$bin" || { echo "::error::$bin does not carry AGID_ACCOUNT_KEYS"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Publish to the R2 bucket the site serves downloads from (portal/server/downloads.ts):
+      # releases/<tag>/<file>, then the installers, then `latest` last, so it never names a release
+      # that is not fully there. A pre-release tag (v1.2.3-rc.1) is uploaded but does not become latest.
+      - name: Publish downloads
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET: ${{ vars.DOWNLOADS_BUCKET || 'subsrelay-downloads' }}
+          TAG: ${{ github.ref_name }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set the CLOUDFLARE_API_TOKEN (R2 edit) and CLOUDFLARE_ACCOUNT_ID secrets to publish downloads."
+            exit 1
+          fi
+          put() { npx --yes wrangler@4.173.1 r2 object put "$BUCKET/$1" --file "$2" --content-type "$3" --remote; }
+          for f in dist/agid_*.tar.gz; do put "releases/$TAG/$(basename "$f")" "$f" application/gzip; done
+          for f in dist/agid_*.zip; do put "releases/$TAG/$(basename "$f")" "$f" application/zip; done
+          put "releases/$TAG/checksums.txt" dist/checksums.txt "text/plain; charset=utf-8"
+          case "$TAG" in *-*) echo "Pre-release: latest is unchanged."; exit 0;; esac
+          put install.sh scripts/install.sh "text/plain; charset=utf-8"
+          put install.ps1 scripts/install.ps1 "text/plain; charset=utf-8"
+          printf '%s\n' "$TAG" > latest.txt
+          put latest latest.txt "text/plain; charset=utf-8"
   image:
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +79,10 @@ jobs:
         with:
           push: true
           platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ github.ref_name }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            ACCOUNT_KEYS=${{ env.AGID_ACCOUNT_KEYS }}
+            ACCOUNT_SERVICE=${{ env.AGID_ACCOUNT_SERVICE }}
           tags: |
             ghcr.io/lab47x/agenticid:${{ github.ref_name }}
             ghcr.io/lab47x/agenticid:latest

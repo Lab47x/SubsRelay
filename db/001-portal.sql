@@ -71,18 +71,18 @@ create table commands (
   id uuid primary key default gen_random_uuid(), user_id text not null references profiles on delete cascade,
   kind text not null check(kind in ('approve','remove','assign','move','revoke_all')),
   machine_id uuid, source_id uuid, ticket uuid unique, created_at timestamptz not null default now(),
-  not_before timestamptz not null default now(), canceled_at timestamptz,
+  canceled_at timestamptz,
   check ((kind='approve')=(ticket is not null)),
   check ((kind in ('remove','assign','move'))=(machine_id is not null)),
   check ((kind='move')=(source_id is not null)),
-  check (kind<>'move' or (machine_id<>source_id and not_before>=created_at+interval '1 hour'))
+  check (kind<>'move' or machine_id<>source_id)
 );
 create index commands_user on commands (user_id,kind,created_at);
-create index commands_ready on commands (not_before) where canceled_at is null;
+create index commands_ready on commands (created_at) where canceled_at is null;
 create table mail_queue (
   id uuid primary key default gen_random_uuid(), event_key text unique not null,
   user_id text not null references profiles on delete cascade,
-  kind text not null check(kind in ('welcome','linked','moving','moved')),
+  kind text not null check(kind in ('welcome','linked','moved')),
   machine_id uuid, machine_name text, token_hash text unique, expires_at timestamptz,
   next_attempt timestamptz not null default now(), sent_at timestamptz, consumed_at timestamptz,
   check ((kind='welcome')=(machine_id is null))

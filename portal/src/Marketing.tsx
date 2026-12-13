@@ -365,8 +365,8 @@ const questions = [
     'No. Unlimited removes SubsRelay’s monthly run cap. Each provider still applies its own limits and rules.',
   ],
   [
-    'Why does moving a Cloud address take an hour?',
-    'The delay gives you time to spot an unexpected change. We email you when a move is requested. Use the security link to unlink the destination machine and stop the move.',
+    'Why can’t I move a Cloud address to a new machine right away?',
+    'A Cloud address can move only to a machine linked to your account for at least an hour. We email you whenever a machine is linked, so the hour gives you time to remove one you don’t recognize before it can take your address.',
   ],
 ]
 function FAQ({ standalone = false }: { standalone?: boolean }) {
@@ -661,7 +661,8 @@ function Docs({ install = false }: { install?: boolean }) {
             <p>
               Use your <a href={portal('/cloud')}>invite code</a> and choose Cloud or Business. Assign a
               linked machine under Machines, then replace the local base URL in your remote app with the HTTPS
-              address shown there. Keep the machine awake. Moving an existing address takes at least one hour.
+              address shown there. Keep the machine awake. An address can move to another machine once that
+              machine has been linked for an hour.
             </p>
             <a href="/waitlist" className="button dark">
               Join the waitlist <ArrowRight size={16} />

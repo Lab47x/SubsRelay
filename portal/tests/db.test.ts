@@ -41,12 +41,13 @@ async function count(source: string) {
 }
 before(async () => {
   for (const name of ['001-portal', '002-relay-contract', '003-bridge'])
-    await db.exec(await readFile('db/' + name + '.sql', 'utf8'))
+    await db.exec(await readFile('../db/' + name + '.sql', 'utf8'))
   await db.exec(`insert into "user"(id,email,name) values ('alice','alice@example.com','Alice'),('bob','bob@example.com','Bob');
     insert into "session"(id,"userId",token,"expiresAt") values('s1','alice','x',now()+interval '1 day');
-    insert into relay.machines(id,user_id,name,platform,online,last_seen,cloud_label) values
-    ('${one}','alice','Work','Linux',true,now(),'alice-0101'),('${two}','alice','Home','Linux',true,now(),null),
-    ('${other}','bob','Other','Linux',true,now(),null);`)
+    insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at,cloud_label) values
+    ('${one}','alice','Work','Linux',true,now(),now()-interval '30 days','alice-0101'),
+    ('${two}','alice','Home','Linux',true,now(),now()-interval '2 days',null),
+    ('${other}','bob','Other','Linux',true,now(),now()-interval '2 days',null);`)
 })
 after(() => db.close())
 
@@ -119,17 +120,37 @@ test('device approval consumes one ticket and leaves the Go rows untouched', asy
   assert.equal((await count('relay.machines')).n, 3)
   assert.equal((await count("ready_commands where kind='approve'")).n, 1)
 })
-test('a move cannot target another account or bypass the one-hour delay', async () => {
+test('a move cannot target another account or a machine linked less than an hour ago', async () => {
   const p = await profile(sql, id)
   await assert.rejects(device(sql, env, p, '/move', { id: other, from: one }), /unavailable/)
   await assert.rejects(device(sql, env, p, '/move', { id: two }), /Choose/)
+  await sql`update relay.machines set linked_at=now()-interval '59 minutes' where id=${two}`
+  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /less than an hour/)
+  await sql`update relay.machines set linked_at=now()-interval '2 days' where id=${two}`
   await device(sql, env, p, '/move', { id: two, from: one })
-  assert.equal((await count("pending_commands where kind='move'")).n, 1)
-  assert.equal((await count("ready_commands where kind='move'")).n, 0)
-  await assert.rejects(sql`update commands set not_before=now() where kind='move'`, /check constraint/)
-  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /Wait/)
-  await sql`update commands set created_at=now()-interval '61 minutes',not_before=now()-interval '1 minute' where kind='move'`
   assert.equal((await count("ready_commands where kind='move'")).n, 1)
+  // Go only sees a move once its target has been linked for an hour, even if a command slips through.
+  await sql`update relay.machines set linked_at=now() where id=${two}`
+  assert.equal((await count("ready_commands where kind='move'")).n, 0)
+  await sql`update relay.machines set linked_at=now()-interval '2 days' where id=${two}`
+  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /Wait/)
+  await assert.rejects(sql`update commands set source_id=machine_id where kind='move'`, /check constraint/)
+})
+test('Cloud labels are a username or machine.username, as ADR 0005 says', async () => {
+  for (const label of ['studio.alice-0101', 'a1.alice-0101'])
+    await sql`update relay.machines set cloud_label=${label} where id=${other}`
+  for (const label of [
+    'a.b.alice-0101',
+    '.alice-0101',
+    'studio..alice-0101',
+    '-x.alice-0101',
+    'Studio.alice-0101',
+  ])
+    await assert.rejects(
+      sql`update relay.machines set cloud_label=${label} where id=${other}`,
+      /check constraint/,
+    )
+  await sql`update relay.machines set cloud_label=null where id=${other}`
 })
 test('authenticator enrollment, session binding and replay prevention', async () => {
   const { secret } = await startMfa(sql, env, id)
@@ -150,9 +171,12 @@ test('security links revoke sessions, issue a denial, cancel pending moves and c
     outbox.push(JSON.parse(opts.body))
     return new Response('{}')
   })
+  // Go confirms the earlier link approval as machine two, which also has a move pending.
+  const [approve] = await sql`select id from commands where kind='approve'`
+  await sql`insert into relay.receipts(command_id,successful,machine_id) values(${approve.id},true,${two})`
   await processMail(sql, env)
   await processMail(sql, env)
-  const notices = outbox.filter((m) => m.subject === 'Cloud address move requested')
+  const notices = outbox.filter((m) => m.subject === 'New machine linked')
   assert.equal(notices.length, 1)
   const token = notices[0].text.split('#').at(-1)!
   await recover(sql, token)

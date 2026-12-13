@@ -7,7 +7,7 @@ if (process.argv.includes('--with-relay-contract')) files.splice(1, 0, '002-rela
 try {
   await db`create table if not exists portal_migrations(name text primary key, installed_at timestamptz default now())`
   for (const name of files) {
-    const source = await readFile(new URL('../db/' + name, import.meta.url), 'utf8')
+    const source = await readFile(new URL('../../db/' + name, import.meta.url), 'utf8')
     await db.begin(async (tx) => {
       const marker =
         await tx`insert into portal_migrations(name) values(${name}) on conflict do nothing returning name`

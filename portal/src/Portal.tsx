@@ -248,8 +248,8 @@ function Machines({ a, refresh }: Props) {
       {action.alerts}
       {a.moves.map((m) => (
         <div className="alert" key={m.target}>
-          Cloud transfer to {a.machines.find((t) => t.id === m.target)?.name} pending. Earliest activation is{' '}
-          {date(m.after)}.
+          Moving the Cloud address to {a.machines.find((t) => t.id === m.target)?.name}. It moves as soon as
+          the machine service confirms.
         </div>
       ))}
       <div className="panel machine-list">
@@ -265,6 +265,9 @@ function Machines({ a, refresh }: Props) {
         ) : (
           a.machines.map((m) => {
             const Icon = m.platform.toLowerCase().includes('linux') ? Server : Laptop
+            // A Cloud address only moves to a machine linked at least an hour.
+            const settles = Date.parse(m.linkedAt) + 3600000
+            const waiting = full && settles > Date.now()
             return (
               <article className="machine" key={m.id}>
                 <div className="machine-head">
@@ -296,11 +299,19 @@ function Machines({ a, refresh }: Props) {
                         </span>
                       ) : (
                         hasCloud(a.plan) &&
-                        !a.moves.length && (
+                        !a.moves.length &&
+                        (waiting ? (
+                          <small>
+                            Cloud can move here after{' '}
+                            <time dateTime={new Date(settles).toISOString()}>
+                              {date(new Date(settles).toISOString())}
+                            </time>
+                          </small>
+                        ) : (
                           <button className="button small" onClick={() => open('move', m)}>
                             {full ? 'Move Cloud here' : 'Assign Cloud'}
                           </button>
-                        )
+                        ))
                       )}
                       <button
                         className="icon remove"
@@ -387,7 +398,9 @@ function Machines({ a, refresh }: Props) {
                   action.setNotice(
                     modal.kind === 'remove'
                       ? 'Removal requested.'
-                      : 'Cloud assignment requested. Check your email for a security link.',
+                      : full
+                        ? 'Move requested. We’ll email you when the address has moved.'
+                        : 'Cloud assignment requested.',
                   )
                 }),
               )}
@@ -404,7 +417,7 @@ function Machines({ a, refresh }: Props) {
                     {full ? 'Move an existing address to' : 'Assign a Cloud address to'}{' '}
                     <strong>{target?.name}</strong>?{' '}
                     {full
-                      ? 'The current machine keeps it for one hour. You’ll receive an email to stop an unexpected move.'
+                      ? 'It moves as soon as the machine service confirms, and the current machine stops receiving Cloud requests. We’ll email you when it has moved.'
                       : 'The address will be available after the machine service confirms it.'}
                   </p>
                   {full && (
@@ -427,7 +440,7 @@ function Machines({ a, refresh }: Props) {
                 className={'button ' + (modal.kind === 'remove' ? 'danger' : 'primary')}
                 disabled={dialog.busy}
               >
-                {modal.kind === 'remove' ? 'Remove machine' : full ? 'Schedule move' : 'Assign Cloud'}
+                {modal.kind === 'remove' ? 'Remove machine' : full ? 'Move Cloud address' : 'Assign Cloud'}
               </button>
               <button type="button" className="button" onClick={close}>
                 Cancel
@@ -600,8 +613,8 @@ function CloudAccess({ a, refresh }: Props) {
         {hasCloud(a.plan) ? (
           <>
             <p>
-              Assign up to {a.seats} {a.seats === 1 ? 'machine' : 'machines'} on your current plan. Moving an
-              address takes at least one hour.
+              Assign up to {a.seats} {a.seats === 1 ? 'machine' : 'machines'} on your current plan. An address
+              can move only to a machine linked at least an hour ago.
             </p>
             <a className="button dark" href="/machines">
               Manage Cloud machines

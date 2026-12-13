@@ -1,6 +1,6 @@
 # Shared Postgres contract
 
-This proposal separates the account control plane from the machine service. All references to a user across services use the opaque Better Auth user ID. Keep the Go service, hostnames, certificate issuance, DNS, traffic encryption and device token endpoints in the machine project.
+This contract separates the account control plane from the machine service, as [ADR 0011](../docs/adr/0011-the-portal-and-the-machine-service-meet-only-in-postgres.md) records. The SQL files here are the one migration series both sides run against; the portal's `npm run db:migrate` applies them. All references to a user across services use the opaque Better Auth user ID. Keep the Go service, hostnames, certificate issuance, DNS, traffic encryption and device token endpoints in the machine project.
 
 | Owner | Relations | Purpose |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ This proposal separates the account control plane from the machine service. All 
 | Portal | `profiles`, `released_handles`, `mfa_sessions` | Plan, handle reservation and session assurance |
 | Portal | `waitlist`, `invitations`, `processed_events` | Cloud eligibility and Stripe deduplication |
 | Portal | `commands`, `mail_queue`, `request_limits` | User approvals, notification outbox and abuse limits |
-| Go | `relay.machines` | Safe machine summary with online flag, last check-in and optional Cloud label |
+| Go | `relay.machines` | Safe machine summary with online flag, last check-in, link time and optional Cloud label |
 | Go | `relay.monthly_usage` | Aggregate monthly runs keyed by user and first UTC day |
 | Go | `relay.link_tickets` | Short-lived browser challenge projection with no token material |
 | Go | `relay.receipts` | Terminal outcome of a command, including the linked machine ID on approval |
@@ -41,11 +41,11 @@ The Go role owns the relay tables. It has no need for identity emails, auth sess
 
 ## Cloud assignment and moves
 
-- Read `ready_commands` for work. It excludes canceled and future requests. `pending_commands` is portal-only so the UI can show the requested change. Use command IDs as idempotency keys. Serialize concurrent actions against the same account and recheck cancellation and denials before commit.
-- `assign` is for a never-assigned slot. A `move` identifies a source and a target owned by the same user. The check constraint requires at least 3,600 seconds between creation and eligibility. Keep the previous route until activation. Never implement a move as a fresh assignment after unlink, cancellation or plan changes. Go must retain assignment history per address, refuse early rebindings and apply the same waiting period to any reuse on a different machine. Return the effective label through `relay.machines.cloud_label`.
-- Enforce a single Cloud address on Cloud and at most one per paid person on Business. The first address uses the assigned username. Additional seat labels are allocated by Go on the unrelated Cloud domain. On downgrades enforce current entitlements immediately, including one linked machine on Free. Share the configured UTC run allowance with the Go service. The portal does not enforce model calls.
+- Read `ready_commands` for work. It excludes canceled requests and moves whose target was linked less than an hour ago. `pending_commands` is portal-only so the UI can show the requested change. Use command IDs as idempotency keys. Serialize concurrent actions against the same account and recheck cancellation and denials before commit.
+- `assign` is for a never-assigned slot and takes effect as soon as Go applies it. A `move` identifies a source and a target owned by the same user, and is also applied at once, but only to a target linked at least an hour (`relay.machines.linked_at`). The portal refuses earlier moves and `ready_commands` hides them; Go must check again inside its transaction. Keep the previous route until the move is applied. Never implement a move as a fresh assignment after unlink, cancellation or plan changes. Go must retain assignment history per address and treat any reuse of an address on a different machine as a move, with the same one-hour rule. Return the effective label through `relay.machines.cloud_label`.
+- Enforce a single Cloud address on Cloud and at most one per paid person on Business. The first address is the username (`abu-4821`). Further addresses are `<machine>.<username>` (`studio.abu-4821`), as ADR 0005 says; Go picks the machine label and keeps labels unique. On downgrades enforce current entitlements immediately, including one linked machine on Free. Share the configured UTC run allowance with the Go service. The portal does not enforce model calls.
 - Go should maintain encrypted tunnels, verify machine ownership and maintain unique labels. The web project never configures DNS or certificates and never receives inference traffic. Publish only the four projections above. Never expose client keys, prompts, model credentials or provider login material.
-- The Worker sends the request alert when a transfer is scheduled and generates completion alerts from successful receipts. Keep receipts for deduplication while corresponding commands exist. A failed receipt must leave the existing assignment unchanged. Monitor failed receipts and unsent email rows.
+- The Worker generates link and move alerts from successful receipts. Keep receipts for deduplication while corresponding commands exist. A failed receipt must leave the existing assignment unchanged. Monitor failed receipts and unsent email rows.
 
 ## Account and billing invariants
 

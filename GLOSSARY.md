@@ -87,7 +87,7 @@ The **Operator**'s server that passes encrypted traffic between **Client program
 _Avoid_: tunnel, proxy, gateway
 
 **Address**:
-The public name a **Cloud** **Machine** is reached at: a name the **Owner** picks plus four random digits, such as `abu-4821` under the cloud domain.
+The public name a **Cloud** **Machine** is reached at: a name the **Owner** picks plus four random digits, such as `abu-4821` under the cloud domain. Further Cloud Machines on the same **Account** add their own name in front, such as `studio.abu-4821`.
 _Avoid_: subdomain, URL, endpoint, hostname
 
 ### Keys

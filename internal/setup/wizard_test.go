@@ -2,14 +2,15 @@ package setup
 
 import (
 	"context"
+	"io"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
-	"os"
-	"runtime"
 )
 
 // TestNonInteractiveRefusesParentWorkspace checks that setup refuses an
@@ -171,10 +172,12 @@ func TestNonInteractiveAntigravity(t *testing.T) {
 	os.WriteFile(agy, []byte(script), 0o755)
 	findSources = func(context.Context) []provider.FoundSource { return nil }
 	t.Cleanup(func() { findSources = provider.FindSources })
+	var printed string // what the last run printed
 	run := func(providers, goos string) (*config.Config, error) {
 		t.Setenv("AGID_PROVIDERS", providers)
 		w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}, goos: goos}
-		err := w.runNonInteractive()
+		var err error
+		printed = captureStdout(t, func() { err = w.runNonInteractive() })
 		cfg, _ := config.Load()
 		return cfg, err
 	}
@@ -182,6 +185,9 @@ func TestNonInteractiveAntigravity(t *testing.T) {
 	// Signed out: it stays off, and setup says how to sign in.
 	if _, err := run("antigravity", "linux"); err == nil || !strings.Contains(err.Error(), "agid login antigravity") {
 		t.Fatalf("signed out: %v", err)
+	}
+	if !strings.Contains(printed, "sign in for SubsRelay with `agid login antigravity`") {
+		t.Fatalf("signed out: no sign-in hint in %q", printed)
 	}
 
 	os.WriteFile(signedIn, nil, 0o600)
@@ -205,4 +211,25 @@ func TestNonInteractiveAntigravity(t *testing.T) {
 	if _, err := run("", "darwin"); err == nil || !strings.Contains(err.Error(), "no provider is ready") {
 		t.Fatalf("macOS default: %v", err)
 	}
+}
+
+// captureStdout returns what fn prints to standard output.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	defer func() { os.Stdout = old }()
+	fn()
+	w.Close()
+	os.Stdout = old
+	return <-done
 }

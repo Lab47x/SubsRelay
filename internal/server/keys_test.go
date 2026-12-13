@@ -69,7 +69,8 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 		p.ClaudeAllowedTools = append(p.ClaudeAllowedTools[:len(p.ClaudeAllowedTools):len(p.ClaudeAllowedTools)], "Bash(git:*)")
 		c.Profiles["shell"] = p
 	})
-	e.srv.Providers.Use(provider.NameCodex, &fakeAgent{})
+	e.srv.Providers.Use(provider.NameCodex, &fakeToolAgent{})
+	e.srv.Providers.Use(provider.NameClaude, &fakeToolAgent{})
 	cloud := httptest.NewServer(e.srv.CloudHandler())
 	t.Cleanup(cloud.Close)
 	issue := func(profile string, scope keys.Scope) string {
@@ -79,8 +80,8 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 		}
 		return full
 	}
-	chat := func(base, key, model string) (int, string) {
-		b, _ := json.Marshal(map[string]any{"model": model, "messages": msgs("user", "hi")})
+	send := func(base, key string, body map[string]any) (int, map[string]any) {
+		b, _ := json.Marshal(body)
 		req, _ := http.NewRequest("POST", base+"/v1/chat/completions", bytes.NewReader(b))
 		if base == cloud.URL {
 			req.Host = "abu-4821.example.app" // Cloud requests name the Owner's address
@@ -90,10 +91,13 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := decode(t, r)
+		return r.StatusCode, decode(t, r)
+	}
+	chat := func(base, key, model string) (int, string) {
+		code, m := send(base, key, map[string]any{"model": model, "messages": msgs("user", "hi")})
 		errObj, _ := m["error"].(map[string]any)
 		msg, _ := errObj["message"].(string)
-		return r.StatusCode, msg
+		return code, msg
 	}
 	models := func(key string) string {
 		r := e.do("GET", "/v1/models", key, nil, nil)
@@ -115,7 +119,7 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 		want             int
 		says             string
 	}{
-		{"global readonly codex", globalRO, "codex", 403, "Global keys cannot use Codex"},
+		{"global readonly codex", globalRO, "codex", 403, "Global keys cannot use Codex (\"codex\") without client tools"},
 		{"global readonly codex model", globalRO, "codex/gpt-5.5", 403, "Global keys cannot use Codex"},
 		{"global readonly claude", globalRO, "claude-code", 200, ""},
 		{"global readonly chat-only", globalRO, "openrouter/google/gemini-2.5-pro", 200, ""},
@@ -133,6 +137,31 @@ func TestGlobalKeysStayOffTheDisk(t *testing.T) {
 			}
 		}
 	}
+
+	// Client-tool Runs offer the model only the caller's tools, so a global
+	// key may start them, and send their results, on any agent model.
+	for _, c := range []struct{ key, model string }{
+		{globalRO, "codex"}, {globalShell, "codex/gpt-5.5"}, {globalShell, "claude-code"},
+	} {
+		for _, base := range []string{e.ts.URL, cloud.URL} {
+			user := map[string]any{"role": "user", "content": "Weather?"}
+			code, m := send(base, c.key, map[string]any{"model": c.model, "tools": weatherTools, "messages": []any{user}})
+			if code != 200 {
+				t.Fatalf("tools on %s via %s: %d %v", c.model, base, code, m)
+			}
+			_, asked, calls := toolCallsOf(t, m)
+			callID := calls[0].(map[string]any)["id"].(string)
+			result := map[string]any{"role": "tool", "tool_call_id": callID, "content": "sunny"}
+			code, m = send(base, c.key, map[string]any{"model": c.model, "messages": []any{user, asked, result}})
+			if code != 200 {
+				t.Fatalf("tool result on %s via %s: %d %v", c.model, base, code, m)
+			}
+			if _, msg, _ := toolCallsOf(t, m); msg["content"] != "It is sunny." {
+				t.Errorf("tool result on %s via %s: %v", c.model, base, msg)
+			}
+		}
+	}
+
 	if got := models(globalRO); strings.Contains(got, "codex") || !strings.Contains(got, "claude-code") {
 		t.Errorf("global readonly key lists %s", got)
 	}

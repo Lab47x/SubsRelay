@@ -185,6 +185,16 @@ func hasTools(req ChatRequest) bool {
 	return t != "" && t != "null" && t != "[]"
 }
 
+// usesClientTools reports whether a request is served as a client-tool Run:
+// it offers tools, or it sends the results of tool calls.
+func usesClientTools(req ChatRequest) bool {
+	if hasTools(req) {
+		return true
+	}
+	_, convo := splitMessages(req.Messages)
+	return len(convo) > 0 && isToolResult(convo[len(convo)-1])
+}
+
 // isToolResult reports whether m carries a client tool's result.
 func isToolResult(m ChatMessage) bool { return m.Role == "tool" || m.Role == "function" }
 

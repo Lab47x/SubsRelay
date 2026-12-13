@@ -1,0 +1,17 @@
+:root {
+  --paper: #fcfbf8;
+  --panel: #fff;
+  --ink: #1c1c1c;
+  --quiet: #626262;
+  --line: #e3e1db;
+  --signal: #ff591f;
+  --action: #ce3905;
+  --success: #08744f;
+  --danger: #b02d24;
+  --sans: 'DM Sans Variable', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --serif: Georgia, 'Times New Roman', serif;
+  --wrap: 1180px;
+  --shadow: 0 2px 4px #29231b06, 0 8px 28px #34281308;
+  --radius: 16px;
+}

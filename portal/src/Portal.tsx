@@ -1,0 +1,762 @@
+import { useState, useEffect, useCallback } from 'react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChartNoAxesColumn,
+  Check,
+  Cloud,
+  CreditCard,
+  Laptop,
+  LockKeyhole,
+  LogOut,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
+import { Brand, CopyButton, Alert, Modal, web } from './ui'
+import { plans, planNames, hasCloud, type Account, type Machine, type State, type Plan } from './shared'
+import { request, preview } from './client'
+import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
+import './portal.css'
+
+const routes = [
+  ['/machines', 'Machines', Monitor],
+  ['/usage', 'Usage', ChartNoAxesColumn],
+  ['/cloud', 'Cloud', Cloud],
+  ['/billing', 'Billing', CreditCard],
+  ['/security', 'Security', ShieldCheck],
+] as const
+type Props = { a: Account; refresh: () => Promise<void> }
+const params = () => new URLSearchParams(location.search)
+const date = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const address = (a: Account, m: Machine) => 'https://' + (m.label || a.handle) + '.' + a.cloudDomain + '/v1'
+
+export function Portal({ path }: { path: string }) {
+  const [state, setState] = useState<State>(),
+    [error, setError] = useState('')
+  const action = useAction()
+  const refresh = useCallback(async () => {
+    try {
+      setState(await request<State>('/session'))
+      setError('')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [])
+  useEffect(() => {
+    if (path !== '/recover') void refresh()
+  }, [refresh, path])
+  useEffect(() => {
+    if (state?.stage !== 'active') return
+    if (['/sign-in', '/sign-up'].includes(path)) location.replace(destination(path))
+    const id = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 30000)
+    return () => clearInterval(id)
+  }, [state?.stage, path, refresh])
+  if (path === '/recover') return <Recover />
+  if (path === '/reset' || path === '/forgot' || state?.stage === 'guest') return <Entry path={path} />
+  if (!state || error)
+    return (
+      <Gate title={error ? 'Portal unavailable' : 'Opening your portal…'}>
+        {error && (
+          <div className="stack">
+            <Alert error={error} />
+            <button className="button" onClick={refresh}>
+              Try again
+            </button>
+          </div>
+        )}
+      </Gate>
+    )
+  if (state.stage !== 'active')
+    return <Finish path={path} proposed={state.proposed} challenge={state.stage === 'challenge'} />
+  const a = state.account,
+    props = { a, refresh }
+  if (path === '/device') return <Device {...props} />
+  const current = routes.find(([p]) => p === path)
+  if (!current)
+    return (
+      <Gate title="Opening your portal…">
+        <span />
+      </Gate>
+    )
+  return (
+    <div className="portal">
+      <header>
+        <div className="wrap">
+          <Brand />
+          <span className="portal-label">Portal</span>
+          <div className="who">
+            <span className="avatar">{a.handle.slice(0, 2).toUpperCase()}</span>
+            {a.handle}
+          </div>
+          <button
+            className="icon"
+            title="Sign out"
+            aria-label="Sign out"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await request('/auth/sign-out', {})
+                location.assign('/sign-in')
+              })
+            }
+          >
+            <LogOut size={18} />
+          </button>
+        </div>
+      </header>
+      <div className="workspace wrap">
+        <aside>
+          <nav aria-label="Portal">
+            {routes.map(([url, title, Icon]) => (
+              <a key={url} href={url} aria-current={url === path ? 'page' : undefined}>
+                <Icon size={18} />
+                {title}
+              </a>
+            ))}
+          </nav>
+          <a className="docs-out" href={web('/docs')}>
+            Documentation <ArrowUpRight size={15} />
+          </a>
+        </aside>
+        <main>
+          {preview && (
+            <div className="preview-note">
+              Local demo · Changes stay in this browser. No payments or email.
+            </div>
+          )}
+          {action.alerts}
+          <div className="page-title">
+            <h1>{current[1]}</h1>
+            <span className="badge">{plans[a.plan].name}</span>
+          </div>
+          {path === '/machines' ? (
+            <Machines {...props} />
+          ) : path === '/usage' ? (
+            <Usage a={a} />
+          ) : path === '/billing' ? (
+            <Billing {...props} />
+          ) : path === '/cloud' ? (
+            <CloudAccess {...props} />
+          ) : (
+            <Security {...props} />
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function Device({ a }: Props) {
+  const [device, setDevice] = useState<{ name: string; platform: string; code: string }>(),
+    [done, setDone] = useState(false)
+  const ticket = params().get('ticket') || ''
+  const action = useAction()
+  useEffect(() => {
+    void action.run(async () => setDevice(await request('/device/preview', { ticket })))
+  }, [ticket])
+  return (
+    <Gate
+      title={done ? 'Machine approved' : 'Link this machine?'}
+      description={
+        done
+          ? 'Return to agid to finish connecting. The machine service delivers the token directly to agid.'
+          : 'Check that this code matches the one in your terminal. Only link a machine you control.'
+      }
+    >
+      {done ? (
+        <a className="button dark" href="/machines">
+          View machines
+        </a>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={submit((data) =>
+            action.run(async () => {
+              await request('/device/approve', { ticket, ...data })
+              setDone(true)
+            }),
+          )}
+        >
+          {device && (
+            <>
+              <div className="device-info">
+                <Monitor />
+                <strong>{device.name}</strong>
+                <small>
+                  {device.platform} · {a.handle}
+                </small>
+                <code>{device.code}</code>
+              </div>
+              {a.mfa && <Otp />}
+            </>
+          )}
+          {action.alerts}
+          <button className="button primary" disabled={action.busy || !device}>
+            <Check size={17} /> Link this machine
+          </button>
+          <a href="/machines" className="inline-link">
+            Cancel
+          </a>
+        </form>
+      )}
+    </Gate>
+  )
+}
+function Machines({ a, refresh }: Props) {
+  const [modal, setModal] = useState<{ kind: 'remove' | 'move' | 'link'; machine?: Machine }>()
+  const action = useAction(),
+    dialog = useAction()
+  const current = a.machines.filter((m) => m.cloud),
+    full = current.length >= a.seats
+  const target = modal?.machine
+  const close = () => setModal(undefined)
+  function open(kind: 'remove' | 'move' | 'link', machine?: Machine) {
+    void dialog.run(async () => setModal({ kind, machine }))
+  }
+  const unavailable = a.plan === 'free' && a.machines.length >= 1
+  return (
+    <div className="stack">
+      <div className="row">
+        <p>Computers linked to your account.</p>
+        <div className="row buttons">
+          <button
+            type="button"
+            title="Refresh machines"
+            aria-label="Refresh machines"
+            className="icon"
+            onClick={() =>
+              action.run(async () => {
+                await refresh()
+                action.setNotice('Machine status refreshed.')
+              })
+            }
+          >
+            <RefreshCw size={17} />
+          </button>
+          <button className="button dark small" onClick={() => open('link')}>
+            <Plus size={17} /> Link machine
+          </button>
+        </div>
+      </div>
+      {action.alerts}
+      {a.moves.map((m) => (
+        <div className="alert" key={m.target}>
+          Cloud transfer to {a.machines.find((t) => t.id === m.target)?.name} pending. Earliest activation is{' '}
+          {date(m.after)}.
+        </div>
+      ))}
+      <div className="panel machine-list">
+        {a.machines.length === 0 ? (
+          <div className="empty">
+            <Laptop size={42} />
+            <h3>No linked machines</h3>
+            <p>Install agid on your computer, then open the approval page from your terminal.</p>
+            <a className="button primary" href={web('/install')}>
+              Install agid <ArrowRight size={17} />
+            </a>
+          </div>
+        ) : (
+          a.machines.map((m) => {
+            const Icon = m.platform.toLowerCase().includes('linux') ? Server : Laptop
+            return (
+              <article className="machine" key={m.id}>
+                <div className="machine-head">
+                  <span className="tile">
+                    <Icon />
+                  </span>
+                  <div>
+                    <h3>{m.name}</h3>
+                    <small>{m.platform}</small>
+                  </div>
+                </div>
+                <div className="last">
+                  <span className={'status' + (m.online ? '' : ' off')}>
+                    <i className="dot" />
+                    {m.online ? 'Online' : 'Offline'}
+                  </span>
+                  <small>
+                    Last check-in <time dateTime={m.lastSeen}>{date(m.lastSeen)}</time>
+                  </small>
+                </div>
+                <div className="machine-actions">
+                  {m.removing ? (
+                    <small>Removal pending</small>
+                  ) : (
+                    <>
+                      {m.cloud ? (
+                        <span className="cloud-label">
+                          <Cloud size={16} /> Cloud
+                        </span>
+                      ) : (
+                        hasCloud(a.plan) &&
+                        !a.moves.length && (
+                          <button className="button small" onClick={() => open('move', m)}>
+                            {full ? 'Move Cloud here' : 'Assign Cloud'}
+                          </button>
+                        )
+                      )}
+                      <button
+                        className="icon remove"
+                        title={'Remove ' + m.name}
+                        aria-label={'Remove ' + m.name}
+                        onClick={() => open('remove', m)}
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </>
+                  )}
+                </div>
+                {m.cloud && (
+                  <div className="address-row">
+                    <code>{address(a, m)}</code>
+                    <CopyButton label="Copy Cloud address" value={address(a, m)} />
+                  </div>
+                )}
+              </article>
+            )
+          })
+        )}
+      </div>
+      {!hasCloud(a.plan) && (
+        <div className="row panel">
+          <div>
+            <h3>Connect from anywhere</h3>
+            <p>Get an encrypted Cloud address without opening ports.</p>
+          </div>
+          <a className="button small" href="/cloud">
+            Cloud access <ArrowRight size={16} />
+          </a>
+        </div>
+      )}
+      {modal && (
+        <Modal
+          close={close}
+          title={
+            modal.kind === 'link'
+              ? 'Link a machine'
+              : modal.kind === 'move'
+                ? full
+                  ? 'Move Cloud address?'
+                  : 'Assign Cloud address?'
+                : 'Remove machine?'
+          }
+        >
+          {modal.kind === 'link' ? (
+            <div className="stack">
+              {unavailable ? (
+                <>
+                  <p>
+                    Free includes one machine. Remove the current one or change your plan to link another.
+                  </p>
+                  <a className="button dark" href="/billing">
+                    Compare plans
+                  </a>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Install and run <code>agid</code> on the new computer. In the browser it opens, confirm
+                    the terminal code and approve the link.
+                  </p>
+                  <a className="button dark" href={web('/install')}>
+                    Install instructions <ArrowRight size={16} />
+                  </a>
+                  {preview && (
+                    <a className="inline-link" href="/device?ticket=demo">
+                      Simulate a device request
+                    </a>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <form
+              className="stack"
+              onSubmit={submit((data) =>
+                dialog.run(async () => {
+                  await request('/' + modal.kind, { id: target!.id, ...data })
+                  close()
+                  await refresh()
+                  action.setNotice(
+                    modal.kind === 'remove'
+                      ? 'Removal requested.'
+                      : 'Cloud assignment requested. Check your email for a security link.',
+                  )
+                }),
+              )}
+            >
+              {modal.kind === 'remove' ? (
+                <p>
+                  Remove <strong>{target?.name}</strong> from your account? Its machine token will be revoked
+                  {target?.cloud ? ' and its Cloud address will stop working' : ''}. To reconnect, approve it
+                  again.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    {full ? 'Move an existing address to' : 'Assign a Cloud address to'}{' '}
+                    <strong>{target?.name}</strong>?{' '}
+                    {full
+                      ? 'The current machine keeps it for one hour. You’ll receive an email to stop an unexpected move.'
+                      : 'The address will be available after the machine service confirms it.'}
+                  </p>
+                  {full && (
+                    <label>
+                      Current Cloud machine
+                      <select name="from">
+                        {current.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {a.mfa && <Otp />}
+              {dialog.alerts}
+              <button
+                className={'button ' + (modal.kind === 'remove' ? 'danger' : 'primary')}
+                disabled={dialog.busy}
+              >
+                {modal.kind === 'remove' ? 'Remove machine' : full ? 'Schedule move' : 'Assign Cloud'}
+              </button>
+              <button type="button" className="button" onClick={close}>
+                Cancel
+              </button>
+            </form>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function Usage({ a }: { a: Account }) {
+  const free = a.plan === 'free',
+    now = new Date(),
+    reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+  return (
+    <div className="stack">
+      <p>Monthly runs across your linked machines.</p>
+      <div className="panel stack">
+        <div className="row">
+          <h3>{now.toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3>
+          <ChartNoAxesColumn />
+        </div>
+        <div className="usage-number">
+          {a.runs.toLocaleString()}{' '}
+          <span>{free ? ' / ' + a.allowance.toLocaleString() : ' / unlimited'} runs</span>
+        </div>
+        {free && (
+          <progress aria-label="Monthly runs" value={Math.min(a.runs, a.allowance)} max={a.allowance} />
+        )}
+        <p>
+          {free
+            ? Math.max(0, a.allowance - a.runs).toLocaleString() +
+              ' left. Resets ' +
+              reset.toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'long' }) +
+              ' at 00:00 UTC.'
+            : 'Your plan has unlimited SubsRelay runs. Provider limits still apply.'}
+        </p>
+        {free && (
+          <a className="button dark" href="/billing">
+            Get unlimited runs
+          </a>
+        )}
+      </div>
+      <small>
+        Only aggregate run counts are sent to your account. Manage individual key limits in agid on your
+        computer.
+      </small>
+    </div>
+  )
+}
+
+function Billing({ a }: Props) {
+  const action = useAction()
+  const [seats, setSeats] = useState(a.seats)
+  const chosen = params().get('plan')
+  const checkout = (plan?: Plan) =>
+    action.run(async () => {
+      const { url } = await request<{ url: string }>(
+        plan ? '/billing/checkout' : '/billing/manage',
+        plan ? { plan, seats: plan === 'business' ? seats : 1 } : {},
+      )
+      location.assign(url)
+    })
+  return (
+    <div className="stack">
+      {params().get('checkout') === 'success' && (
+        <Alert notice="Checkout complete. Your plan updates after Stripe confirms payment." />
+      )}
+      {params().get('checkout') === 'cancel' && (
+        <Alert notice="Checkout canceled. No change was requested." />
+      )}
+      {params().has('demo') && preview && <Alert notice="Demo plan updated. You haven’t been charged." />}
+      <div className="row panel">
+        <div>
+          <h3>{plans[a.plan].name}</h3>
+          <p>
+            {a.plan === 'business' ? a.seats + ' people · ' : ''}
+            {plans[a.plan].description}
+          </p>
+        </div>
+        {a.billed && (
+          <button className="button small" disabled={action.busy} onClick={() => checkout()}>
+            Manage billing <ArrowUpRight size={16} />
+          </button>
+        )}
+      </div>
+      <h2>Change plan</h2>
+      <p>Prices below are placeholders. Confirm the final amount on Stripe before paying.</p>
+      {action.alerts}
+      <div className="options">
+        {planNames.map((id) => {
+          const p = plans[id],
+            current = a.plan === id,
+            limited = hasCloud(id) && !a.invited
+          return (
+            <div key={id} className={'panel stack' + (chosen === id ? ' choice' : '')}>
+              <div className="row">
+                <h3>{p.name}</h3>
+                {current && <span className="badge">Current</span>}
+              </div>
+              <strong>
+                {'$'}
+                {p.price}
+                {id === 'business' ? ' / person' : ''} / month
+              </strong>
+              <p>{p.description}</p>
+              <ul>
+                {p.features.map((f) => (
+                  <li key={f}>
+                    <Check size={15} />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+              {id === 'business' && !limited && (
+                <label>
+                  People
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={seats || ''}
+                    onChange={(e) => setSeats(Number(e.target.value))}
+                  />
+                </label>
+              )}
+              {limited && !current ? (
+                <a className="button" href="/cloud">
+                  Get beta access
+                </a>
+              ) : current && (id !== 'business' || a.seats === seats) ? null : (
+                <button
+                  className="button dark"
+                  disabled={
+                    action.busy ||
+                    (id === 'business' && (!Number.isInteger(seats) || seats < 1 || seats > 500))
+                  }
+                  onClick={() => checkout(id)}
+                >
+                  {id === 'free' ? 'Switch to Free' : current ? 'Change seat count' : 'Choose ' + p.name}{' '}
+                  <ArrowUpRight size={16} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p>
+        Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>.
+      </p>
+    </div>
+  )
+}
+function CloudAccess({ a, refresh }: Props) {
+  const action = useAction()
+  return (
+    <div className="stack">
+      <p>Use HTTPS to reach your local API from a remote app.</p>
+      <div className="panel stack">
+        <Cloud size={30} />
+        <h2>
+          {hasCloud(a.plan)
+            ? 'Cloud access is active'
+            : a.invited
+              ? 'You’re invited'
+              : 'Cloud is in private beta'}
+        </h2>
+        {hasCloud(a.plan) ? (
+          <>
+            <p>
+              Assign up to {a.seats} {a.seats === 1 ? 'machine' : 'machines'} on your current plan. Moving an
+              address takes at least one hour.
+            </p>
+            <a className="button dark" href="/machines">
+              Manage Cloud machines
+            </a>
+          </>
+        ) : a.invited ? (
+          <>
+            <p>Choose Cloud or Business to activate your address.</p>
+            <a className="button dark" href="/billing?plan=cloud">
+              Choose a plan
+            </a>
+          </>
+        ) : (
+          <>
+            {a.waiting ? (
+              <p>You’re on the waiting list. We’ll send your invitation by email.</p>
+            ) : (
+              <>
+                <p>Join the waiting list with {a.email}.</p>
+                <button
+                  className="button dark"
+                  disabled={action.busy}
+                  onClick={() =>
+                    action.run(async () => {
+                      await request('/waitlist', { email: a.email })
+                      await refresh()
+                    })
+                  }
+                >
+                  Join the waitlist
+                </button>
+              </>
+            )}
+            <form
+              className="stack"
+              onSubmit={submit((data) =>
+                action.run(async () => {
+                  await request('/invite', data)
+                  await refresh()
+                }),
+              )}
+            >
+              <label>
+                Have an invitation?
+                <input
+                  name="invite"
+                  placeholder="Enter invite code"
+                  autoComplete="off"
+                  required
+                  maxLength={96}
+                />
+                {preview && <small>Use DEMO-CLOUD in the demo.</small>}
+              </label>
+              <button className="button" disabled={action.busy}>
+                Redeem code
+              </button>
+            </form>
+          </>
+        )}
+        {action.alerts}
+      </div>
+      <p>
+        <a href={web('/docs#cloud')}>Read the Cloud setup guide</a>
+      </p>
+    </div>
+  )
+}
+function Security({ a, refresh }: Props) {
+  const [secret, setSecret] = useState(''),
+    [disable, setDisable] = useState(false)
+  const action = useAction()
+  return (
+    <div className="stack">
+      <div className="panel stack">
+        <h3>Account</h3>
+        <div className="row">
+          <span>Username</span>
+          <strong>{a.handle}</strong>
+        </div>
+        <div className="row">
+          <span>Email</span>
+          <strong>{a.email}</strong>
+        </div>
+      </div>
+      <div className="panel stack">
+        <div className="row">
+          <h3>Authenticator app</h3>
+          <span className="badge">{a.mfa ? 'Enabled' : 'Off'}</span>
+        </div>
+        <p>
+          Require a code at sign-in and a fresh code when you link or remove a machine or change its Cloud
+          address.
+        </p>
+        {!secret && !disable ? (
+          <button
+            className="button"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                if (a.mfa) setDisable(true)
+                else setSecret((await request<{ secret: string }>('/mfa/setup', {})).secret)
+              })
+            }
+          >
+            <LockKeyhole size={16} />
+            {a.mfa ? 'Disable MFA' : 'Set up MFA'}
+          </button>
+        ) : (
+          <form
+            className="stack"
+            onSubmit={submit((data) =>
+              action.run(async () => {
+                await request(disable ? '/mfa/disable' : '/mfa/enable', data)
+                setSecret('')
+                setDisable(false)
+                await refresh()
+                action.setNotice('Security settings updated.')
+              }),
+            )}
+          >
+            {secret && (
+              <>
+                <p>
+                  In your authenticator, choose manual setup and enter this time-based setup secret for
+                  SubsRelay.
+                </p>
+                <div className="inline-code">
+                  <code>{secret}</code>
+                  <CopyButton value={secret} label="Copy setup secret" />
+                </div>
+              </>
+            )}
+            <Otp />
+            <button className={'button ' + (disable ? 'danger' : 'primary')} disabled={action.busy}>
+              {disable ? 'Disable MFA' : 'Verify and enable'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDisable(false)
+                setSecret('')
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+        {action.alerts}
+      </div>
+      <div className="panel row">
+        <h3>Password</h3>
+        <a href="/forgot" className="button small">
+          Reset password
+        </a>
+      </div>
+    </div>
+  )
+}

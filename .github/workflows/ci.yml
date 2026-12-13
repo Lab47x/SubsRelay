@@ -2,7 +2,9 @@ name: CI
 on:
   push:
     branches: [main, master]
+    paths-ignore: ['portal/**', '.github/workflows/portal.yml']
   pull_request:
+    paths-ignore: ['portal/**', '.github/workflows/portal.yml']
 permissions:
   contents: read
 jobs:

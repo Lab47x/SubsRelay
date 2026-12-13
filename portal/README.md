@@ -1,0 +1,63 @@
+# SubsRelay
+
+A single TypeScript project for the public website and customer portal. Vite and React prerender public pages, including documentation, pricing and legal drafts. A Hono Worker serves the appropriate host, handles authentication and Stripe events, and sends queued email. Postgres.js connects to Neon over TLS. The Go machine service will live in this same repository (ADR 0010) and meets the portal only in the shared Postgres database described in [the database contract](db/README.md).
+
+## Try the interface
+
+Use Node 22.18 or newer. Run these commands inside `portal/`.
+
+```sh
+npm install
+npm run dev
+```
+
+Open [the marketing site](http://localhost:5173/) or [the sign-in page](http://localhost:5173/sign-in). Select **Explore demo** to try a Cloud subscription with three machines. Use **Link machine** and **Simulate a device request** for approval. Switch to Free under Billing to see the usage meter. Use `123456` for demo MFA and `DEMO-CLOUD` for an invitation. Demo data stays in the browser. It cannot send mail, authenticate users or bill anyone. Use only sample information.
+
+`npm run preview:file` builds `preview/SubsRelay.html`, a self-contained review file with embedded fonts and a memory-only demo. Open it directly in a browser. Reload to reset. `npm run brand` regenerates `brand-kit.html`, including downloadable SVGs. See [design.md](design.md) for the layout and interaction rules.
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run account, auth, mail, routing, Stripe and Postgres contract tests using PGlite and mocked external services |
+| `npm run typecheck` | Check frontend, Worker, scripts and tests |
+| `npm run build` | Check types and build the prerendered site and portal shell in `dist/` |
+| `npm run worker:check` | Bundle the Worker and assets using Wrangler’s deployment dry run after the build |
+| `npx playwright install chromium` then `npm run test:e2e` | Run desktop and mobile browser tests against a local Vite server |
+| `npm run worker:dev` | Start a Worker using real test integrations at [localhost on port 8788](http://localhost:8788/) |
+| `npm run deploy` | Build and deploy both custom domains on the configured Cloudflare account |
+
+## End-to-end development
+
+1. Copy `.dev.vars.example` to `.dev.vars`. Keep it untracked. Set the two origins to `http://localhost:8788` for one local server. The default `8787` is reserved for agid. Use a separate Neon development branch with `sslmode=require`. Use the Neon pooled endpoint for the runtime and a migration owner for setup. The scripts read exported environment variables directly. Wrangler reads `.dev.vars`.
+2. Export the migration `DATABASE_URL` in your terminal. For a fresh development database run `npm run db:migrate -- --with-relay-contract`. For production run `npm run db:migrate` once the Go-owned projections are present. See [the database contract](db/README.md) for ownership, grants and the exact handoff. The sample projection tables start empty. Running the portal alone will never register a real device.
+3. Set independent `BETTER_AUTH_SECRET` and `MFA_SECRET` values. Generate each with `openssl rand -base64 48`. Keep them stable across deployments. Configure `RESEND_API_KEY` and a verified `MAIL_FROM`. Accounts require email verification. The authenticator option uses a locally entered TOTP setup secret with a ten-minute enrollment window. The portal needs a fresh code for each link, removal or Cloud change. A consumed code cannot be used again in the same time step.
+4. Register Google and GitHub OAuth clients for the portal origin. Set the IDs and secrets in the example file. Register `/api/auth/callback/google` and `/api/auth/callback/github` on that exact origin. Production sign-in and cookie issuance are restricted to `https://portal.subsrelay.com`. Sign-in to a model provider happens exclusively inside agid.
+5. Configure Stripe in test mode using the instructions below. Set `FREE_RUNS` to the agreed monthly allowance and keep Go synchronized. Set `CLOUD_DOMAIN` to a separately registered domain that is unrelated to subsrelay.com. Only use labels from Go to build display addresses. This domain must never route to this Worker.
+6. Point `INSTALL_SH_URL` and `INSTALL_PS1_URL` at reviewed, versioned HTTPS installers published by the agid release project. Until supplied, the Worker returns 503 on installer routes. Do not publish an installation announcement until both responses have been verified with release checksums.
+7. Run `npm run worker:dev`. The Worker build excludes the demo code. Use Stripe test cards, a test mailbox and the development Go service. Disable any email-provider click tracking on transactional security links. If using the local scheduler, enable Wrangler’s scheduled event testing mode and trigger `/__scheduled` to process the queue.
+
+## Stripe products and invitations
+
+Free has no Stripe product. Three paid products use recurring USD monthly prices. Placeholder amounts are $9 for Unlimited Local, $19 for Cloud and $39 per person for Business. The placeholder Free allowance is 500 runs monthly. These are implementation defaults pending approval. Replace the shared plan copy and amounts in `src/shared.ts` before production.
+
+```sh
+# Export a Stripe test key in STRIPE_SECRET_KEY before setup.
+npm run stripe:setup
+# Add a hosted webhook when the configured portal URL is reachable.
+npm run stripe:setup -- --webhook
+# Use the Stripe CLI for local forwarding.
+stripe listen --forward-to http://localhost:8788/api/stripe/webhook
+```
+
+Save the returned price IDs, both billing portal configuration IDs and the webhook signing secret in the corresponding environment settings. Keep the webhook signing secret private. Use the CLI signing secret for forwarded local events. To provision final live amounts, supply `AMOUNT_LOCAL_CENTS`, `AMOUNT_CLOUD_CENTS` and `AMOUNT_BUSINESS_CENTS`, review the displayed prices and explicitly pass `--live`. The script does not run during builds.
+
+Initial subscriptions use hosted Checkout. Changes to an existing subscription open Stripe’s hosted update confirmation flow. Selecting Free schedules cancellation through Stripe. This keeps a single subscription per account. Separate configurations keep invite-only upgrades out of the standard billing portal. Stripe webhooks use raw-body signatures, event deduplication, a price allowlist and reconciliation of current subscriptions. Active and trialing subscriptions receive paid entitlements. The initial policy falls back to Free on past-due or unpaid status. Decide on any grace period before launch.
+
+Users join the waitlist at `/waitlist` or from the portal. To issue an invitation, export a database URL with invitation privileges and run `npm run invite -- user@example.com`. Deliver the printed code privately to the intended recipient. Only its digest is saved. The code expires after 14 days and can be redeemed once by that verified account. Beta eligibility does not start a paid subscription.
+
+## Operations and release checks
+
+- `server/mail.ts` contains HTML and plain-text versions of welcome, new-machine, Cloud move request, Cloud moved, password-reset and verification emails. The scheduled Worker drains queued alerts every minute. Monitor delivery failures and the age of pending commands. A security link immediately posts a one-time action to the portal. The Go service must enforce the denial view for instant revocation.
+- Review the proposed [database permissions](db/README.md), integrate the real Go projections and validate the one-hour rule against route activation. Run actual link, remove, move, cancellation, email recovery and checkout tests in staging. Keep machine tokens and key material out of portal storage and logs.
+- Set nonsecret configuration in `wrangler.jsonc` and provide secrets with `npx wrangler secret put NAME` or your CI secret store. Keep credentials out of `VITE_*` variables. Use separate OAuth apps and Stripe endpoints per environment. Custom domains are `subsrelay.com` and `portal.subsrelay.com`. Update the matching origins in `src/shared.ts` and prerendered canonical URLs if those names change.
+- Before rollout, finalize price and usage policies, verify the support address, replace example domains, validate installer URLs, review the legal drafts and confirm provider terms and Cloud encryption guarantees with the relevant teams. Finalize monitoring, backup, support recovery and retention practices. The portal cannot enforce network encryption or provider permissions on behalf of agid.
+

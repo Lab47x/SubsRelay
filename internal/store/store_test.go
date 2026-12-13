@@ -71,3 +71,60 @@ func TestRunStarts(t *testing.T) {
 		t.Fatalf("RunStarts = %v", got)
 	}
 }
+
+// TestKeyScopeAndDisabled opens a database whose api_keys table predates
+// scopes and disabling, and switches a key off and on.
+func TestKeyScopeAndDisabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE api_keys (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL,
+		profile TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, last_used_at INTEGER, revoked_at INTEGER);
+		INSERT INTO api_keys(id,name,hash,profile,created_at) VALUES('old','n8n','h','readonly',1);`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	k, err := st.GetKey("old")
+	if err != nil || k.Scope != ScopeLocal || k.DisabledAt != nil || k.Status(time.Now()) != "active" {
+		t.Fatalf("old key after migration: %+v, %v", k, err)
+	}
+	if err := st.SetKeyDisabled("old", true); err != nil {
+		t.Fatal(err)
+	}
+	k, _ = st.GetKey("old")
+	first := k.DisabledAt
+	if first == nil || k.Status(time.Now()) != "disabled" || !k.Active(time.Now()) {
+		t.Fatalf("disabled key: %+v", k)
+	}
+	if err := st.SetKeyDisabled("old", true); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ = st.GetKey("old"); !k.DisabledAt.Equal(*first) {
+		t.Fatal("disabling twice moved the time")
+	}
+	if err := st.SetKeyScope("old", ScopeGlobal); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetKeyDisabled("old", false); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ = st.GetKey("old"); k.DisabledAt != nil || k.Scope != ScopeGlobal {
+		t.Fatalf("enabled global key: %+v", k)
+	}
+	if err := st.RevokeKey("old"); err != nil {
+		t.Fatal(err)
+	}
+	if st.SetKeyDisabled("old", true) != ErrNotFound || st.SetKeyScope("old", ScopeLocal) != ErrNotFound {
+		t.Fatal("a revoked key changed")
+	}
+	if st.SetKeyDisabled("nope", true) != ErrNotFound {
+		t.Fatal("an unknown key changed")
+	}
+}

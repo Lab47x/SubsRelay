@@ -92,13 +92,14 @@ func withTimeout(ctx context.Context, d time.Duration) (context.Context, context
 }
 
 // SafeEnv builds a minimal environment for child CLIs: enough for them to find
-// their own install, config and sign-in, and nothing else from AgenticID's
-// environment.
+// their own install, and nothing else from AgenticID's environment. The
+// user's own CLAUDE_CONFIG_DIR and CODEX_HOME are left out: each CLI gets
+// AgenticID's settings folder instead (see cliEnv).
 func SafeEnv(extra map[string]string) []string {
 	keep := []string{
 		"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
 		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
-		"CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
+		"CLAUDE_CODE_OAUTH_TOKEN",
 		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS",
 		// Windows
 		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SYSTEMROOT", "ComSpec", "PATHEXT", "TEMP", "TMP",
@@ -116,6 +117,20 @@ func SafeEnv(extra map[string]string) []string {
 		}
 	}
 	return env
+}
+
+// cliEnv is SafeEnv plus a CLI's settings folder in the variable that names
+// it (CLAUDE_CONFIG_DIR or CODEX_HOME). The folder is created, readable only
+// by this user, if it does not exist; an empty dir leaves the CLI's default.
+func cliEnv(extra map[string]string, settingsVar, dir string) ([]string, error) {
+	env := SafeEnv(extra)
+	if dir == "" {
+		return env, nil
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, &Error{Type: "provider_error", Message: fmt.Sprintf("cannot create the settings folder %s: %v", dir, err)}
+	}
+	return append(env, settingsVar+"="+dir), nil
 }
 
 // lineHandler gets each stdout line; returning an error stops the run.

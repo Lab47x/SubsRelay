@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/lab47x/agenticid/internal/policy"
 )
 
 // Codex runs turns on the local `codex` CLI with `codex exec --json`.
@@ -15,6 +17,12 @@ type Codex struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. CODEX_API_KEY when the user chose API-key auth
+	// SettingsDir is the settings folder runs use (CODEX_HOME), which holds
+	// the sign-in AgenticID's runs use. Empty leaves Codex's default.
+	SettingsDir string
+	// Managed is the folder of SubsRelay's own CLI copies when runs use its
+	// copy of Codex instead of Binary or the user's install.
+	Managed string
 
 	mu        sync.Mutex
 	versionOK bool
@@ -34,16 +42,11 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 	if sandbox == "" {
 		sandbox = "read-only"
 	}
-	args := []string{"exec", "--json", "--skip-git-repo-check"}
-	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
-	if base != "" && len(req.Grant.DenyRead) > 0 {
-		var fs []string
-		for _, d := range req.Grant.DenyRead {
-			fs = append(fs, tomlString(d)+"="+tomlString("deny"))
-		}
-		args = append(args,
-			"-c", `default_permissions="agid"`,
-			"-c", "permissions.agid={extends="+tomlString(base)+", filesystem={"+strings.Join(fs, ", ")+"}}")
+	// Shell snapshots would write the run's environment, keys included, into
+	// the settings folder; runs do without them.
+	args := []string{"exec", "--json", "--skip-git-repo-check", "-c", "features.shell_snapshot=false"}
+	if perms := codexPermissions(sandbox, req.Grant); perms != nil {
+		args = append(args, perms...)
 	} else {
 		args = append(args, "--sandbox", sandbox)
 	}
@@ -61,6 +64,30 @@ func (c *Codex) Args(req Request, schemaFile string) []string {
 		args = append(args, "resume", req.ResumeID)
 	}
 	return append(args, "-") // prompt from stdin
+}
+
+// codexPermissions are the arguments that make the grant's deny list a
+// Codex permissions profile ("agid") on top of sandbox mode sandbox, or nil
+// when there is nothing to deny (or a sandbox mode without a profile, such
+// as danger-full-access).
+func codexPermissions(sandbox string, g policy.Grant) []string {
+	base := map[string]string{"read-only": ":read-only", "workspace-write": ":workspace"}[sandbox]
+	if base == "" || len(g.DenyRead) == 0 {
+		return nil
+	}
+	var fs []string
+	for _, d := range g.DenyRead {
+		fs = append(fs, tomlString(d)+"="+tomlString("deny"))
+	}
+	// More specific entries win, so these reopen folders inside a denied
+	// one.
+	for _, d := range g.AllowRead {
+		fs = append(fs, tomlString(d)+"="+tomlString("read"))
+	}
+	return []string{
+		"-c", `default_permissions="agid"`,
+		"-c", "permissions.agid={extends=" + tomlString(base) + ", filesystem={" + strings.Join(fs, ", ") + "}}",
+	}
 }
 
 // tomlString quotes s as a TOML basic string.
@@ -87,7 +114,7 @@ func tomlString(s string) string {
 // settings. A version it cannot read is allowed. It returns the program to
 // run.
 func (c *Codex) checkVersion(ctx context.Context) (string, error) {
-	path, why := resolveCLI(c.Binary, "codex")
+	path, why := c.program()
 	if path == "" {
 		return "", &Error{Type: "not_installed", Message: "codex: " + why + "; run `agid setup`"}
 	}
@@ -97,7 +124,11 @@ func (c *Codex) checkVersion(ctx context.Context) (string, error) {
 		return path, nil
 	}
 	r := Readiness{Path: path}
-	if !gate(ctx, &r, SafeEnv(c.ExtraEnv), "Codex", MinCodexVersion, "codex update") {
+	env, err := c.env()
+	if err != nil {
+		return "", err
+	}
+	if !gate(ctx, &r, env, "Codex", MinCodexVersion, "codex update") {
 		return "", &Error{Type: "not_installed", Message: r.Detail}
 	}
 	c.versionOK = true
@@ -151,10 +182,23 @@ func (c *Codex) Run(ctx context.Context, req Request, emit func(Event)) (*Result
 	if err != nil {
 		return nil, err
 	}
+	env, err := c.env()
+	if err != nil {
+		return nil, err
+	}
 	p := &CodexParser{Emit: emit}
-	stderr, err := runJSONL(ctx, bin, c.Args(req, schemaFile), req.Grant.Folder, SafeEnv(c.ExtraEnv), prompt, p.Line)
+	stderr, err := runJSONL(ctx, bin, c.Args(req, schemaFile), req.Grant.Folder, env, prompt, p.Line)
 	return p.Finish(stderr, err)
 }
+
+// env is the environment Codex runs and checks get, with its settings
+// folder, which is created if missing.
+func (c *Codex) env() ([]string, error) {
+	return cliEnv(c.ExtraEnv, "CODEX_HOME", c.SettingsDir)
+}
+
+// program is the Codex to run, or "" and why there is none.
+func (c *Codex) program() (string, string) { return resolveCLI(c.Binary, "codex", c.Managed) }
 
 // CodexParser turns `codex exec --json` lines into events and a result.
 type CodexParser struct {

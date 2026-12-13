@@ -50,6 +50,9 @@ const (
 	// defaultCheckinEvery is used until a statement says otherwise.
 	defaultCheckinEvery = 6 * time.Hour
 	maxBodyBytes        = 64 << 10
+	// linkWait is how long `agid link` waits for an approval, longer than the service keeps a
+	// link open (10 minutes).
+	linkWait = 15 * time.Minute
 )
 
 var (
@@ -92,7 +95,7 @@ type state struct {
 	Refusal      string          `json:"refusal,omitempty"` // why the machine service gave no Plan at the last Check-in
 	Month        string          `json:"month"`             // the month Runs counts in: from the last statement, never the clock
 	Runs         int64           `json:"runs"`
-	Seen         time.Time       `json:"seen"` // the latest time this Machine has seen, so setting the clock back gains nothing
+	Seen         time.Time       `json:"seen"` // the service's time at the last statement, or a later Run's; the clock never counts as earlier, so setting it back gains nothing
 	LinkedAt     time.Time       `json:"linked_at"`
 	CheckedIn    time.Time       `json:"checked_in,omitzero"`
 	CheckinError string          `json:"checkin_error,omitempty"`

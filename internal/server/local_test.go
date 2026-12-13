@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -159,7 +160,7 @@ func TestLocalModelChat(t *testing.T) {
 
 func TestLocalModelsNeedProfile(t *testing.T) {
 	e, _, _ := localEnv(t)
-	chatOnly, _, err := e.srv.Keys.Issue("bot", "chat-only", 0)
+	chatOnly, _, err := e.srv.Keys.Issue("bot", "chat-only", 0, keys.Local)
 	if err != nil {
 		t.Fatal(err)
 	}

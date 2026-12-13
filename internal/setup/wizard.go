@@ -636,7 +636,7 @@ func (w *Wizard) firstKey() error {
 	)).Run(); err != nil {
 		return err
 	}
-	full, k, err := kr.Issue(name, profile, 0)
+	full, k, err := kr.Issue(name, profile, 0, keys.Local)
 	if err != nil {
 		return err
 	}
@@ -823,7 +823,7 @@ func (w *Wizard) runNonInteractive() error {
 		if profile == "" {
 			profile = "readonly"
 		}
-		full, k, err := kr.Issue(name, profile, 0)
+		full, k, err := kr.Issue(name, profile, 0, keys.Local)
 		if err != nil {
 			return fmt.Errorf("AGID_FIRST_KEY_NAME, AGID_FIRST_KEY_PROFILE: %w", err)
 		}

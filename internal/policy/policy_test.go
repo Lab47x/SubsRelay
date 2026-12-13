@@ -208,6 +208,29 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
+func TestCommandTool(t *testing.T) {
+	for tools, want := range map[string]string{
+		"Read,Grep,Glob,WebSearch,WebFetch": "",
+		"Read, Bash(git:*)":                 "Bash(git:*)",
+		"PowerShell":                        "PowerShell",
+		"BashOutput":                        "",
+	} {
+		var list []string
+		for _, t := range strings.Split(tools, ",") {
+			list = append(list, strings.TrimSpace(t))
+		}
+		got, ok := CommandTool(config.Profile{ClaudeAllowedTools: list})
+		if got != want || ok != (want != "") {
+			t.Errorf("CommandTool(%s) = %q, %v; want %q", tools, got, ok, want)
+		}
+	}
+	for name, prof := range config.DefaultProfiles() {
+		if t2, ok := CommandTool(prof); ok {
+			t.Errorf("built-in profile %q has command tool %s", name, t2)
+		}
+	}
+}
+
 func TestAllowsModel(t *testing.T) {
 	p := config.Profile{Models: []string{"openrouter/*", "claude-code/sonnet"}}
 	for id, want := range map[string]bool{"openrouter/x/y": true, "claude-code/sonnet": true, "claude-code": false, "codex": false} {

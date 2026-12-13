@@ -164,14 +164,22 @@ Optional request headers for Claude Code and Codex models:
 ## API keys and profiles
 
 ```sh
-agid keys create --name n8n --profile readonly [--expires 90d]
+agid keys create --name n8n --profile readonly [--expires 90d] [--global]
 agid keys list
+agid keys disable <id>
+agid keys enable <id>
+agid keys scope <id> local|global
 agid keys rotate <id>
 agid keys revoke <id>
 agid profiles
 ```
 
-Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile and lifetime and revokes the old one in the same step. Each key has a **profile** that limits it:
+Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile, lifetime, scope and on/off state, and revokes the old one in the same step.
+
+- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard. A global key reaches only runs that stay off your disk outside the run folder: chat-only models, requests with client tools (the model then sees only your app's tools), and Claude Code under a profile without a command tool such as `Bash`. Without client tools, Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance. `/v1/models` still lists them, since they work with client tools.
+- **Disable and enable.** A disabled key is refused (401) until you enable it again, for example while you look into unexpected use. Revoking is final; disabling is not.
+
+Each key has a **profile** that limits it:
 
 | Profile | Claude Code | Codex | Limits |
 | --- | --- | --- | --- |
@@ -239,7 +247,7 @@ agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link
-agid keys ...             create, list, rotate, revoke keys
+agid keys ...             create, list, disable, enable, scope, rotate, revoke keys
 agid profiles             list profiles
 agid sources ...          local model sources: list, find, add, remove
 agid cli ...              SubsRelay's copies of Claude Code and Codex: list, install, update, remove

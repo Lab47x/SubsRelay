@@ -12,6 +12,7 @@ import (
 
 	"github.com/lab47x/agenticid/internal/chatgpt"
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -98,7 +99,7 @@ func TestChatGPTModelChat(t *testing.T) {
 
 func mustIssue(t *testing.T, e *env, profile string) string {
 	t.Helper()
-	full, _, err := e.srv.Keys.Issue(profile+"-key", profile, 0)
+	full, _, err := e.srv.Keys.Issue(profile+"-key", profile, 0, keys.Local)
 	if err != nil {
 		t.Fatal(err)
 	}

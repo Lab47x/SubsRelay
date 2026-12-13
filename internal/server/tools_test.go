@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -257,7 +258,7 @@ func TestClientToolsStream(t *testing.T) {
 // send its tool results.
 func TestClientToolsOtherKey(t *testing.T) {
 	e, fa := newToolEnv(t, nil)
-	other, _, err := e.srv.Keys.Issue("other", "readonly", 0)
+	other, _, err := e.srv.Keys.Issue("other", "readonly", 0, keys.Local)
 	if err != nil {
 		t.Fatal(err)
 	}

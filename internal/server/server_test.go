@@ -20,6 +20,7 @@ import (
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/dashboard"
+	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
@@ -124,7 +125,7 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 	ts.Config.Handler = s.Handler()
 	ts.Start()
 	t.Cleanup(ts.Close)
-	full, _, err := s.Keys.Issue("n8n", "readonly", 0)
+	full, _, err := s.Keys.Issue("n8n", "readonly", 0, keys.Local)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -219,3 +219,56 @@ func TestAllowsModel(t *testing.T) {
 		t.Error("* should allow everything")
 	}
 }
+
+// TestGrantSettingsFolders checks that runs may not read the Agent CLIs'
+// settings folders, which hold their sign-ins, apart from the helper
+// folders Codex's own commands need, and that no run folder may be one.
+func TestGrantSettingsFolders(t *testing.T) {
+	l := newLayout(t)
+	pol, prof := l.policy()
+	g, err := pol.Grant(prof, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(RealPath(l.data), "settings")
+	if !slices.Contains(g.DenyRead, settings) {
+		t.Errorf("DenyRead %v misses %s", g.DenyRead, settings)
+	}
+	codex := filepath.Join(settings, "codex")
+	for _, d := range []string{"tmp", "skills", "shell_snapshots"} {
+		if !slices.Contains(g.AllowRead, filepath.Join(codex, d)) {
+			t.Errorf("AllowRead %v misses %s", g.AllowRead, d)
+		}
+	}
+	for _, d := range g.AllowRead {
+		if strings.HasSuffix(d, "auth.json") || d == codex {
+			t.Errorf("AllowRead reopens the sign-in: %s", d)
+		}
+	}
+
+	// A settings folder outside the data folder is denied too.
+	cfg := config.Default()
+	cfg.Workspace = l.workspace
+	cfg.Claude.SettingsDir = "~/.claude-agid"
+	out := New(cfg, l.data)
+	g, err = out.Grant(cfg.Profiles["readonly"], "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(g.DenyRead, filepath.Join(l.home, ".claude-agid")) {
+		t.Errorf("DenyRead %v misses the custom settings folder", g.DenyRead)
+	}
+
+	// No run folder may be a settings folder, sit inside one, or hold one.
+	os.MkdirAll(filepath.Join(settings, "codex"), 0o700)
+	os.MkdirAll(filepath.Join(l.home, ".claude-agid", "projects"), 0o700)
+	for _, folder := range []string{settings, filepath.Join(settings, "codex"), filepath.Join(l.home, ".claude-agid", "projects")} {
+		pol, prof := l.policy(folder)
+		pol.cfg.Claude.SettingsDir = "~/.claude-agid"
+		if _, err := pol.Grant(prof, folder, ""); err == nil {
+			t.Errorf("run folder %s was allowed", folder)
+		} else if k, _ := kindOf(err); k != HoldsData {
+			t.Errorf("run folder %s: %v", folder, err)
+		}
+	}
+}

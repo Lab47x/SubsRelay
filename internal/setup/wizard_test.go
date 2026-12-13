@@ -26,3 +26,23 @@ func TestNonInteractiveRefusesParentWorkspace(t *testing.T) {
 		t.Fatal("setup saved config.toml despite the refused folder")
 	}
 }
+
+// TestLoginGoesToAgenticIDsFolder checks that a sign-in step points the CLI
+// at AgenticID's settings folder, not the Owner's, and drops shell API keys
+// that would make the CLI skip the sign-in.
+func TestLoginGoesToAgenticIDsFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "settings", "codex")
+	step := LoginCodex("codex", dir, true)
+	if step.Env["CODEX_HOME"] != dir || step.Display != "codex login --device-auth" {
+		t.Fatalf("step = %+v", step)
+	}
+	env := withEnv([]string{"CODEX_HOME=/owner/.codex", "OPENAI_API_KEY=sk-x", "PATH=/bin"}, step.Env)
+	joined := strings.Join(env, " ")
+	if !strings.Contains(joined, "CODEX_HOME="+dir) || strings.Contains(joined, "/owner/.codex") ||
+		strings.Contains(joined, "OPENAI_API_KEY") || !strings.Contains(joined, "PATH=/bin") {
+		t.Fatalf("env = %v", env)
+	}
+	if c := LoginClaude("claude", dir); c.Env["CLAUDE_CONFIG_DIR"] != dir {
+		t.Fatalf("claude step = %+v", c)
+	}
+}

@@ -12,6 +12,10 @@ type Claude struct {
 	Binary    string
 	ExtraArgs []string
 	ExtraEnv  map[string]string // e.g. ANTHROPIC_API_KEY when the user chose API-key auth
+	// SettingsDir is the settings folder runs use (CLAUDE_CONFIG_DIR),
+	// which holds the sign-in AgenticID's runs use. Empty leaves Claude
+	// Code's default.
+	SettingsDir string
 }
 
 // Args builds the command line for a request. Exported for tests.
@@ -99,9 +103,19 @@ func (c *Claude) Run(ctx context.Context, req Request, emit func(Event)) (*Resul
 	if bin == "" {
 		return nil, &Error{Type: "not_installed", Message: "claude: " + why + "; run `agid setup`"}
 	}
+	env, err := c.env()
+	if err != nil {
+		return nil, err
+	}
 	p := &ClaudeParser{Emit: emit}
-	stderr, err := runJSONL(ctx, bin, c.Args(req), req.Grant.Folder, SafeEnv(c.ExtraEnv), req.Prompt, p.Line)
+	stderr, err := runJSONL(ctx, bin, c.Args(req), req.Grant.Folder, env, req.Prompt, p.Line)
 	return p.Finish(stderr, err)
+}
+
+// env is the environment Claude Code runs and checks get, with its settings
+// folder, which is created if missing.
+func (c *Claude) env() ([]string, error) {
+	return cliEnv(c.ExtraEnv, "CLAUDE_CONFIG_DIR", c.SettingsDir)
 }
 
 // ClaudeParser turns stream-json lines into events and a result.

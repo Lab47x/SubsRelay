@@ -429,11 +429,7 @@ func loginChatGPT(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	where := "the system keyring"
-	if !cred.InKeyring {
-		where = filepath.Join(chatgpt.Dir(config.Home()), "credential.json") + " (no keyring here; only you can read the file)"
-	}
-	fmt.Printf("Signed in as %s. The refresh token is in %s.\n", cred.Email, where)
+	fmt.Printf("Signed in as %s. The sign-in is saved in %s, which only you can read.\n", cred.Email, filepath.Join(chatgpt.Dir(config.Home()), "credential.json"))
 	gpt := &provider.ChatGPT{Session: provider.ChatGPTSession(config.Home()), BaseURL: chatgpt.Resource, Models: cfg.ChatGPT.Models}
 	if models, err := gpt.ListModels(ctx); err != nil {
 		fmt.Println("Could not list the account's models:", err)

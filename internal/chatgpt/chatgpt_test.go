@@ -22,8 +22,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/zalando/go-keyring"
 )
 
 // fakeAuth is OpenAI's sign-in service as far as SubsRelay uses it.
@@ -249,8 +247,9 @@ func TestSignInRefusals(t *testing.T) {
 		answer func(q url.Values) url.Values
 		want   string
 	}{
-		{name: "cancelled", answer: func(url.Values) url.Values { return url.Values{"error": {"access_denied"}} }, want: "cancelled"},
-		{name: "other state", answer: func(q url.Values) url.Values { q.Set("state", "x"); return q }, want: "does not belong"},
+		{name: "cancelled", answer: func(q url.Values) url.Values {
+			return url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}
+		}, want: "cancelled"},
 		{name: "no client id", answer: func(q url.Values) url.Values { q.Del("client_id"); return q }, want: "did not register"},
 		{name: "another client id", prev: &Credential{ClientID: "oaiapp_test"},
 			answer: func(q url.Values) url.Values { q.Set("client_id", "oaiapp_other"); return q }, want: "another app"},
@@ -271,6 +270,47 @@ func TestSignInRefusals(t *testing.T) {
 	}
 }
 
+// TestSignInWaitsForItsOwnAnswer checks that another page loading the
+// loopback address, with another state, neither ends nor breaks the
+// sign-in.
+func TestSignInWaitsForItsOwnAnswer(t *testing.T) {
+	f := newFakeAuth(t)
+	browser := f.browser(t, nil, nil)
+	stray := make(chan int, 1)
+	cred, err := login(t, f, LoginOptions{Open: func(authURL string) bool {
+		u, _ := url.Parse(authURL)
+		resp, err := http.Get(u.Query().Get("redirect_uri") + "?" + url.Values{"code": {"x"}, "state": {"not-this-one"}}.Encode())
+		if err != nil {
+			t.Error(err)
+			stray <- 0
+		} else {
+			resp.Body.Close()
+			stray <- resp.StatusCode
+		}
+		return browser(authURL)
+	}})
+	if err != nil || cred.ClientID != "oaiapp_test" {
+		t.Fatalf("%+v %v", cred, err)
+	}
+	if code := <-stray; code != http.StatusBadRequest {
+		t.Fatalf("stray callback answered %d, want 400", code)
+	}
+}
+
+// TestSignInWithoutReportedScopes checks that an answer naming no scopes
+// counts as the scopes asked for (RFC 6749 section 5.1) and is recorded so.
+func TestSignInWithoutReportedScopes(t *testing.T) {
+	f := newFakeAuth(t)
+	f.scope = ""
+	cred, err := login(t, f, LoginOptions{Open: f.browser(t, nil, func(q url.Values) url.Values { q.Del("scope"); return q })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cred.HasScope(UsageScope) || strings.Join(cred.Scopes, " ") != Scopes {
+		t.Fatalf("scopes %v", cred.Scopes)
+	}
+}
+
 func TestSignInByPastingTheAddress(t *testing.T) {
 	f := newFakeAuth(t)
 	pr, pw := io.Pipe()
@@ -286,6 +326,8 @@ func TestSignInByPastingTheAddress(t *testing.T) {
 		f.mu.Unlock()
 		back := url.Values{"code": {code}, "state": {q.Get("state")}, "client_id": {"oaiapp_test"}}
 		fmt.Fprintln(pw, "not an address")
+		other := url.Values{"code": {code}, "state": {"another-sign-in"}, "client_id": {"oaiapp_test"}}
+		fmt.Fprintln(pw, "http://127.0.0.1:1455/auth/callback?"+other.Encode())
 		fmt.Fprintln(pw, "http://127.0.0.1:1455/auth/callback?"+back.Encode())
 	}()
 	cred, err := login(t, f, LoginOptions{Paste: pr, Open: func(u string) bool {
@@ -298,84 +340,37 @@ func TestSignInByPastingTheAddress(t *testing.T) {
 	}
 }
 
-// fakeKeyring is a keyring in memory.
-type fakeKeyring struct {
-	mu   sync.Mutex
-	m    map[string]string
-	fail bool
-}
-
-func (k *fakeKeyring) Get(s, u string) (string, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	v, ok := k.m[s+"/"+u]
-	if !ok {
-		return "", keyring.ErrNotFound
-	}
-	return v, nil
-}
-
-func (k *fakeKeyring) Set(s, u, v string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.fail {
-		return errors.New("no keyring here")
-	}
-	k.m[s+"/"+u] = v
-	return nil
-}
-
-func (k *fakeKeyring) Delete(s, u string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if _, ok := k.m[s+"/"+u]; !ok {
-		return keyring.ErrNotFound
-	}
-	delete(k.m, s+"/"+u)
-	return nil
-}
-
 func TestStore(t *testing.T) {
 	cred := &Credential{ClientID: "oaiapp_test", HostID: "urn:uuid:x", AccessToken: "at", RefreshToken: "rt-secret",
 		ExpiresIn: 3600, SavedAt: time.Now().UTC()}
-	t.Run("keyring", func(t *testing.T) {
-		kr := &fakeKeyring{m: map[string]string{}}
-		s := &Store{Dir: t.TempDir(), Keyring: kr}
-		c := *cred
-		if err := s.Save(&c); err != nil {
-			t.Fatal(err)
-		}
-		b, _ := os.ReadFile(s.path())
-		if strings.Contains(string(b), "rt-secret") || !c.InKeyring || c.RefreshToken != "rt-secret" {
-			t.Fatalf("file %s, in keyring %v", b, c.InKeyring)
-		}
-		got, err := s.Load()
-		if err != nil || got.RefreshToken != "rt-secret" || got.AccessToken != "at" {
-			t.Fatalf("load %+v %v", got, err)
-		}
-		if err := s.Delete(); err != nil || len(kr.m) != 0 {
-			t.Fatalf("delete: %v, keyring %v", err, kr.m)
-		}
-		if got, err := s.Load(); got != nil || err != nil {
-			t.Fatalf("after delete %+v %v", got, err)
-		}
-	})
-	t.Run("no keyring", func(t *testing.T) {
-		s := &Store{Dir: t.TempDir(), Keyring: &fakeKeyring{m: map[string]string{}, fail: true}}
-		c := *cred
-		if err := s.Save(&c); err != nil {
-			t.Fatal(err)
-		}
-		fi, _ := os.Stat(s.path())
-		b, _ := os.ReadFile(s.path())
-		// Windows has no Unix modes; the data folder's own ACL covers it there.
-		if c.InKeyring || !strings.Contains(string(b), "rt-secret") || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
-			t.Fatalf("file %s mode %v", b, fi.Mode())
-		}
-		if got, _ := s.Load(); got.RefreshToken != "rt-secret" {
-			t.Fatalf("load %+v", got)
-		}
-	})
+	s := &Store{Dir: filepath.Join(t.TempDir(), "chatgpt")}
+	if err := s.Save(cred); err != nil {
+		t.Fatal(err)
+	}
+	// The refresh token stays in the owner-only file, never in a keyring
+	// that other programs of the Owner could read. Windows has no Unix
+	// modes; the data folder's own ACL covers it there.
+	fi, _ := os.Stat(s.path())
+	b, _ := os.ReadFile(s.path())
+	if !strings.Contains(string(b), "rt-secret") || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("file %s mode %v", b, fi.Mode())
+	}
+	if dir, _ := os.Stat(s.Dir); runtime.GOOS != "windows" && dir.Mode().Perm() != 0o700 {
+		t.Fatalf("folder mode %v", dir.Mode())
+	}
+	got, err := s.Load()
+	if err != nil || got.RefreshToken != "rt-secret" || got.AccessToken != "at" {
+		t.Fatalf("load %+v %v", got, err)
+	}
+	if err := s.Delete(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Load(); got != nil || err != nil {
+		t.Fatalf("after delete %+v %v", got, err)
+	}
+	if err := s.Delete(); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
 }
 
 func TestHostID(t *testing.T) {
@@ -396,7 +391,7 @@ func signedIn(t *testing.T, f *fakeAuth) (*Session, *Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &Store{Dir: t.TempDir(), Keyring: &fakeKeyring{m: map[string]string{}}}
+	st := &Store{Dir: t.TempDir()}
 	if err := st.Save(cred); err != nil {
 		t.Fatal(err)
 	}

@@ -22,8 +22,7 @@ import (
 // sign-in for the client OpenAI "registered", and records what it was given.
 func fakeChatGPTLogin(t *testing.T) *[]chatgpt.LoginOptions {
 	var seen []chatgpt.LoginOptions
-	oldLogin, oldKeyring := chatgptLogin, chatgptKeyring
-	chatgptKeyring = nil
+	oldLogin := chatgptLogin
 	chatgptLogin = func(ctx context.Context, o chatgpt.LoginOptions) (*chatgpt.Credential, error) {
 		seen = append(seen, o)
 		if o.HostID == "" {
@@ -32,7 +31,7 @@ func fakeChatGPTLogin(t *testing.T) *[]chatgpt.LoginOptions {
 		return &chatgpt.Credential{Email: "owner@example.com", Subject: "user-1", ClientID: "oaiapp_1", HostID: o.HostID,
 			AccessToken: "at", RefreshToken: "rt", ExpiresIn: 3600, SavedAt: time.Now().UTC()}, nil
 	}
-	t.Cleanup(func() { chatgptLogin, chatgptKeyring = oldLogin, oldKeyring })
+	t.Cleanup(func() { chatgptLogin = oldLogin })
 	return &seen
 }
 
@@ -43,7 +42,7 @@ func TestSignInChatGPTSavesAndReuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cred.Email != "owner@example.com" || cred.InKeyring {
+	if cred.Email != "owner@example.com" {
 		t.Fatalf("cred = %+v", cred)
 	}
 	first := (*seen)[0]

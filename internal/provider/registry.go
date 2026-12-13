@@ -72,7 +72,7 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 
 // ChatGPTSession is the Sign in with ChatGPT saved in the data folder dir.
 func ChatGPTSession(dir string) *chatgpt.Session {
-	return &chatgpt.Session{Store: &chatgpt.Store{Dir: chatgpt.Dir(dir), Keyring: chatgpt.SystemKeyring{}}}
+	return &chatgpt.Session{Store: &chatgpt.Store{Dir: chatgpt.Dir(dir)}}
 }
 
 // ChatGPT returns the ChatGPT plan provider, or nil when it is off.
@@ -152,7 +152,7 @@ func (r *Registry) Status(ctx context.Context) []Readiness {
 }
 
 // chatgptStatus checks the ChatGPT plan provider. When it is off, only the
-// saved record is read (not the keyring), to say whether a sign-in exists.
+// saved record is read, to say whether a sign-in exists.
 func (r *Registry) chatgptStatus(ctx context.Context) Readiness {
 	if r.gpt != nil {
 		st := r.gpt.Check(ctx)

@@ -10,11 +10,9 @@ import (
 	"github.com/lab47x/agenticid/internal/provider"
 )
 
-// chatgptLogin runs the sign-in and chatgptKeyring keeps its refresh
-// token; tests replace them.
+// chatgptLogin runs the sign-in at chatgptEndpoints; tests replace them.
 var (
 	chatgptLogin                       = chatgpt.Login
-	chatgptKeyring   chatgpt.Keyring   = chatgpt.SystemKeyring{}
 	chatgptEndpoints chatgpt.Endpoints = chatgpt.OpenAI
 )
 
@@ -51,22 +49,17 @@ func (w *Wizard) setupChatGPT() bool {
 }
 
 // SignInChatGPT runs Sign in with ChatGPT for SubsRelay and saves the
-// sign-in in the data folder dataDir: the refresh token goes to the system
-// keyring when there is one. On a machine without a browser (headless), the
-// Owner can paste the address the browser ended on.
+// sign-in, refresh token included, in the data folder dataDir. On a machine
+// without a browser (headless), the Owner can paste the address the browser
+// ended on.
 func SignInChatGPT(ctx context.Context, dataDir string, headless bool) (*chatgpt.Credential, error) {
 	dir := chatgpt.Dir(dataDir)
 	host, err := chatgpt.HostID(dir)
 	if err != nil {
 		return nil, err
 	}
-	store := &chatgpt.Store{Dir: dir, Keyring: chatgptKeyring}
-	prev, err := store.Load()
-	if err != nil {
-		// The keyring cannot be read; the record still names the client
-		// and the account, which is all signing in again needs.
-		prev, _ = (&chatgpt.Store{Dir: dir}).Load()
-	}
+	store := &chatgpt.Store{Dir: dir}
+	prev, _ := store.Load() // an unreadable record just means a first sign-in
 	opts := chatgpt.LoginOptions{HostID: host, Previous: prev, Open: OpenBrowser, Say: say, Endpoints: chatgptEndpoints}
 	if headless {
 		opts.Paste = os.Stdin
@@ -82,13 +75,13 @@ func SignInChatGPT(ctx context.Context, dataDir string, headless bool) (*chatgpt
 }
 
 // SignOutChatGPT ends the saved sign-in: it asks OpenAI to revoke the
-// refresh token and removes the record and the keyring entry.
+// refresh token and removes the record.
 func SignOutChatGPT(ctx context.Context, dataDir string) error {
-	s := &chatgpt.Session{Store: &chatgpt.Store{Dir: chatgpt.Dir(dataDir), Keyring: chatgptKeyring}, Endpoints: chatgptEndpoints}
+	s := &chatgpt.Session{Store: &chatgpt.Store{Dir: chatgpt.Dir(dataDir)}, Endpoints: chatgptEndpoints}
 	return s.SignOut(ctx)
 }
 
-// chatgptSaved is the saved sign-in, read without the keyring, or nil.
+// chatgptSaved is the saved sign-in, or nil.
 func chatgptSaved(dataDir string) *chatgpt.Credential {
 	c, _ := (&chatgpt.Store{Dir: chatgpt.Dir(dataDir)}).Load()
 	return c

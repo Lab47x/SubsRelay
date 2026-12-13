@@ -5,9 +5,9 @@
 // Sign-in is OAuth with PKCE and a loopback redirect to 127.0.0.1. The first
 // sign-in registers SubsRelay on this machine (client_id
 // dynamic_agent_client); OpenAI then issues a client id of its own, which
-// later sign-ins and refreshes use. The credential record lives in
-// chatgpt/credential.json in the data folder (owner-only), and the refresh
-// token in the operating system's keyring where there is one.
+// later sign-ins and refreshes use. The credential record, refresh token
+// included, lives in chatgpt/credential.json in the data folder
+// (owner-only, and on the Runs' deny list).
 //
 // See https://developers.openai.com/siwc/token-sharing-open-source/sign-in.
 package chatgpt
@@ -94,7 +94,7 @@ func HostID(dir string) (string, error) {
 }
 
 // Credential is the saved sign-in, in the record format OpenAI's guide
-// gives. RefreshToken is empty in the file when the keyring holds it.
+// gives.
 type Credential struct {
 	Email        string    `json:"email,omitempty"`
 	Issuer       string    `json:"issuer"`
@@ -108,8 +108,6 @@ type Credential struct {
 	ExpiresIn    int64     `json:"expires_in,omitempty"`
 	Scopes       []string  `json:"scopes,omitempty"`
 	SavedAt      time.Time `json:"saved_at"`
-	// InKeyring means the refresh token is in the keyring, not this file.
-	InKeyring bool `json:"refresh_token_in_keyring,omitempty"`
 }
 
 // Expiry is when the access token runs out.

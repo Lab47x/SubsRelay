@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,11 +111,21 @@ func Login(ctx context.Context, o LoginOptions) (*Credential, error) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		page := func(msg string) {
+			fmt.Fprintf(w, "<!doctype html><title>SubsRelay</title><p style=\"font:16px system-ui;margin:3em\">%s</p>", html.EscapeString(msg))
+		}
+		// Any page in the Owner's browser can load this address; only the
+		// answer to this sign-in may end the wait.
+		if !sameState(r.URL.Query().Get("state"), state) {
+			w.WriteHeader(http.StatusBadRequest)
+			page("This is not the answer to the sign-in SubsRelay is waiting for. You can close this tab.")
+			return
+		}
 		msg := "Signed in. You can close this tab and go back to the terminal."
 		if e := r.URL.Query().Get("error"); e != "" {
 			msg = "Sign-in did not finish (" + e + "). You can close this tab."
 		}
-		fmt.Fprintf(w, "<!doctype html><title>SubsRelay</title><p style=\"font:16px system-ui;margin:3em\">%s</p>", html.EscapeString(msg))
+		page(msg)
 		select {
 		case got <- callback{query: r.URL.Query()}:
 		default:
@@ -138,6 +149,10 @@ func Login(ctx context.Context, o LoginOptions) (*Credential, error) {
 						return // Enter after a browser sign-in
 					}
 					say("That is not the address the browser ended on; try again.")
+					continue
+				}
+				if !sameState(u.Query().Get("state"), state) {
+					say("That address is from another sign-in; paste the one from this sign-in.")
 					continue
 				}
 				got <- callback{query: u.Query()}
@@ -220,13 +235,23 @@ func Login(ctx context.Context, o LoginOptions) (*Credential, error) {
 		IDToken: tok.IDToken, AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken,
 		TokenType: tok.TokenType, ExpiresIn: tok.ExpiresIn, Scopes: tok.scopes(qs.Get("scope")), SavedAt: time.Now().UTC(),
 	}
-	if len(cred.Scopes) > 0 && !cred.HasScope(UsageScope) {
+	if len(cred.Scopes) == 0 {
+		// RFC 6749 section 5.1: a token answer leaves scope out only when it
+		// is exactly the scope requested.
+		cred.Scopes = strings.Fields(Scopes)
+	}
+	if !cred.HasScope(UsageScope) {
 		return nil, errors.New("the sign-in did not allow SubsRelay to use your ChatGPT plan; sign in again and allow it")
 	}
 	if cred.AccessToken == "" || cred.RefreshToken == "" {
 		return nil, errors.New("OpenAI sent no access or refresh token")
 	}
 	return cred, nil
+}
+
+// sameState reports whether a callback's state is this sign-in's.
+func sameState(got, want string) bool {
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // tokens is the token endpoint's answer.

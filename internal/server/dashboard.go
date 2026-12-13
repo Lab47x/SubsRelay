@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/lab47x/agenticid/brand"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/provider"
@@ -31,6 +33,19 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
 		fileServer.ServeHTTP(w, r)
+	})
+	// The shared SubsRelay tokens, fonts and mark, embedded from brand/. Files only: a folder
+	// path is a 404 rather than a listing.
+	brandServer := http.StripPrefix("/dashboard/brand/", http.FileServer(http.FS(brand.Files)))
+	mux.HandleFunc("GET /dashboard/brand/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		brandServer.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /dashboard/login", s.handleTokenLogin)
 	mux.HandleFunc("POST /dashboard/api/login", s.handlePasswordLogin)

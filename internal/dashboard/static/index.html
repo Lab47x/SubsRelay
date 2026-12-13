@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgenticID</title>
+<title>SubsRelay</title>
+<link rel="icon" href="brand/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="brand/fonts.css">
+<link rel="stylesheet" href="brand/tokens.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="login" class="login hidden">
   <form id="login-form" class="card login-card">
-    <h1>AgenticID</h1>
+    <h1 class="brand"><img src="brand/mark.svg" alt="" width="28" height="28">SubsRelay</h1>
     <p class="muted" id="login-hint">Enter the dashboard password you set during setup.</p>
     <input type="password" id="password" placeholder="Password" autocomplete="current-password">
     <button type="submit">Sign in</button>
@@ -20,7 +23,8 @@
 
 <div id="app" class="app hidden">
   <nav class="sidebar">
-    <div class="brand">AgenticID</div>
+    <div class="brand"><img src="brand/mark.svg" alt="" width="22" height="22">SubsRelay</div>
+    <div class="brand-sub">Local dashboard</div>
     <a href="#overview" data-page="overview">Overview</a>
     <a href="#usage" data-page="usage">Usage</a>
     <a href="#logs" data-page="logs">Logs</a>

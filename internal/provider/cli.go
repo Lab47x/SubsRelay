@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lab47x/agenticid/internal/managed"
 )
 
 // Minimum CLI versions. Codex needs permission profiles that extend the
@@ -34,20 +36,23 @@ type Readiness struct {
 	// Settings is the settings folder the CLI runs with, which holds its
 	// sign-in for AgenticID.
 	Settings string `json:"settings,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+	// Managed means runs use SubsRelay's own copy of the CLI.
+	Managed bool   `json:"managed,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 	// Ready means runs can use it: found, new enough, and signed in.
 	Ready bool `json:"ready"`
 }
 
-// CheckCLI checks a CLI provider by name, at bin or wherever it is
-// installed when bin is empty, signed in to the settings folder dir, with no
-// API key. Setup uses it while the configuration is still being chosen.
-func CheckCLI(ctx context.Context, name, bin, dir string) Readiness {
+// CheckCLI checks a CLI provider by name, signed in to the settings folder
+// dir, with no API key. It checks SubsRelay's own copy in the folder
+// managed when that is set, otherwise bin, otherwise wherever the CLI is
+// installed. Setup uses it while the configuration is still being chosen.
+func CheckCLI(ctx context.Context, name, bin, managed, dir string) Readiness {
 	switch name {
 	case NameClaude:
-		return (&Claude{Binary: bin, SettingsDir: dir}).Check(ctx)
+		return (&Claude{Binary: bin, Managed: managed, SettingsDir: dir}).Check(ctx)
 	case NameCodex:
-		return (&Codex{Binary: bin, SettingsDir: dir}).Check(ctx)
+		return (&Codex{Binary: bin, Managed: managed, SettingsDir: dir}).Check(ctx)
 	}
 	return Readiness{Name: name, Detail: "unknown provider"}
 }
@@ -55,8 +60,8 @@ func CheckCLI(ctx context.Context, name, bin, dir string) Readiness {
 // Check finds Claude Code, checks its version and checks its sign-in, under
 // the same environment its runs get.
 func (c *Claude) Check(ctx context.Context) Readiness {
-	r := Readiness{Name: NameClaude, Settings: c.SettingsDir}
-	if !locate(&r, c.Binary, "claude") {
+	r := Readiness{Name: NameClaude, Settings: c.SettingsDir, Managed: c.Managed != ""}
+	if r.Path, r.Detail = c.program(); r.Path == "" {
 		return r
 	}
 	env, err := c.env()
@@ -64,7 +69,7 @@ func (c *Claude) Check(ctx context.Context) Readiness {
 		r.Detail = err.(*Error).Message
 		return r
 	}
-	if !gate(ctx, &r, env, "Claude Code", MinClaudeVersion, "claude update") {
+	if !gate(ctx, &r, env, "Claude Code", MinClaudeVersion, updateHint(c.Managed, "claude update", managed.Claude)) {
 		return r
 	}
 	if c.ExtraEnv["ANTHROPIC_API_KEY"] != "" {
@@ -91,8 +96,8 @@ func (c *Claude) Check(ctx context.Context) Readiness {
 // Check finds Codex, checks its version and checks its sign-in, under the
 // same environment its runs get.
 func (c *Codex) Check(ctx context.Context) Readiness {
-	r := Readiness{Name: NameCodex, Settings: c.SettingsDir}
-	if !locate(&r, c.Binary, "codex") {
+	r := Readiness{Name: NameCodex, Settings: c.SettingsDir, Managed: c.Managed != ""}
+	if r.Path, r.Detail = c.program(); r.Path == "" {
 		return r
 	}
 	env, err := c.env()
@@ -100,7 +105,7 @@ func (c *Codex) Check(ctx context.Context) Readiness {
 		r.Detail = err.(*Error).Message
 		return r
 	}
-	if !gate(ctx, &r, env, "Codex", MinCodexVersion, "codex update") {
+	if !gate(ctx, &r, env, "Codex", MinCodexVersion, updateHint(c.Managed, "codex update", managed.Codex)) {
 		return r
 	}
 	if c.ExtraEnv["CODEX_API_KEY"] != "" {
@@ -117,10 +122,13 @@ func (c *Codex) Check(ctx context.Context) Readiness {
 	return r
 }
 
-// locate resolves the CLI into r.Path, or explains in r.Detail why not.
-func locate(r *Readiness, bin, name string) bool {
-	r.Path, r.Detail = resolveCLI(bin, name)
-	return r.Path != ""
+// updateHint is the command that updates a CLI: SubsRelay's for its own
+// copy, the CLI's own otherwise.
+func updateHint(managedRoot, own, cli string) string {
+	if managedRoot != "" {
+		return "agid cli update " + cli
+	}
+	return own
 }
 
 // gate reads the CLI's version into r and refuses one older than min.
@@ -134,17 +142,24 @@ func gate(ctx context.Context, r *Readiness, env []string, label, min, update st
 	return true
 }
 
-// resolveCLI returns the program to run for a CLI: bin if set (looked up on
-// PATH when it has no folder), otherwise the first native install
-// FindBinary finds. Windows batch launchers are refused. On failure it
-// returns "" and the reason.
-func resolveCLI(bin, name string) (path, reason string) {
+// resolveCLI returns the program to run for a CLI: SubsRelay's own copy
+// when managedRoot is set, else bin if set (looked up on PATH when it has no
+// folder), otherwise the first native install FindBinary finds. Windows batch
+// launchers are refused. On failure it returns "" and the reason.
+func resolveCLI(bin, name, managedRoot string) (path, reason string) {
+	if managedRoot != "" {
+		cli := map[string]string{"claude": managed.Claude, "codex": managed.Codex}[name]
+		if p := (managed.Copies{Root: managedRoot}).Program(cli); p != "" {
+			return p, ""
+		}
+		return "", "SubsRelay's own copy is not installed (`agid cli install " + cli + "` installs it)"
+	}
 	if bin == "" {
 		if p := FindBinary(name); p != "" {
 			return p, ""
 		}
 		if shim := windowsShim(name); shim != "" {
-			return "", fmt.Sprintf("only the npm launcher %s was found; AgenticID needs the native %s.exe (install it with the official installer, or set `binary` in config.toml)", shim, name)
+			return "", fmt.Sprintf("only the npm launcher %s was found; AgenticID needs the native %s.exe (`agid cli install %s` installs SubsRelay's own copy; or install it with the official installer, or set `binary` in config.toml)", shim, name, map[string]string{"claude": managed.Claude, "codex": managed.Codex}[name])
 		}
 		return "", "not installed"
 	}

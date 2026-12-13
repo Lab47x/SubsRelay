@@ -18,6 +18,7 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/managed"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 )
@@ -75,8 +76,8 @@ func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
-	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary, w.cfg.ClaudeSettingsDir())
-	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary, w.cfg.CodexSettingsDir())
+	w.claude = w.check(provider.NameClaude)
+	w.codex = w.check(provider.NameCodex)
 	w.found = nil
 	for _, f := range findSources(w.ctx) {
 		if !w.hasSourceAt(f.BaseURL) {
@@ -124,6 +125,50 @@ func (w *Wizard) chooseSources(chosen func(string) bool) {
 		}
 		w.cfg.Local = append(w.cfg.Local, config.LocalSource{Name: name, BaseURL: f.BaseURL})
 		say("  %s %s models are offered as %s/<model>", okS, f.Kind, name)
+	}
+}
+
+// check checks a CLI as the configuration being edited would run it.
+func (w *Wizard) check(name string) provider.Readiness {
+	if name == provider.NameCodex {
+		return provider.CheckCLI(w.ctx, name, w.cfg.Codex.Binary, w.cfg.CodexManaged(), w.cfg.CodexSettingsDir())
+	}
+	return provider.CheckCLI(w.ctx, name, w.cfg.Claude.Binary, w.cfg.ClaudeManaged(), w.cfg.ClaudeSettingsDir())
+}
+
+// installCopy installs SubsRelay's own copy of a CLI and switches the
+// configuration to it.
+func (w *Wizard) installCopy(name string) bool {
+	v, err := installCopy(w.ctx, name)
+	if err != nil {
+		say("  %s Install failed: %v", badS, err)
+		return false
+	}
+	w.setManaged(name, true)
+	say("  %s Installed SubsRelay's own copy of %s %s", okS, managed.Label(name), v)
+	return true
+}
+
+// setManaged switches a CLI to SubsRelay's own copy, or back to the user's
+// install.
+func (w *Wizard) setManaged(name string, on bool) {
+	if name == provider.NameCodex {
+		w.cfg.Codex.Managed, w.cfg.Codex.Binary = on, ""
+	} else {
+		w.cfg.Claude.Managed, w.cfg.Claude.Binary = on, ""
+	}
+}
+
+// useCLI records the CLI the check found, so runs use the same one. A
+// managed copy is found again on each run, since updates change its path.
+func (w *Wizard) useCLI(name string, st provider.Readiness) {
+	if st.Managed {
+		return
+	}
+	if name == provider.NameCodex {
+		w.cfg.Codex.Binary = st.Path
+	} else {
+		w.cfg.Claude.Binary = st.Path
 	}
 }
 
@@ -267,14 +312,8 @@ func (w *Wizard) runInteractive() error {
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
 func (w *Wizard) setupCLI(name string) bool {
-	label, install := "Claude Code", InstallClaude
-	if name == provider.NameCodex {
-		label, install = "Codex", InstallCodex
-	}
+	label := managed.Label(name)
 	dir := w.settingsDir(name)
-	detect := func(ctx context.Context, bin string) provider.Readiness {
-		return provider.CheckCLI(ctx, name, bin, dir)
-	}
 	st := w.claude
 	if name == provider.NameCodex {
 		st = w.codex
@@ -282,35 +321,27 @@ func (w *Wizard) setupCLI(name string) bool {
 	fmt.Println()
 	say(bold.Render(label))
 
-	if st.Path == "" {
+	if st.Path == "" || (st.TooOld && !st.Managed) {
 		if st.Detail != "" && st.Detail != "not installed" {
 			say("  %s %s", badS, st.Detail)
 		}
-		step, err := install()
-		if err != nil {
-			say("  %s %s", badS, err)
-			return false
+		title := label + " is not installed. Install SubsRelay's own copy now?"
+		if st.Path != "" {
+			title = "Install SubsRelay's own, up-to-date copy of " + label + "?"
 		}
 		doIt := true
-		if err := huh.NewConfirm().Title(label + " is not installed. Install it now?").
-			Description("This runs the official installer:\n  " + step.Display).Value(&doIt).Run(); err != nil || !doIt {
-			say("  %s Skipped. Install it yourself, then run `agid setup` again.", badS)
+		if err := huh.NewConfirm().Title(title).Description(copyNote(name)).Value(&doIt).Run(); err != nil || !doIt {
+			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", badS, label)
 			return false
 		}
-		if err := step.Run(); err != nil {
-			say("  %s Install failed: %v", badS, err)
+		if !w.installCopy(name) {
 			return false
 		}
-		st = detect(w.ctx, "")
+		st = w.check(name)
 		if st.Path == "" {
-			if st.Detail != "" && st.Detail != "not installed" {
-				say("  %s %s", badS, st.Detail)
-				return false
-			}
-			say("  %s Installed, but the command was not found. Open a new terminal (so PATH updates) and run `agid setup` again.", badS)
+			say("  %s %s", badS, st.Detail)
 			return false
 		}
-		say("  %s Installed %s %s", okS, label, st.Version)
 	}
 	if st.TooOld {
 		say("  %s %s", badS, st.Detail)
@@ -343,19 +374,21 @@ func (w *Wizard) setupCLI(name string) bool {
 			return false
 		}
 		if name == provider.NameClaude {
-			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth, w.cfg.Claude.Binary = strings.TrimSpace(key), "api_key", st.Path
+			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth = strings.TrimSpace(key), "api_key"
 		} else {
-			w.sec.CodexAPIKey, w.cfg.Codex.Auth, w.cfg.Codex.Binary = strings.TrimSpace(key), "api_key", st.Path
+			w.sec.CodexAPIKey, w.cfg.Codex.Auth = strings.TrimSpace(key), "api_key"
 		}
+		w.useCLI(name, st)
 		say("  %s %s will use the API key", okS, label)
 		return true
 	}
 
 	if name == provider.NameClaude {
-		w.cfg.Claude.Auth, w.cfg.Claude.Binary = "subscription", st.Path
+		w.cfg.Claude.Auth = "subscription"
 	} else {
-		w.cfg.Codex.Auth, w.cfg.Codex.Binary = "subscription", st.Path
+		w.cfg.Codex.Auth = "subscription"
 	}
+	w.useCLI(name, st)
 	if !st.SignedIn {
 		say(dim.Render("  AgenticID keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
 		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
@@ -378,7 +411,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		if err := step.Run(); err != nil {
 			say("  %s Sign-in did not finish: %v", badS, err)
 		}
-		st = detect(w.ctx, st.Path)
+		st = w.check(name)
 	}
 	if !st.SignedIn {
 		say("  %s %s is not signed in for AgenticID, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
@@ -679,14 +712,10 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	install := env("AGID_INSTALL") == "1"
 	w.detect()
-	setupOne := func(name string, st *provider.Readiness, inst func() (Step, error)) bool {
-		if st.Path == "" && install {
-			if step, err := inst(); err == nil {
-				say("Installing %s: %s", name, step.Display)
-				if err := step.Run(); err != nil {
-					say("%s install failed: %v", badS, err)
-				}
-				*st = provider.CheckCLI(w.ctx, name, "", w.settingsDir(name))
+	setupOne := func(name string, st *provider.Readiness) bool {
+		if install && (st.Path == "" || (st.TooOld && !st.Managed)) {
+			if w.installCopy(name) {
+				*st = w.check(name)
 			}
 		}
 		say(line(*st, name))
@@ -695,13 +724,13 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		return st.Ready
 	}
-	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude)
+	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude)
 	if w.cfg.Claude.Enabled {
-		w.cfg.Claude.Binary = w.claude.Path
+		w.useCLI(provider.NameClaude, w.claude)
 	}
-	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex, InstallCodex)
+	w.cfg.Codex.Enabled = want[provider.NameCodex] && setupOne(provider.NameCodex, &w.codex)
 	if w.cfg.Codex.Enabled {
-		w.cfg.Codex.Binary = w.codex.Path
+		w.useCLI(provider.NameCodex, w.codex)
 	}
 	if want[provider.NameOpenRouter] {
 		if k := env("AGID_OPENROUTER_KEY"); k != "" {

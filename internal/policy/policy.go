@@ -272,6 +272,15 @@ func (p *Policy) checkData(dir string) error {
 			return deny(HoldsData, "folder %s is or holds %s, where AgenticID keeps secrets or sign-ins; use another folder", dir, priv)
 		}
 	}
+	// SubsRelay's copies of the CLIs are not secret, so runs may read them,
+	// but a run that could write there could replace the program every
+	// later Run starts.
+	if p.dataDir != "" {
+		cli := RealPath(config.CLIRoot(p.dataDir))
+		if Within(real, cli) || Within(cli, real) {
+			return deny(HoldsData, "folder %s is or holds %s, where SubsRelay keeps the programs every Run starts; use another folder", dir, cli)
+		}
+	}
 	return nil
 }
 

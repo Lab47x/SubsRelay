@@ -117,3 +117,29 @@ func TestSettingsDirs(t *testing.T) {
 		t.Error("PrivatePaths misses the settings folders")
 	}
 }
+
+func TestManagedCLIs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", home)
+	c := Default()
+	if c.ClaudeManaged() != "" || c.CodexManaged() != "" {
+		t.Fatal("copies are off by default")
+	}
+	c.Codex.Managed, c.CLIUpdates = true, "off"
+	if c.CodexManaged() != filepath.Join(home, "cli") || c.ClaudeManaged() != "" {
+		t.Fatalf("codex %q claude %q", c.CodexManaged(), c.ClaudeManaged())
+	}
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil || !got.Codex.Managed || got.CLIUpdates != "off" {
+		t.Fatalf("reloaded %+v, %v", got.Codex, err)
+	}
+	if err := os.WriteFile(Path("config.toml"), []byte("cli_updates = \"weekly\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "cli_updates") {
+		t.Fatalf("err = %v", err)
+	}
+}

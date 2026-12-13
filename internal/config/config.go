@@ -7,6 +7,7 @@
 //	secrets.json  provider secrets AgenticID itself owns, such as the OpenRouter key (0600)
 //	state.db      SQLite: API keys, sessions, request log
 //	settings/     each Agent CLI's own settings folder and sign-in (0700)
+//	cli/          SubsRelay's own copies of Claude Code and Codex
 package config
 
 import (
@@ -34,6 +35,10 @@ type Config struct {
 	Workspace     string `toml:"workspace"`
 	LogContent    bool   `toml:"log_content"`
 	RetentionDays int    `toml:"retention_days"`
+	// CLIUpdates is how SubsRelay's own CLI copies (cli/ in the data
+	// folder) are updated: "auto" (the default: `agid serve` checks daily)
+	// or "off" (only `agid cli update`).
+	CLIUpdates string `toml:"cli_updates,omitempty"`
 
 	Claude     ClaudeConfig     `toml:"claude"`
 	Codex      CodexConfig      `toml:"codex"`
@@ -48,6 +53,10 @@ type Config struct {
 type ClaudeConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Binary  string `toml:"binary,omitempty"`
+	// Managed runs SubsRelay's own copy of Claude Code, which it installs
+	// and keeps up to date in cli/ of the data folder, instead of Binary or
+	// the user's own install.
+	Managed bool `toml:"managed,omitempty"`
 	// Auth is "subscription" (the CLI's own sign-in) or "api_key"
 	// (ANTHROPIC_API_KEY from secrets.json is passed to the CLI).
 	Auth string `toml:"auth"`
@@ -62,8 +71,10 @@ type ClaudeConfig struct {
 }
 
 type CodexConfig struct {
-	Enabled   bool     `toml:"enabled"`
-	Binary    string   `toml:"binary,omitempty"`
+	Enabled bool   `toml:"enabled"`
+	Binary  string `toml:"binary,omitempty"`
+	// Managed runs SubsRelay's own copy of Codex, as for Claude Code.
+	Managed   bool     `toml:"managed,omitempty"`
 	Auth      string   `toml:"auth"`
 	Models    []string `toml:"models"`
 	ExtraArgs []string `toml:"extra_args,omitempty"`
@@ -202,6 +213,25 @@ func ExpandHome(p string) string {
 // own settings folder for each Agent CLI.
 func SettingsRoot(dir string) string { return filepath.Join(dir, "settings") }
 
+// CLIRoot is the folder in the data folder dir that holds SubsRelay's own
+// copies of the Agent CLIs.
+func CLIRoot(dir string) string { return filepath.Join(dir, "cli") }
+
+// ClaudeManaged is the folder of SubsRelay's own CLI copies when Claude Code
+// runs from it, or "".
+func (c *Config) ClaudeManaged() string { return managedRoot(c.Claude.Managed) }
+
+// CodexManaged is the folder of SubsRelay's own CLI copies when Codex runs
+// from it, or "".
+func (c *Config) CodexManaged() string { return managedRoot(c.Codex.Managed) }
+
+func managedRoot(on bool) string {
+	if !on {
+		return ""
+	}
+	return CLIRoot(Home())
+}
+
 // ClaudeSettingsDir is the settings folder Claude Code runs with.
 func (c *Config) ClaudeSettingsDir() string {
 	return settingsDir(c.Claude.SettingsDir, "claude-code")
@@ -324,6 +354,11 @@ func Load() (*Config, error) {
 		if err := c.CheckSource(src); err != nil {
 			return nil, fmt.Errorf("config.toml: %w", err)
 		}
+	}
+	switch c.CLIUpdates {
+	case "", "auto", "off":
+	default:
+		return nil, fmt.Errorf("config.toml: cli_updates must be \"auto\" or \"off\", not %q", c.CLIUpdates)
 	}
 	return c, nil
 }

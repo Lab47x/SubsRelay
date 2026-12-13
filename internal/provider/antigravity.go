@@ -99,7 +99,9 @@ func (a *Antigravity) prepare() ([]string, error) {
 	agent := "---\nname: " + antigravityAgent + "\n" +
 		"description: Answers requests that programs send through SubsRelay, with none of agy's own tools.\n" +
 		"tools: []\n---\n" +
-		"Answer the request. Use only the tools you are offered in this conversation, if any.\n"
+		"Answer the request. You may call only tools whose names start with " + antigravityToolPrefix + ". " +
+		"Never call any other tool, including list_resources, read_resource and manage_task. " +
+		"If you have no " + antigravityToolPrefix + " tools, answer from the conversation alone.\n"
 	path := filepath.Join(agentDir, "agent.md")
 	if b, err := os.ReadFile(path); err != nil || string(b) != agent {
 		if err := os.WriteFile(path, []byte(agent), 0o600); err != nil {

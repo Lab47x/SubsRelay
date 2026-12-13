@@ -157,7 +157,7 @@ func (a *Account) saveLink(service, name string, res checkin.PollResult) (Status
 	defer a.mu.Unlock()
 	now := a.now()
 	a.st = &state{Service: service, Machine: res.Machine, Name: name, Token: res.Token, Plan: res.Plan,
-		Month: st.Month, Runs: st.Used, Seen: st.Issued, LinkedAt: now, CheckedIn: now}
+		LinkedAt: now, CheckedIn: now}
 	a.decodePlan()
 	if err := a.save(); err != nil {
 		return Status{}, err
@@ -165,8 +165,8 @@ func (a *Account) saveLink(service, name string, res checkin.PollResult) (Status
 	return a.statusLocked(), nil
 }
 
-// Checkin reports this Machine's Runs and collects its Plan. A Machine
-// removed in the portal is unlinked here too (ErrNotLinked).
+// Checkin collects this Machine's Plan. A Machine removed in the portal is
+// unlinked here too (ErrNotLinked).
 func (a *Account) Checkin(ctx context.Context) error {
 	a.mu.Lock()
 	if err := a.load(); err != nil {
@@ -182,7 +182,7 @@ func (a *Account) Checkin(ctx context.Context) error {
 
 	var signed checkin.Signed
 	_, err := a.call(ctx, sent.Service, "/v1/checkin", sent.Token,
-		checkin.CheckinRequest{Month: sent.Month, Runs: sent.Runs, Version: a.version, Platform: Platform()}, &signed)
+		checkin.CheckinRequest{Version: a.version, Platform: Platform()}, &signed)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -200,7 +200,8 @@ func (a *Account) Checkin(ctx context.Context) error {
 			return ferr
 		}
 		return fmt.Errorf("%w (%s)", ErrNotLinked, se.Message)
-	case errors.As(err, &se) && (se.Status == http.StatusPaymentRequired || se.Status == http.StatusForbidden):
+	case errors.As(err, &se) && se.Status == http.StatusForbidden:
+		// A locked Account.
 		a.st.Refusal, a.st.Plan, a.plan = se.Message, nil, nil
 		a.st.CheckedIn, a.st.CheckinError = a.now(), ""
 		if serr := a.save(); serr != nil {
@@ -221,48 +222,23 @@ func (a *Account) Checkin(ctx context.Context) error {
 		a.save()
 		return errors.New(a.st.CheckinError)
 	}
-	switch {
-	case st.Month > a.st.Month:
-		// A new month: Runs started since the report count in it.
-		runs := int64(0)
-		if a.st.Month == sent.Month && a.st.Runs > sent.Runs {
-			runs = a.st.Runs - sent.Runs
-		}
-		a.st.Month, a.st.Runs = st.Month, max(runs, st.Used)
-	case st.Month == a.st.Month:
-		a.st.Runs = max(a.st.Runs, st.Used)
-	}
 	a.st.Plan, a.st.Refusal, a.st.CheckinError = &signed, "", ""
 	a.st.CheckedIn = a.now()
-	// The service's clock is the one to trust: a time this computer once saw, when its clock was
-	// ahead, must not outlive a fresh statement.
-	a.st.Seen = st.Issued
 	a.decodePlan()
 	return a.save()
 }
 
-// Unlink removes this Machine from its Account and forgets the link. It
-// reports its Runs first. told is false when the machine service could not be
+// Unlink removes this Machine from its Account and forgets the link. told is false when the machine service could not be
 // reached: the Machine is unlinked here, and the Owner should remove it in the
 // portal.
 func (a *Account) Unlink(ctx context.Context) (told bool, err error) {
 	a.mu.Lock()
-	err = a.load()
-	linked := a.st != nil
-	a.mu.Unlock()
-	if !linked {
+	defer a.mu.Unlock()
+	if err := a.load(); a.st == nil {
 		if err != nil {
 			return false, err
 		}
 		return false, ErrNotLinked
-	}
-	if err := a.Checkin(ctx); errors.Is(err, ErrNotLinked) {
-		return true, nil // removed in the portal already
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := a.load(); err != nil || a.st == nil {
-		return true, err
 	}
 	_, err = a.call(ctx, a.st.Service, "/v1/unlink", a.st.Token, struct{}{}, nil)
 	var se *ServiceError
@@ -320,7 +296,7 @@ func (a *Account) schedule(err error) {
 	}
 	a.nextFor = a.st.Token
 	var se *ServiceError
-	if err == nil || errors.As(err, &se) && (se.Status == http.StatusPaymentRequired || se.Status == http.StatusForbidden) {
+	if err == nil || errors.As(err, &se) && se.Status == http.StatusForbidden {
 		a.failures = 0
 		every := defaultCheckinEvery
 		if a.plan != nil && a.plan.CheckinIn > 0 {

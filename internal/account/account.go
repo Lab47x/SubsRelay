@@ -1,7 +1,7 @@
-// Package account links agid to the Owner's SubsRelay Account and holds the
-// Machine to its Plan. It links through the browser, checks in with the
-// machine service, keeps the signed statement of the Plan, and counts Runs
-// against the Free Run allowance.
+// Package account links agid to the Owner's SubsRelay Account. It links
+// through the browser, checks in with the machine service, keeps the signed
+// statement of the Plan, and refuses Runs while the Machine is not linked.
+// Every Plan runs locally without limit, so Runs are not counted.
 //
 // The Machine's token lives in account/ in the data folder, file only and
 // never in a system keyring, as the ChatGPT sign-in does. Runs may not read
@@ -31,8 +31,8 @@ import (
 //	-X github.com/lab47x/agenticid/internal/account.serviceURL=https://machines.subsrelay.com
 //
 // publicKeys are the machine service's Ed25519 public keys, as `machine-service
-// keygen` prints them. A build without them does not hold Runs to a Plan, so
-// a build from source keeps working without an Account. Only such a build
+// keygen` prints them. A build without them does not require an Account, so
+// a build from source keeps working without one. Only such a build
 // reads AGID_ACCOUNT_KEYS, to test against a staging machine service: a
 // release build ignores it, so no one can make it trust a key of their own.
 var (
@@ -42,9 +42,7 @@ var (
 )
 
 const (
-	warnShare  = 0.8                // warn when this share of the Free allowance is used
-	warnExpiry = 7 * 24 * time.Hour // warn this long before an unlimited statement expires
-	retryFirst = 15 * time.Minute   // first retry after a failed Check-in; doubles up to retryMost
+	retryFirst = 15 * time.Minute // first retry after a failed Check-in; doubles up to retryMost
 	retryMost  = time.Hour
 	kickGap    = 5 * time.Minute // at most one early Check-in this often, when a Run is refused
 	// defaultCheckinEvery is used until a statement says otherwise.
@@ -93,9 +91,6 @@ type state struct {
 	Token        string          `json:"token"`
 	Plan         *checkin.Signed `json:"plan,omitempty"`
 	Refusal      string          `json:"refusal,omitempty"` // why the machine service gave no Plan at the last Check-in
-	Month        string          `json:"month"`             // the month Runs counts in: from the last statement, never the clock
-	Runs         int64           `json:"runs"`
-	Seen         time.Time       `json:"seen"` // the service's time at the last statement, or a later Run's; the clock never counts as earlier, so setting it back gains nothing
 	LinkedAt     time.Time       `json:"linked_at"`
 	CheckedIn    time.Time       `json:"checked_in,omitzero"`
 	CheckinError string          `json:"checkin_error,omitempty"`
@@ -135,8 +130,8 @@ func trustedKeys() ([]ed25519.PublicKey, error) {
 	return out, nil
 }
 
-// Enforced reports whether Runs are held to a Plan: whether this build trusts
-// a machine service key.
+// Enforced reports whether Runs need a linked Account: whether this build
+// trusts a machine service key.
 func (a *Account) Enforced() bool { return len(a.keys) > 0 }
 
 // DefaultService is the machine service `agid link` uses: AGID_ACCOUNT_SERVICE,
@@ -234,15 +229,6 @@ func (a *Account) verify(s checkin.Signed) (checkin.Statement, error) {
 		err = json.Unmarshal(b, &st)
 	}
 	return st, err
-}
-
-// clock is the time, never earlier than a time this Machine has seen.
-func (a *Account) clock() time.Time {
-	now := a.now()
-	if a.st != nil && a.st.Seen.After(now) {
-		return a.st.Seen
-	}
-	return now
 }
 
 // writePrivate replaces path in one step with a file only the Owner can read.

@@ -110,10 +110,9 @@ func unlinkCmd(ctx context.Context) error {
 	return nil
 }
 
-var planNames = map[string]string{checkin.Free: "Free", checkin.Local: "Unlimited Local",
-	checkin.Cloud: "Cloud", checkin.Business: "Business"}
+var planNames = map[string]string{checkin.Free: "Free", checkin.Cloud: "Cloud", checkin.Business: "Business"}
 
-// accountSummary is one line: the Account, the Plan and what is left of it.
+// accountSummary is one line: the Account and its Plan.
 func accountSummary(s account.Status) string {
 	if !s.Linked {
 		return "Not linked to a SubsRelay account."
@@ -125,9 +124,6 @@ func accountSummary(s account.Status) string {
 	line := fmt.Sprintf("Account %s, plan %s", s.Account, plan)
 	if s.Account == "" {
 		line = "Plan: " + plan
-	}
-	if s.Plan == checkin.Free {
-		line += fmt.Sprintf(": %d of %d runs left this month", s.RunsLeft, s.Allowance)
 	}
 	return line + "."
 }
@@ -159,8 +155,5 @@ func accountDoctor(ok, bad string) {
 		if s.CheckinError != "" {
 			fmt.Println("      last check-in failed: " + s.CheckinError)
 		}
-	}
-	if s.Warning != "" {
-		fmt.Println("      " + s.Warning)
 	}
 }

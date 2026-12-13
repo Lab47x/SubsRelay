@@ -23,7 +23,7 @@ create table verification (
 );
 create index verification_identifier on verification (identifier);
 
-create type plan_id as enum ('free','local','cloud','business');
+create type plan_id as enum ('free','cloud','business');
 create table profiles (
   user_id text primary key references "user" on delete cascade,
   handle text unique not null check (handle ~ '^[a-z0-9][a-z0-9-]{2,15}-[0-9]{4}$'

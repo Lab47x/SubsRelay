@@ -66,8 +66,8 @@ func testDB(t *testing.T) (admin *pgx.Conn, service *pgxpool.Pool) {
 		"create role " + role + " login password 'test'",
 		"grant usage on schema public, relay, machine to " + role,
 		"grant select on account_entitlements, ready_commands, revoked_access to " + role,
-		"grant select, insert, update, delete on relay.machines, relay.monthly_usage, relay.link_tickets, relay.receipts to " + role,
-		"grant select, insert, update, delete on machine.link_secrets, machine.tokens, machine.usage to " + role,
+		"grant select, insert, update, delete on relay.machines, relay.link_tickets, relay.receipts to " + role,
+		"grant select, insert, update, delete on machine.link_secrets, machine.tokens to " + role,
 	} {
 		if _, err := admin.Exec(ctx, stmt); err != nil {
 			t.Fatal(stmt, err)
@@ -107,15 +107,15 @@ func newEnv(t *testing.T) *env {
 	admin, pool := testDB(t)
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	e := &env{t: t, admin: admin, pub: pub, clock: time.Date(2026, 12, 13, 22, 0, 0, 0, time.UTC)}
-	e.svc = New(pool, priv, "https://portal.example", 500)
+	e.svc = New(pool, priv, "https://portal.example")
 	e.svc.now = func() time.Time { return e.clock }
 	e.ts = httptest.NewServer(e.svc.Handler())
 	t.Cleanup(e.ts.Close)
-	// Portal side: three Accounts on different Plans.
+	// Portal side: two Accounts on Free and one on Cloud.
 	e.sql(`insert into "user"(id, name, email) values ('alice','Alice','a@example.com'),
 		('bob','Bob','b@example.com'), ('carol','Carol','c@example.com');
 		insert into profiles(user_id, handle, plan) values ('alice','alice-1111','free'),
-		('bob','bob-2222','local'), ('carol','carol-3333','cloud')`)
+		('bob','bob-2222','free'), ('carol','carol-3333','cloud')`)
 	return e
 }
 
@@ -190,11 +190,10 @@ func (e *env) poll(l checkin.Link) (int, checkin.PollResult, checkin.Error) {
 	return code, res, fail
 }
 
-func (e *env) checkin(token string, runs int64) (int, checkin.Statement, string) {
+func (e *env) checkin(token string) (int, checkin.Statement, string) {
 	e.t.Helper()
 	var raw json.RawMessage
-	code := e.post("/v1/checkin", token, checkin.CheckinRequest{Month: checkin.MonthOf(e.clock), Runs: runs,
-		Version: "1.0.0", Platform: "linux/amd64"}, &raw)
+	code := e.post("/v1/checkin", token, checkin.CheckinRequest{Version: "1.0.0", Platform: "linux/amd64"}, &raw)
 	if code != 200 {
 		var fail checkin.Error
 		json.Unmarshal(raw, &fail)
@@ -250,8 +249,7 @@ func TestLinkCheckinAndRemove(t *testing.T) {
 		t.Fatalf("poll after approval: %d %+v", code, res)
 	}
 	st, err := res.Plan.Verify(e.pub)
-	if err != nil || st.Plan != "free" || st.Allowance != 500 || st.Account != "alice-1111" ||
-		st.Machine != res.Machine || st.Month != "2026-12" || !st.Expires.IsZero() {
+	if err != nil || st.Plan != "free" || st.Account != "alice-1111" || st.Machine != res.Machine {
 		t.Fatalf("plan at link: %+v %v", st, err)
 	}
 	// The token comes once.
@@ -263,83 +261,68 @@ func TestLinkCheckinAndRemove(t *testing.T) {
 	}
 	token := res.Token
 
-	// Check-ins record runs; a lower or repeated count never lowers the month's total.
-	if code, st, msg := e.checkin(token, 42); code != 200 || st.Allowance != 500 || st.Used != 42 {
+	// A check-in brings a fresh statement and shows the machine online.
+	if code, st, msg := e.checkin(token); code != 200 || st.Plan != "free" || !st.Issued.Equal(e.clock) {
 		t.Fatalf("checkin: %d %+v %s", code, st, msg)
-	}
-	e.checkin(token, 10)
-	if n := e.count(`select runs from relay.monthly_usage where user_id='alice' and month_start='2026-12-01'`); n != 42 {
-		t.Fatalf("monthly runs %d", n)
 	}
 	if e.count(`select count(*) from relay.machines where user_id='alice' and online and platform='linux/amd64'`) != 1 {
 		t.Fatal("machine not online after check-in")
 	}
-	if code := e.post("/v1/checkin", token, checkin.CheckinRequest{Month: "2027-01", Runs: 1}, nil); code != 400 {
-		t.Fatalf("future month: %d", code)
-	}
 
-	// Free has room for one machine: a second link is refused when applied.
-	code, _, fail := e.link("alice", "Laptop")
-	if code != 410 || !strings.Contains(fail.Error, "Free includes one machine") {
+	// Free links any number of machines.
+	code, second, fail := e.link("alice", "Laptop")
+	if code != 200 || second.Token == "" {
 		t.Fatalf("second free machine: %d %s", code, fail.Error)
 	}
-	if e.count(`select count(*) from relay.receipts where not successful`) != 1 {
-		t.Fatal("refused link has no failed receipt")
+	if e.count(`select count(*) from relay.receipts where not successful`) != 0 {
+		t.Fatal("a link was refused")
 	}
 
 	// Removal in the portal takes effect at once, before it is applied.
 	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, res.Machine)
-	if code, _, _ := e.checkin(token, 50); code != 401 {
-		t.Fatalf("check-in after removal was recorded: %d", code)
+	if code, _, _ := e.checkin(token); code != 401 {
+		t.Fatalf("check-in after removal was answered: %d", code)
 	}
 	e.apply()
-	if e.count(`select count(*) from relay.machines where user_id='alice'`) != 0 ||
-		e.count(`select count(*) from machine.tokens where user_id='alice'`) != 0 {
+	if e.count(`select count(*) from relay.machines where id=$1`, res.Machine) != 0 ||
+		e.count(`select count(*) from machine.tokens where machine_id=$1`, res.Machine) != 0 {
 		t.Fatal("machine or token left after removal")
 	}
-	if code, _, _ := e.checkin(token, 50); code != 401 {
+	if code, _, _ := e.checkin(second.Token); code != 200 {
+		t.Fatalf("removing one machine affected the other: %d", code)
+	}
+	if code, _, _ := e.checkin(token); code != 401 {
 		t.Fatalf("check-in after removal was applied: %d", code)
 	}
 }
 
-func TestUnlimitedPlansDowngradesAndLocks(t *testing.T) {
+func TestADowngradeKeepsEveryMachineAndALockStopsThem(t *testing.T) {
 	e := newEnv(t)
-	_, first, _ := e.link("bob", "Desk")
+	_, first, _ := e.link("carol", "Desk")
 	e.clock = e.clock.Add(time.Minute)
-	_, second, _ := e.link("bob", "Laptop")
-	if first.Token == "" || second.Token == "" {
-		t.Fatal("Unlimited Local should link two machines")
-	}
-	code, st, _ := e.checkin(second.Token, 7)
-	if code != 200 || st.Plan != "local" || st.Allowance != 0 || !st.Expires.Equal(e.clock.Add(StatementTTL)) {
-		t.Fatalf("unlimited statement: %d %+v", code, st)
-	}
-	// Two machines' runs add up for the account.
-	e.checkin(first.Token, 5)
-	if n := e.count(`select runs from relay.monthly_usage where user_id='bob'`); n != 12 {
-		t.Fatalf("monthly runs %d", n)
+	_, second, _ := e.link("carol", "Laptop")
+	if code, st, _ := e.checkin(second.Token); code != 200 || st.Plan != "cloud" || st.Account != "carol-3333" {
+		t.Fatalf("cloud statement: %d %+v", code, st)
 	}
 
-	// After a downgrade to Free only the machine linked first keeps working.
-	e.sql(`update profiles set plan='free' where user_id='bob'`)
-	if code, _, msg := e.checkin(second.Token, 8); code != 402 || !strings.Contains(msg, "Free includes one machine") {
-		t.Fatalf("second machine on free: %d %s", code, msg)
-	}
-	// Free's allowance is for the Account's month, so the other machine's 7 runs count against it.
-	if code, st, _ := e.checkin(first.Token, 6); code != 200 || st.Allowance != 493 || st.Used != 6 {
-		t.Fatalf("first machine on free: %d %+v", code, st)
+	// After a downgrade to Free both machines keep working.
+	e.sql(`update profiles set plan='free' where user_id='carol'`)
+	for _, m := range []checkin.PollResult{first, second} {
+		if code, st, msg := e.checkin(m.Token); code != 200 || st.Plan != "free" {
+			t.Fatalf("machine %s on free: %d %+v %s", m.Machine, code, st, msg)
+		}
 	}
 
 	// A locked account gets no statement.
-	e.sql(`update profiles set locked_at=now() where user_id='bob'`)
-	if code, _, _ := e.checkin(first.Token, 6); code != 403 {
+	e.sql(`update profiles set locked_at=now() where user_id='carol'`)
+	if code, _, _ := e.checkin(first.Token); code != 403 {
 		t.Fatalf("locked account: %d", code)
 	}
 
 	// The portal's revoke_all removes every machine, even on a locked account.
-	e.sql(`insert into commands(user_id, kind) values ('bob', 'revoke_all')`)
+	e.sql(`insert into commands(user_id, kind) values ('carol', 'revoke_all')`)
 	e.apply()
-	if e.count(`select count(*) from relay.machines where user_id='bob'`) != 0 {
+	if e.count(`select count(*) from relay.machines where user_id='carol'`) != 0 {
 		t.Fatal("revoke_all left machines")
 	}
 }
@@ -410,7 +393,7 @@ func TestLinkRequestsAreChecked(t *testing.T) {
 	if code := e.post("/v1/link/poll", "", map[string]string{"id": "x", "poll": "y", "extra": "z"}, nil); code != 400 {
 		t.Fatalf("unknown field: %d", code)
 	}
-	if code := e.post("/v1/checkin", "agid_sk_notamachine", checkin.CheckinRequest{Month: "2026-12"}, nil); code != 401 {
+	if code := e.post("/v1/checkin", "agid_sk_notamachine", checkin.CheckinRequest{Version: "1.0.0"}, nil); code != 401 {
 		t.Fatalf("api key as machine token: %d", code)
 	}
 }
@@ -429,48 +412,8 @@ func TestDisplayCodes(t *testing.T) {
 	}
 }
 
-func TestFreeAllowanceSurvivesRelinking(t *testing.T) {
-	e := newEnv(t)
-	_, first, _ := e.link("alice", "Desk")
-	e.checkin(first.Token, 120)
-	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, first.Machine)
-	e.apply()
-
-	// The new machine starts with what is left of the Account's month, not a fresh allowance.
-	code, second, _ := e.link("alice", "Desk again")
-	if code != 200 {
-		t.Fatalf("link after removal: %d", code)
-	}
-	st, err := second.Plan.Verify(e.pub)
-	if err != nil || st.Allowance != 380 || st.Used != 0 {
-		t.Fatalf("plan after relinking: %+v %v", st, err)
-	}
-	if _, st, _ := e.checkin(second.Token, 3); st.Allowance != 380 || st.Used != 3 {
-		t.Fatalf("check-in after relinking: %+v", st)
-	}
-
-	// A machine that was offline across the turn of the month reports last month's runs and gets this month's statement.
-	var raw checkin.Signed
-	if code := e.post("/v1/checkin", second.Token, checkin.CheckinRequest{Month: "2026-11", Runs: 9}, &raw); code != 200 {
-		t.Fatalf("last month's report: %d", code)
-	}
-	if st, _ := raw.Verify(e.pub); st.Month != "2026-12" || st.Used != 3 {
-		t.Fatalf("statement after last month's report: %+v", st)
-	}
-	if n := e.count(`select runs from relay.monthly_usage where user_id='alice' and month_start='2026-11-01'`); n != 9 {
-		t.Fatalf("last month's runs %d", n)
-	}
-	// One offline for over a year is still answered; its count is dropped.
-	if code := e.post("/v1/checkin", second.Token, checkin.CheckinRequest{Month: "2025-10", Runs: 9}, nil); code != 200 {
-		t.Fatalf("report from over a year ago: %d", code)
-	}
-	if n := e.count(`select count(*) from machine.usage where month_start < '2025-12-01'`); n != 0 {
-		t.Fatalf("kept %d counts from over a year ago", n)
-	}
-}
-
 // TestAgidAgainstTheService runs agid's own account client against the service: link through the
-// portal, count runs, check in, and get unlinked by a removal in the portal.
+// portal, run, check in, and get unlinked by a removal in the portal.
 func TestAgidAgainstTheService(t *testing.T) {
 	e := newEnv(t)
 	t.Setenv("AGID_ACCOUNT_KEYS", base64.StdEncoding.EncodeToString(e.pub))
@@ -484,28 +427,23 @@ func TestAgidAgainstTheService(t *testing.T) {
 		e.approve("alice", l)
 		e.apply()
 	})
-	if err != nil || s.Plan != checkin.Free || s.Account != "alice-1111" || s.RunsLeft != 500 {
+	if err != nil || s.Plan != checkin.Free || s.Account != "alice-1111" || s.Problem != "" {
 		t.Fatalf("link: %+v %v", s, err)
 	}
-	for i := 0; i < 3; i++ {
-		if _, _, err := acct.Start(); err != nil {
-			t.Fatal(err)
-		}
+	if err := acct.Allow(); err != nil {
+		t.Fatal(err)
 	}
 	if err := acct.Checkin(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.count(`select runs from relay.monthly_usage where user_id='alice'`); n != 3 {
-		t.Fatalf("monthly runs %d", n)
-	}
-	if e.count(`select count(*) from relay.machines where user_id='alice' and name='Studio'`) != 1 {
-		t.Fatal("machine not listed under its name")
+	if e.count(`select count(*) from relay.machines where user_id='alice' and name='Studio' and online`) != 1 {
+		t.Fatal("machine not listed online under its name")
 	}
 	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, s.Machine)
 	if err := acct.Checkin(ctx); !errors.Is(err, account.ErrNotLinked) {
 		t.Fatalf("check-in after removal: %v", err)
 	}
-	if _, _, err := acct.Start(); err == nil {
+	if err := acct.Allow(); err == nil {
 		t.Fatal("a removed machine still runs")
 	}
 }
@@ -513,12 +451,12 @@ func TestAgidAgainstTheService(t *testing.T) {
 func TestPollAppliesTheApprovalWithoutASweep(t *testing.T) {
 	e := newEnv(t)
 	_, old, _ := e.link("alice", "Old")
-	// On Free, alice removes her machine in the portal and approves a new one. No sweep runs.
+	// alice removes her old machine in the portal and approves a new one. No sweep runs.
 	var l checkin.Link
 	e.post("/v1/link", "", checkin.LinkRequest{Name: "New", Platform: "linux/amd64"}, &l)
 	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, old.Machine)
 	e.approve("alice", l)
-	// agid's next poll applies the removal and then the link, oldest first, so Free has room.
+	// agid's next poll applies the account's ready commands, oldest first: the removal, then the link.
 	code, res, fail := e.poll(l)
 	if code != 200 || res.Status != checkin.Linked || res.Token == "" {
 		t.Fatalf("poll after approval: %d %+v %s", code, res, fail.Error)

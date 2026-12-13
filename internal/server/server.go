@@ -39,7 +39,7 @@ type Server struct {
 	Policy    *policy.Policy
 	Providers *provider.Registry
 	Log       *slog.Logger
-	// Account holds Runs to the Machine's Plan; nil holds them to nothing.
+	// Account refuses Runs while the Machine is not linked; nil requires no Account.
 	Account *account.Account
 
 	sessions *sessions
@@ -58,7 +58,7 @@ type Options struct {
 	Policy    *policy.Policy     // what agent runs may touch
 	Providers *provider.Registry // the providers and their model ids
 	Log       *slog.Logger
-	Account   *account.Account // the Machine's Plan; nil for none
+	Account   *account.Account // the Machine's link to its Account; nil for none
 }
 
 // New builds a server.
@@ -287,14 +287,12 @@ func globalRefusal(a *authed, model provider.Model, clientTools bool) string {
 	return ""
 }
 
-// startRun counts a run against the Machine's Plan and the key's limits,
-// once the request has passed every other check. When the Plan or a limit
-// refuses it, it writes the error and returns false.
+// startRun checks the Machine's link to its Account and then the key's
+// limits, once the request has passed every other check. When either refuses
+// it, it writes the error and returns false.
 func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (release func(), ok bool) {
-	giveBack := func() {}
 	if s.Account != nil {
-		notice, undo, err := s.Account.Start()
-		if err != nil {
+		if err := s.Account.Allow(); err != nil {
 			var r *account.Refusal
 			if errors.As(err, &r) {
 				s.fail(w, cl, r.Status, r.Type, r.Message)
@@ -303,17 +301,9 @@ func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (releas
 			}
 			return nil, false
 		}
-		giveBack = undo
-		if notice.RunsLeft >= 0 {
-			w.Header().Set("X-Agid-Runs-Left", strconv.FormatInt(notice.RunsLeft, 10))
-		}
-		if notice.Warning != "" {
-			w.Header().Set("X-Agid-Plan-Warning", notice.Warning)
-		}
 	}
 	release, err := s.limits.Start(a.Key.ID, limits.Limits{MaxConcurrent: a.Profile.MaxConcurrent, RunsPerHour: a.Profile.RunsPerHour})
 	if err != nil {
-		giveBack() // a refused request is not a Run
 		var ex *limits.Exceeded
 		if errors.As(err, &ex) && ex.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(ex.RetryAfter.Seconds()))))

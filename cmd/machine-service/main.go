@@ -10,7 +10,6 @@
 //
 //	DATABASE_URL      Postgres, as the machine service's own role (required)
 //	SIGNING_KEY       base64 Ed25519 seed from keygen (required)
-//	FREE_RUNS         the Free Run allowance a month; the portal's FREE_RUNS must match (required)
 //	PORTAL_ORIGIN     default https://portal.subsrelay.com
 //	LISTEN            default :8080
 //	CLIENT_IP_HEADER  the header a trusted proxy puts the caller's address in, such as CF-Connecting-IP
@@ -27,7 +26,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -78,10 +76,6 @@ func serve() error {
 	if err != nil || len(seed) != ed25519.SeedSize {
 		return errors.New("set SIGNING_KEY to the base64 seed that `machine-service keygen` prints")
 	}
-	freeRuns, err := strconv.ParseInt(env("FREE_RUNS", ""), 10, 64)
-	if err != nil || freeRuns < 1 {
-		return errors.New("set FREE_RUNS to the Free Run allowance a month, the same number as the portal's")
-	}
 	portal := strings.TrimRight(env("PORTAL_ORIGIN", "https://portal.subsrelay.com"), "/")
 	if !strings.HasPrefix(portal, "https://") && !strings.HasPrefix(portal, "http://localhost") &&
 		!strings.HasPrefix(portal, "http://127.0.0.1") {
@@ -99,7 +93,7 @@ func serve() error {
 		return fmt.Errorf("database: %w", err)
 	}
 	key := ed25519.NewKeyFromSeed(seed)
-	svc := machines.New(pool, key, portal, freeRuns)
+	svc := machines.New(pool, key, portal)
 	svc.ClientIPHeader = env("CLIENT_IP_HEADER", "")
 	go svc.Run(ctx, machines.SweepEvery)
 

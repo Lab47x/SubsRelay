@@ -25,8 +25,6 @@ const (
 	LinkTTL = 10 * time.Minute
 	// PollInterval is how often agid asks whether a link was approved.
 	PollInterval = 3 * time.Second
-	// StatementTTL is how long an unlimited Plan's statement lasts without a Check-in.
-	StatementTTL = 30 * 24 * time.Hour
 	// CheckinEvery is how often agid should check in while it runs.
 	CheckinEvery = 6 * time.Hour
 	// OnlineFor is how long after a Check-in the portal shows a Machine as online.
@@ -42,7 +40,6 @@ type Service struct {
 	DB           *pgxpool.Pool
 	Key          ed25519.PrivateKey // signs Plan statements
 	PortalOrigin string             // such as https://portal.subsrelay.com
-	FreeRuns     int64              // the Free Run allowance; the portal reads the same number
 	Log          *slog.Logger
 	// ClientIPHeader names the header a trusted proxy in front of the service puts the caller's
 	// address in, such as CF-Connecting-IP. Empty means use the connection's address.
@@ -53,9 +50,9 @@ type Service struct {
 }
 
 // New returns a Service. Call Run to apply commands and Handler to serve agid.
-func New(db *pgxpool.Pool, key ed25519.PrivateKey, portalOrigin string, freeRuns int64) *Service {
+func New(db *pgxpool.Pool, key ed25519.PrivateKey, portalOrigin string) *Service {
 	return &Service{
-		DB: db, Key: key, PortalOrigin: portalOrigin, FreeRuns: freeRuns, Log: slog.Default(),
+		DB: db, Key: key, PortalOrigin: portalOrigin, Log: slog.Default(),
 		now: time.Now, limiter: newLimiter(20, 10*time.Minute),
 	}
 }

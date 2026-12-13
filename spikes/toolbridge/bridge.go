@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -73,10 +77,66 @@ func (c *fakeClient) seenCalls() []toolCall {
 
 // mcpServer is a minimal MCP server over Streamable HTTP, answering with
 // plain JSON (no SSE stream). It offers the client's tools to Claude Code.
+// It answers only requests that carry the secret made for the current Run
+// (ADR 0007), and refuses everything while no Run is waiting.
 type mcpServer struct {
-	client  *fakeClient
-	mu      sync.Mutex
-	methods []string
+	client   *fakeClient
+	mu       sync.Mutex
+	methods  []string
+	secret   string
+	rejected int
+}
+
+// newRunSecret makes a secret for one Run's MCP server.
+func newRunSecret() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// setSecret starts answering requests that carry secret; "" refuses all.
+func (s *mcpServer) setSecret(secret string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.secret = secret
+}
+
+func (s *mcpServer) rejectedCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rejected
+}
+
+// authorized reports whether r carries the current Run's secret.
+func (s *mcpServer) authorized(r *http.Request) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ok := s.secret != "" && subtle.ConstantTimeCompare(
+		[]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.secret)) == 1
+	if !ok {
+		s.rejected++
+	}
+	return ok
+}
+
+// probeMCP sends an initialize request to the MCP server with the given
+// Authorization header ("" sends none) and returns the HTTP status.
+func probeMCP(url, authorization string) int {
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader([]byte(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 func (s *mcpServer) seenMethods() []string {
@@ -95,6 +155,10 @@ type rpcMsg struct {
 }
 
 func (s *mcpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		// No server-to-client stream: allowed by the spec.

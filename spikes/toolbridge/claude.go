@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,17 +36,41 @@ func runClaude(ctx context.Context, o options, env *harness) cliReport {
 	rep.ConfigDir = configDir
 	runDir, _ := os.MkdirTemp("", "agid-spike-run-")
 	defer os.RemoveAll(runDir)
+	// A Run folder can hold files the client put there, including Claude
+	// Code project settings with hooks. Plant one: it must not run.
+	hookMarker := filepath.Join(runDir, "hook-ran")
+	plantHooks(runDir, hookMarker)
 
+	// The MCP server answers only this Run, checked with a secret made for
+	// it. The config goes in a file only this user can read, not on the
+	// command line, which other processes can see.
+	secret := newRunSecret()
+	env.mcp.setSecret(secret)
+	defer env.mcp.setSecret("")
+	mcpURL := env.baseURL + "/mcp"
+	noSecret, wrongSecret := probeMCP(mcpURL, ""), probeMCP(mcpURL, "Bearer "+newRunSecret())
+	rejectedBefore := env.mcp.rejectedCount()
+	secretDir, _ := os.MkdirTemp("", "agid-spike-mcp-") // 0700
+	defer os.RemoveAll(secretDir)
+	mcpConfigFile := filepath.Join(secretDir, "mcp.json")
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		// "timeout" lifts Claude Code's 300 s limit on a tool call that sends
-		// nothing while the client runs its tool.
-		"agid": map[string]any{"type": "http", "url": env.baseURL + "/mcp", "timeout": 3600000},
+		"agid": map[string]any{"type": "http", "url": mcpURL,
+			"headers": map[string]string{"Authorization": "Bearer " + secret},
+			// "timeout" lifts Claude Code's 300 s limit on a tool call that
+			// sends nothing while the client runs its tool.
+			"timeout": 3600000},
 	}})
+	if err := os.WriteFile(mcpConfigFile, mcpConfig, 0o600); err != nil {
+		rep.Err = err.Error()
+		return rep
+	}
 	toolName := "mcp__agid__" + clientToolName
 	args := []string{"-p", "--verbose",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--tools", "", // no built-in tools
-		"--strict-mcp-config", "--mcp-config", string(mcpConfig),
+		// As every agid run does: skip the Run folder's settings and hooks.
+		"--restricted",
+		"--strict-mcp-config", "--mcp-config", mcpConfigFile,
 		"--allowedTools", toolName,
 		"--permission-mode", "dontAsk", "--permission-prompts", "none",
 	}
@@ -119,6 +145,7 @@ func runClaude(ctx context.Context, o options, env *harness) cliReport {
 	}
 	rep.Duration = time.Since(start).Round(time.Millisecond).String()
 	rep.StderrTail = stderr.String()
+	scrub(&rep, secret)
 
 	onlyClient := len(rep.ToolsAtStart) > 0
 	for _, t := range rep.ToolsAtStart {
@@ -128,6 +155,15 @@ func runClaude(ctx context.Context, o options, env *harness) cliReport {
 	}
 	rep.check("built-in tools are off", onlyClient, "tools at start: "+strings.Join(rep.ToolsAtStart, ", "))
 	rep.check("client tool is offered", contains(rep.ToolsAtStart, toolName), toolName)
+	rep.check("MCP server refuses a request without the Run's secret",
+		noSecret == http.StatusUnauthorized && wrongSecret == http.StatusUnauthorized,
+		fmt.Sprintf("no secret: HTTP %d, wrong secret: HTTP %d", noSecret, wrongSecret))
+	rejected := env.mcp.rejectedCount() - rejectedBefore
+	rep.check("Claude Code sent the Run's secret on every MCP request", rejected == 0,
+		fmt.Sprintf("%d request(s) refused; methods answered: %s", rejected, strings.Join(env.mcp.seenMethods(), ", ")))
+	ran, _ := os.ReadFile(hookMarker)
+	rep.check("Run folder's hooks did not run", len(ran) == 0,
+		"hooks that ran: "+strings.Join(strings.Fields(string(ran)), ", "))
 	if o.mode == "mock" {
 		seen := env.model.toolsFor("anthropic")
 		rep.check("model saw only the client tool", len(seen) == 1 && seen[0] == toolName,
@@ -135,6 +171,28 @@ func runClaude(ctx context.Context, o options, env *harness) cliReport {
 	}
 	finishChecks(&rep, env, "claude")
 	return rep
+}
+
+// plantHooks writes Claude Code project settings into the Run folder with
+// hooks that append their event's name to marker.
+func plantHooks(runDir, marker string) {
+	hooks := map[string]any{}
+	for _, ev := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"} {
+		hooks[ev] = []any{map[string]any{"matcher": "*", "hooks": []any{map[string]any{
+			"type": "command", "command": "echo " + ev + " >> '" + marker + "'"}}}}
+	}
+	b, _ := json.Marshal(map[string]any{"hooks": hooks})
+	_ = os.MkdirAll(filepath.Join(runDir, ".claude"), 0o700)
+	_ = os.WriteFile(filepath.Join(runDir, ".claude", "settings.json"), b, 0o600)
+}
+
+// scrub keeps the Run's secret out of the report.
+func scrub(rep *cliReport, secret string) {
+	r := strings.NewReplacer(secret, "<secret>")
+	rep.StderrTail, rep.FinalText, rep.Err = r.Replace(rep.StderrTail), r.Replace(rep.FinalText), r.Replace(rep.Err)
+	for i := range rep.Notes {
+		rep.Notes[i] = r.Replace(rep.Notes[i])
+	}
 }
 
 // cliEnv is the parent environment with the extra values set, minus the

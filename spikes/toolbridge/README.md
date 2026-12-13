@@ -22,13 +22,23 @@ agid offers the client's tools through an MCP server of its own and runs:
 ```sh
 claude -p --verbose --input-format stream-json --output-format stream-json \
   --tools "" \
-  --strict-mcp-config --mcp-config '{"mcpServers":{"agid":{"type":"http","url":"http://127.0.0.1:<port>/mcp","timeout":3600000}}}' \
+  --restricted \
+  --strict-mcp-config --mcp-config <private folder>/mcp.json \
   --allowedTools mcp__agid__get_weather \
   --permission-mode dontAsk --permission-prompts none
-# environment: ENABLE_TOOL_SEARCH=false MCP_TOOL_TIMEOUT=3600000
+# environment: ENABLE_TOOL_SEARCH=false MCP_TOOL_TIMEOUT=3600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
+```
+
+with `mcp.json` (mode 0600, in a folder only agid's user can read):
+
+```json
+{"mcpServers":{"agid":{"type":"http","url":"http://127.0.0.1:<port>/mcp",
+  "headers":{"Authorization":"Bearer <per-Run secret>"},"timeout":3600000}}}
 ```
 
 - With `--tools ""` and `ENABLE_TOOL_SEARCH=false`, the model is offered only the client's tool. Without `ENABLE_TOOL_SEARCH=false`, Claude Code adds a `DeferredToolPlaceholder` tool.
+- **`--restricted` is needed, and the route still works with it.** `--tools ""` switches off tools, not hooks. The spike plants a `.claude/settings.json` with `SessionStart`, `UserPromptSubmit`, `PreToolUse` and `Stop` hooks in the Run folder. Without `--restricted` all four hooks ran their commands; with it none ran, and the client tool still worked (every check passed). `--strict-mcp-config` keeps the folder's own MCP servers out too.
+- **The MCP server answers only its Run.** It refuses (HTTP 401) any request without the per-Run secret in `Authorization`, and refuses everything while no Run is waiting. Claude Code sent the configured header on every request (`initialize`, `tools/list`, `tools/call` and the rest), including a `tools/call` held open for 6 minutes. The config goes in a 0600 file, not on the command line: other processes can read a command line (on Linux, any user can). The spike keeps the secret out of its report.
 - The model sees the tool as `mcp__agid__get_weather`. agid must strip that prefix when it returns `tool_calls` to the client.
 - agid's MCP server can answer `tools/call` with plain JSON over Streamable HTTP; it does not need an SSE stream. The call simply stays open until the client answers.
 - **Timeouts:** Claude Code has two limits on a tool call, and agid must lift both.
@@ -52,9 +62,35 @@ agid declares the client's tools as dynamic tools on `codex app-server`:
 - `CODEX_HOME` must not be under the system temporary folder: Codex refuses to set up its helper programs there.
 - On Linux without bubblewrap, Codex logs an error and falls back to its bundled sandbox.
 
+### Latest mock run (Claude Code 2.1.346, Codex 0.177.4)
+
+With `--restricted` and the per-Run secret, `go run ./spikes/toolbridge` passed all 15 checks:
+
+```text
+== claude
+  PASS  built-in tools are off  (tools at start: mcp__agid__get_weather)
+  PASS  client tool is offered
+  PASS  MCP server refuses a request without the Run's secret  (no secret: HTTP 401, wrong secret: HTTP 401)
+  PASS  Claude Code sent the Run's secret on every MCP request  (0 request(s) refused)
+  PASS  Run folder's hooks did not run
+  PASS  model saw only the client tool
+  PASS  tool call reached the client
+  PASS  CLI waited for the client's answer
+  PASS  tool result reached the model
+== codex
+  PASS  no MCP servers of Codex's own
+  PASS  built-in tools are off  (tools the model saw: get_weather)
+  PASS  client tool is offered
+  PASS  tool call reached the client
+  PASS  CLI waited for the client's answer
+  PASS  tool result reached the model
+```
+
+`-cli claude -delay 6m` passed every Claude check too. Without `--restricted`, the hook check failed: `hooks that ran: SessionStart, UserPromptSubmit, PreToolUse, Stop`.
+
 ## Live run on macOS (13 December 2026)
 
-On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.167.2, both older than the versions above):
+On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.167.2, both older than the versions above). This run came before `--restricted` and the per-Run secret were added; mock mode covers both, and the next live run should confirm them.
 
 - Mock mode passed all 11 checks.
 - After `-mode login`, `-mode live -claude-model haiku -delay 30s` passed every check. Claude Code (33 s) was offered only `mcp__agid__get_weather`, called it, waited 30 s for the client and answered "18°C, Clear". Codex (37 s) called the tool and waited too. A second Codex run with `--disable apps` also passed.
@@ -63,5 +99,6 @@ On the Owner's Mac (macOS 27.2.1, Apple silicon, Claude Code 2.1.322, Codex 0.16
 
 ## Still open
 
+- A live run with `--restricted` and the per-Run secret. Claude Code keeps its sign-in in the keychain or `.credentials.json`, not in the settings files that `--restricted` skips, so it should still be signed in, but that is not yet tested.
 - Separate settings folders with real sign-ins on Linux and Windows.
 - Antigravity. `agy` has an `acp` command (an Agent Client Protocol server over stdio), whose sessions can be given MCP servers, which looks like the way in. Whether its own tools can be switched off is not yet known.

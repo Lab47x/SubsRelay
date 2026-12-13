@@ -542,8 +542,43 @@ func TestDashboardAuth(t *testing.T) {
 	}
 	r, _ = client.Get(e.ts.URL + "/dashboard/")
 	b, _ := io.ReadAll(r.Body)
-	if !strings.Contains(string(b), "AgenticID") {
+	if !strings.Contains(string(b), "SubsRelay") {
 		t.Fatal("dashboard page not served")
+	}
+}
+
+// The dashboard loads the shared brand files from /dashboard/brand/, which needs no sign-in.
+func TestDashboardBrandFiles(t *testing.T) {
+	e := newEnv(t, nil)
+	for path, want := range map[string]string{
+		"/dashboard/brand/tokens.css":                                 "text/css",
+		"/dashboard/brand/fonts.css":                                  "text/css",
+		"/dashboard/brand/mark.svg":                                   "image/svg+xml",
+		"/dashboard/brand/fonts/dm-sans-latin-standard-normal.woff2":  "font/woff2",
+		"/dashboard/brand/fonts/ibm-plex-mono-latin-400-normal.woff2": "font/woff2",
+		"/dashboard/brand/fonts/LICENSES.txt":                         "text/plain",
+	} {
+		r, err := http.Get(e.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), want) {
+			t.Errorf("%s: %d %q, want 200 %s", path, r.StatusCode, r.Header.Get("Content-Type"), want)
+		}
+	}
+	// Folders are not listed.
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, path := range []string{"/dashboard/brand/", "/dashboard/brand/fonts/", "/dashboard/brand/fonts"} {
+		r, err := client.Get(e.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode == 200 || strings.Contains(string(b), "woff2") {
+			t.Errorf("%s: %d, folder listing served", path, r.StatusCode)
+		}
 	}
 }
 

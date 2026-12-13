@@ -74,8 +74,17 @@ func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
-	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary)
-	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary)
+	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary, w.cfg.ClaudeSettingsDir())
+	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary, w.cfg.CodexSettingsDir())
+}
+
+// settingsDir is the settings folder AgenticID runs a CLI with, where its
+// sign-in for AgenticID goes.
+func (w *Wizard) settingsDir(name string) string {
+	if name == provider.NameCodex {
+		return w.cfg.CodexSettingsDir()
+	}
+	return w.cfg.ClaudeSettingsDir()
 }
 
 func line(s provider.Readiness, label string) string {
@@ -197,7 +206,10 @@ func (w *Wizard) setupCLI(name string) bool {
 	if name == provider.NameCodex {
 		label, install = "Codex", InstallCodex
 	}
-	detect := func(ctx context.Context, bin string) provider.Readiness { return provider.CheckCLI(ctx, name, bin) }
+	dir := w.settingsDir(name)
+	detect := func(ctx context.Context, bin string) provider.Readiness {
+		return provider.CheckCLI(ctx, name, bin, dir)
+	}
 	st := w.claude
 	if name == provider.NameCodex {
 		st = w.codex
@@ -279,19 +291,23 @@ func (w *Wizard) setupCLI(name string) bool {
 	} else {
 		w.cfg.Codex.Auth, w.cfg.Codex.Binary = "subscription", st.Path
 	}
+	if !st.SignedIn {
+		say(dim.Render("  AgenticID keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
+		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
+	}
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
 		headless := Headless()
-		step := LoginClaude(st.Path)
+		step := LoginClaude(st.Path, dir)
 		if name == provider.NameCodex {
-			step = LoginCodex(st.Path, headless)
+			step = LoginCodex(st.Path, dir, headless)
 		}
 		hint := "Your browser will open the sign-in page."
 		if headless {
 			hint = "No browser here: open the link it prints on any device, sign in, and paste the code back if asked."
 		}
 		doIt := true
-		if err := huh.NewConfirm().Title("Sign in to " + label + " now?").
-			Description("Runs `" + step.Display + "`. " + hint).Value(&doIt).Run(); err != nil || !doIt {
+		if err := huh.NewConfirm().Title("Sign in to " + label + " for AgenticID now?").
+			Description("Runs `" + step.Display + "` with AgenticID's settings folder. " + hint).Value(&doIt).Run(); err != nil || !doIt {
 			break
 		}
 		if err := step.Run(); err != nil {
@@ -300,7 +316,7 @@ func (w *Wizard) setupCLI(name string) bool {
 		st = detect(w.ctx, st.Path)
 	}
 	if !st.SignedIn {
-		say("  %s %s is not signed in, so it stays off. Run `agid providers` after signing in.", badS, label)
+		say("  %s %s is not signed in for AgenticID, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
 		return false
 	}
 	say("  %s %s %s", okS, label, st.Detail)
@@ -605,10 +621,13 @@ func (w *Wizard) runNonInteractive() error {
 				if err := step.Run(); err != nil {
 					say("%s install failed: %v", badS, err)
 				}
-				*st = provider.CheckCLI(w.ctx, name, "")
+				*st = provider.CheckCLI(w.ctx, name, "", w.settingsDir(name))
 			}
 		}
 		say(line(*st, name))
+		if st.Path != "" && !st.SignedIn {
+			say("    sign in for AgenticID with `agid login %s`, then run setup again", name)
+		}
 		return st.Ready
 	}
 	w.cfg.Claude.Enabled = want[provider.NameClaude] && setupOne(provider.NameClaude, &w.claude, InstallClaude)
@@ -647,7 +666,7 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
 	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`claude auth login`, `codex login --device-auth`) or set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, then run setup again")
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`) or set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {

@@ -45,7 +45,7 @@ type ForwardResult struct {
 func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, upstreamModel string) ForwardResult {
 	body["usage"] = map[string]any{"include": true}
 	up := upstream{label: "OpenRouter", baseURL: o.BaseURL, key: o.Key, client: o.client(),
-		headers: map[string]string{"X-Title": "AgenticID"}}
+		headers: map[string]string{"X-Title": "SubsRelay"}}
 	return up.forward(ctx, w, body, upstreamModel)
 }
 

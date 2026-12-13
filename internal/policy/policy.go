@@ -125,11 +125,11 @@ func (p *Policy) Warnings() []string {
 		prof := p.cfg.Profiles[name]
 		if mayUse(prof, "claude-code") {
 			if t, ok := CommandTool(prof); ok {
-				out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including AgenticID's private files", name, t))
+				out = append(out, fmt.Sprintf("profile %q lets Claude Code run %s, which can read files outside the run folder, including SubsRelay's private files", name, t))
 			}
 		}
 		if mayUse(prof, "codex") && prof.CodexSandbox == "danger-full-access" {
-			out = append(out, fmt.Sprintf("profile %q runs Codex with danger-full-access, so AgenticID cannot deny it its private files", name))
+			out = append(out, fmt.Sprintf("profile %q runs Codex with danger-full-access, so SubsRelay cannot deny it its private files", name))
 		}
 	}
 	return out
@@ -262,11 +262,11 @@ func (p *Policy) resolve(folder string) string { return RealPath(ExpandHome(fold
 func (p *Policy) checkData(dir string) error {
 	real := RealPath(dir)
 	if p.dataDir != "" && Within(p.dataDir, real) {
-		return deny(HoldsData, "folder %s contains AgenticID's data folder %s, which holds its secrets; use a folder that does not contain it", dir, p.dataDir)
+		return deny(HoldsData, "folder %s contains SubsRelay's data folder %s, which holds its secrets; use a folder that does not contain it", dir, p.dataDir)
 	}
 	for _, priv := range p.private() {
 		if Within(real, RealPath(priv)) || Within(RealPath(priv), real) {
-			return deny(HoldsData, "folder %s is or holds %s, where AgenticID keeps secrets or sign-ins; use another folder", dir, priv)
+			return deny(HoldsData, "folder %s is or holds %s, where SubsRelay keeps secrets or sign-ins; use another folder", dir, priv)
 		}
 	}
 	// SubsRelay's copies of the CLIs are not secret, so runs may read them,

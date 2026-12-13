@@ -1,6 +1,6 @@
 # AgenticID
 
-AgenticID is a gateway that lets the owner's own programs use the owner's Claude Code, Codex, Antigravity, ChatGPT plan, local models and OpenRouter through one OpenAI-compatible API, under keys the owner issues. It runs on the owner's own machine; Cloud makes that machine reachable from anywhere.
+AgenticID is a gateway that lets the owner's own programs use the owner's Claude Code, Codex, Antigravity, ChatGPT plan, local models and OpenRouter through one OpenAI-compatible API, under keys the owner issues. It runs on the owner's own machine; Cloud makes that machine reachable from anywhere. Users see the product as **SubsRelay**; AgenticID stays its name in the code and in these design documents.
 
 ## Language
 

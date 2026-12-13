@@ -45,7 +45,7 @@ func OpenRouterOAuth(ctx context.Context, headless bool, prompt func(url string)
 				http.Error(w, "missing code", 400)
 				return
 			}
-			io.WriteString(w, "AgenticID is connected to OpenRouter. You can close this tab and return to the terminal.")
+			io.WriteString(w, "SubsRelay is connected to OpenRouter. You can close this tab and return to the terminal.")
 			select {
 			case codeCh <- c:
 			default:

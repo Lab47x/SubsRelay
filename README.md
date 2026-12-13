@@ -1,13 +1,14 @@
-# AgenticID
+# SubsRelay
 
-One local API for your own **Claude Code**, **Codex** and **OpenRouter** accounts.
+One local API for your own **Claude Code**, **Codex**, **Antigravity**, **ChatGPT plan**, **local models** and **OpenRouter** accounts.
 
-AgenticID (`agid`) is a single Go binary that runs on your machine, server or Docker host. It wraps the official `claude` and `codex` CLIs you are already signed in to, adds OpenRouter for any other model, and serves them all through an **OpenAI-compatible API** with API keys you create for your own programs, such as n8n, scripts, LangChain or the OpenAI SDKs. A built-in dashboard shows usage, cost estimates, latency and errors per key and per model.
+SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Docker host. It wraps the official `claude`, `codex` and `agy` CLIs, adds your ChatGPT plan, local model servers and OpenRouter for any other model, and serves them all through an **OpenAI-compatible API** with API keys you create for your own programs, such as n8n, scripts, LangChain or the OpenAI SDKs. A built-in dashboard shows usage, cost estimates, latency and errors per key and per model.
 
-- **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan), ChatGPT (your ChatGPT plan, through Sign in with ChatGPT), OpenRouter (API key) or a local model server. The others are optional.
-- **Your sign-ins stay with the CLIs.** AgenticID runs the unmodified `claude` and `codex` binaries, which use their own login. It never reads or stores their tokens. The one exception is the ChatGPT provider, which you turn on yourself with OpenAI's Sign in with ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
-- **AgenticID signs each CLI in separately from you.** It runs Claude Code and Codex with settings folders of its own, so your personal settings, instructions, hooks, MCP servers and history stay out of API runs, and signing out of your own CLI does not break AgenticID.
+- **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan), Antigravity (your Google account; Linux and Windows), ChatGPT (your ChatGPT plan, through Sign in with ChatGPT), OpenRouter (API key) or a local model server. The others are optional.
+- **Your sign-ins stay with the CLIs.** SubsRelay runs the unmodified `claude`, `codex` and `agy` binaries, which use their own login. It never reads or stores their tokens. The one exception is the ChatGPT provider, which you turn on yourself with OpenAI's Sign in with ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
+- **SubsRelay signs each CLI in separately from you.** It runs Claude Code, Codex and Antigravity with settings folders of its own, so your personal settings, instructions, hooks, MCP servers and history stay out of API runs, and signing out of your own CLI does not break SubsRelay.
 - **Single-user by design.** Each person runs their own copy with their own accounts, for their own programs. Do not share keys with other people: Claude and ChatGPT plans are for individual use.
+- **Names.** SubsRelay is the product; this repository and its code still use the earlier name, AgenticID. The command stays `agid`, the data folder `~/.agenticid`, settings `AGID_*`, headers `X-Agid-*`, key prefix `agid_sk_` and the background service's name (`agenticid.service`, `dev.agenticid`, the `AgenticID` scheduled task), so existing setups keep working.
 
 ## Install
 
@@ -20,7 +21,7 @@ AgenticID (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts download a release binary and check it against the release's `checksums.txt`, so they work once a `v*` tag has been released.
 
-**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, AgenticID runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, AgenticID finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 
@@ -35,13 +36,13 @@ The first run opens a guided setup in the terminal:
 1. Detects Claude Code and Codex and whether each is signed in.
 2. Lets you pick providers (at least one).
 3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
-4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to AgenticID's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
+4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to SubsRelay's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
 6. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
 7. Sends a test prompt to each provider.
 8. Asks for a working folder, who can reach the API, and an optional dashboard password.
 9. Creates your first API key and prints the base URL.
-10. Offers to run AgenticID in the background at login (systemd user unit, launchd agent, or Windows logon task).
+10. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
 
@@ -51,10 +52,10 @@ For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTA
 
 ### CLI installs
 
-When you already have Claude Code or Codex, AgenticID runs yours. When one is missing or too old, setup offers to install SubsRelay's own copy instead, and leaves any install of yours as it is:
+When you already have Claude Code or Codex, SubsRelay runs yours. When one is missing or too old, setup offers to install SubsRelay's own copy instead, and leaves any install of yours as it is:
 
 - **Official builds, checked before use.** Claude Code comes from Anthropic's release server: its release manifest must carry Anthropic's signature (key `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`, built into `agid`) and the program must match the manifest's checksum. Codex comes from OpenAI's release server, or GitHub when that is down, and the package must match the checksum in its release record and in the release's checksum list, as Codex's own installer checks it. The new program must also run and report the expected version before runs use it.
-- **Kept in the data folder**, in `cli/claude-code/<version>` and `cli/codex/<version>`. Each CLI's `current` file names the version runs use. Its sign-in still goes to AgenticID's settings folder for that CLI.
+- **Kept in the data folder**, in `cli/claude-code/<version>` and `cli/codex/<version>`. Each CLI's `current` file names the version runs use. Its sign-in still goes to SubsRelay's settings folder for that CLI.
 - **Updated daily.** While the server runs it checks for a new release a minute after it starts and then every day: Claude Code's `stable` channel, Codex's latest release. A new version is unpacked and checked beside the old one and only then made current, so runs in progress finish on the version they started with; the version before it is kept for them. Claude Code's own updater is off for this copy (`DISABLE_AUTOUPDATER`). Set `cli_updates = "off"` in `config.toml` to update only with `agid cli update`.
 
 ```sh
@@ -162,13 +163,13 @@ Optional request headers for Claude Code and Codex models:
 | `X-Agid-Cwd: <path>` | Run in this folder; it must be an absolute path inside the profile's folders. A resumed session keeps its own folder, so asking it for another one is refused. |
 | `X-Agid-Events: summary` | Stream tool activity as `delta.reasoning_content` |
 
-**Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
+**Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), SubsRelay recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
 
-**Client tools.** A request to a Claude Code, Codex or Antigravity model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code and Antigravity reach them through an MCP server inside AgenticID that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
+**Client tools.** A request to a Claude Code, Codex or Antigravity model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code and Antigravity reach them through an MCP server inside SubsRelay that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
 
 - Only the key that started the Run can send its results; any other key gets 404, like an unknown session.
 - A Run waits for results for up to 30 minutes, or until its profile's time limit, and counts against the key's limit on Runs at once while it waits. A new user message in the same session ends a Run that is still waiting.
-- If the results arrive after the Run has ended (or after AgenticID restarted), a new session starts with the whole conversation folded into the prompt.
+- If the results arrive after the Run has ended (or after SubsRelay restarted), a new session starts with the whole conversation folded into the prompt.
 - Several calls in one model message come back together in one response.
 - `tool_choice: "none"` offers no tools; other `tool_choice` values act as `"auto"`, because the CLIs cannot force a call.
 - Codex starts a new thread for each turn with client tools, with the conversation folded in, because its app-server cannot add tools to an earlier thread. Its dynamic tools are experimental in Codex.
@@ -203,7 +204,7 @@ Each key has a **profile** that limits it:
 | `workspace-write` | `acceptEdits`; adds Edit, Write | `workspace-write` sandbox | 2 at once, 60/h, 20 min |
 | `chat-only` | – | – | OpenRouter and ChatGPT models only |
 
-Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Folders must be absolute paths; `~` stands for your home folder. Unattended runs never wait for a person: anything a profile does not allow is denied. `agid serve` and `agid doctor` check every profile's folders when they start, and warn about settings that let runs reach AgenticID's private files.
+Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowed models (with `*` wildcards), folders, permission mode, allowed tools, sandbox, and limits. Folders must be absolute paths; `~` stands for your home folder. Unattended runs never wait for a person: anything a profile does not allow is denied. `agid serve` and `agid doctor` check every profile's folders when they start, and warn about settings that let runs reach SubsRelay's private files.
 
 **Limits.** `max_concurrent` caps how many runs a key has going at once, and `runs_per_hour` caps how many start in any hour; `0` means no limit. Both count across all providers, OpenRouter included. A run counts when it starts, so a request that is refused first (an unknown model, a folder outside the profile, a missing message) never counts. A key over a limit gets 429 `rate_limit_exceeded`; for the hourly limit, a `Retry-After` header says how many seconds until the next run can start. The hourly count is read back from the request log when the server starts.
 
@@ -227,7 +228,7 @@ docker compose exec -it agenticid agid setup   # installs the CLIs into the volu
 docker compose restart agenticid
 ```
 
-- The `/data` volume holds AgenticID's config, keys and usage log, plus SubsRelay's copies of Claude Code and Codex (in `/data/.agenticid/cli`) and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`, or `chatgpt`: paste the address the browser ends on).
+- The `/data` volume holds SubsRelay's config, keys and usage log, plus SubsRelay's copies of Claude Code and Codex (in `/data/.agenticid/cli`) and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`, or `chatgpt`: paste the address the browser ends on).
 - Mount the folders agents may work in at `/workspaces`.
 - The port is published on the host's `127.0.0.1` only. Other containers on the same network can use `http://agenticid:8787/v1`.
 
@@ -239,26 +240,26 @@ agid service status
 agid service uninstall
 ```
 
-The service runs as your user, because the CLIs keep their sign-ins in your profile (on macOS, Claude Code keeps AgenticID's sign-in in your login keychain).
+The service runs as your user, because the CLIs keep their sign-ins in your profile (on macOS, Claude Code keeps SubsRelay's sign-in in your login keychain).
 
 ## Security
 
 - Listens on `127.0.0.1:8787` by default. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
 - On a loopback address, requests must use `127.0.0.1`, `localhost`, `[::1]` or `host.docker.internal` with the server's port in the `Host` header; anything else gets 421. This stops web pages from reaching the server through DNS rebinding.
 - Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`; a profile with no tools gets none) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool; `agid doctor` and `agid serve` warn about such profiles.
-- A run folder that is AgenticID's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there. `agid setup`, `agid doctor` and `agid serve` check the workspace and every profile's folders, and the server will not start while one of them is refused. The default workspace inside the data folder is fine.
-- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, `logs`, and the CLIs' settings folders in `settings`, apart from the helper folders Codex's own commands use), so API keys, the server secret and AgenticID's CLI sign-ins and run history stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models. A profile with `codex_sandbox = "danger-full-access"` runs without that deny list, and `agid doctor` warns about it.
+- A run folder that is SubsRelay's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there. `agid setup`, `agid doctor` and `agid serve` check the workspace and every profile's folders, and the server will not start while one of them is refused. The default workspace inside the data folder is fine.
+- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. SubsRelay adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, `logs`, and the CLIs' settings folders in `settings`, apart from the helper folders Codex's own commands use), so API keys, the server secret and SubsRelay's CLI sign-ins and run history stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models. A profile with `codex_sandbox = "danger-full-access"` runs without that deny list, and `agid doctor` warns about it.
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
-- Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
+- Child processes get a minimal environment; SubsRelay's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code`, `settings/codex` and `settings/antigravity`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and the home folder for agy). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code`, `settings/codex` and `settings/antigravity`, the settings folders SubsRelay runs each CLI with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and the home folder for agy). No run folder may be or hold one of them. To share your own CLI settings with SubsRelay instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
 ```
 agid                      setup on first run, then a menu
 agid setup [--yes]        setup wizard
-agid login <cli>          sign claude-code or codex in for AgenticID
+agid login <cli>          sign claude-code or codex in for SubsRelay
 agid login antigravity    sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
 agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
 agid doctor               check installs, sign-ins and the server

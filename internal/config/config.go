@@ -369,7 +369,7 @@ func Load() (*Config, error) {
 	b, err := os.ReadFile(Path("config.toml"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("AgenticID is not set up yet: run `agid setup`")
+			return nil, fmt.Errorf("SubsRelay is not set up yet: run `agid setup`")
 		}
 		return nil, err
 	}
@@ -405,7 +405,7 @@ func (c *Config) Save() error {
 		return err
 	}
 	var sb strings.Builder
-	sb.WriteString("# AgenticID configuration. Edit with care, or re-run `agid setup`.\n")
+	sb.WriteString("# SubsRelay configuration. Edit with care, or re-run `agid setup`.\n")
 	if err := toml.NewEncoder(&sb).Encode(c); err != nil {
 		return err
 	}

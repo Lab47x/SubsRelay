@@ -161,7 +161,7 @@ func checkToolsVersion(bin string, env []string, product, min, update string) er
 	v := cliVersion(context.Background(), bin, env)
 	if v != "" && versionLess(v, min) {
 		return &Error{Type: "not_installed", Message: fmt.Sprintf(
-			"%s %s is too old for client tools: AgenticID needs %s or later; run `%s`", product, v, min, update)}
+			"%s %s is too old for client tools: SubsRelay needs %s or later; run `%s`", product, v, min, update)}
 	}
 	toolsVersionOK.Store(key, true)
 	return nil

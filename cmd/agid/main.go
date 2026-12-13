@@ -37,13 +37,13 @@ import (
 
 var version = "dev"
 
-const usage = `AgenticID: one API for your Claude Code, Codex and OpenRouter.
+const usage = `SubsRelay: one API for your Claude Code, Codex, Antigravity, ChatGPT plan, local models and OpenRouter.
 
 Usage:
   agid                         Setup on first run; afterwards a menu
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
   agid providers               Add, sign in to, or remove providers (same as setup)
-  agid login <claude-code|codex>  Sign a CLI in for AgenticID (its own settings folder)
+  agid login <claude-code|codex>  Sign a CLI in for SubsRelay (its own settings folder)
   agid login antigravity       Sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
   agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
   agid logout chatgpt          Sign out of ChatGPT and turn it off
@@ -140,7 +140,7 @@ func home(ctx context.Context) error {
 	}
 	for {
 		choice := ""
-		err := huh.NewSelect[string]().Title("AgenticID").Options(
+		err := huh.NewSelect[string]().Title("SubsRelay").Options(
 			huh.NewOption("Check status (doctor)", "doctor"),
 			huh.NewOption("Open the dashboard", "dashboard"),
 			huh.NewOption("Create an API key", "key"),
@@ -202,7 +202,7 @@ func serve(ctx context.Context, args []string) error {
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
 	fs.Parse(args)
 	if *wait && !config.Exists() {
-		fmt.Fprintln(os.Stderr, "AgenticID is not set up yet. Run: docker compose exec -it agenticid agid setup")
+		fmt.Fprintln(os.Stderr, "SubsRelay is not set up yet. Run: docker compose exec -it agenticid agid setup")
 		for !config.Exists() {
 			select {
 			case <-ctx.Done():
@@ -267,7 +267,7 @@ func serve(ctx context.Context, args []string) error {
 			errCh <- hs.ListenAndServe()
 		}
 	}()
-	log.Info("AgenticID listening", "addr", cfg.Listen, "providers", strings.Join(cfg.EnabledProviders(), ","),
+	log.Info("SubsRelay listening", "addr", cfg.Listen, "providers", strings.Join(cfg.EnabledProviders(), ","),
 		"base_url", setup.BaseURL(cfg), "dashboard", strings.TrimSuffix(setup.BaseURL(cfg), "/v1")+"/dashboard/")
 	select {
 	case err := <-errCh:
@@ -315,7 +315,7 @@ func doctor(ctx context.Context) error {
 		return err
 	}
 	ok, bad := "✓", "✗"
-	fmt.Println("AgenticID", version, "· data folder", config.Home())
+	fmt.Println("SubsRelay", version, "· data folder", config.Home())
 	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameAntigravity: "Antigravity",
 		provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
 	reg := provider.NewRegistry(cfg, sec)
@@ -354,7 +354,7 @@ func doctor(ctx context.Context) error {
 		case s.TooOld:
 			fmt.Println("      too old: update it, then restart the server")
 		default:
-			fmt.Printf("      not signed in for AgenticID: run `agid login %s`\n", s.Name)
+			fmt.Printf("      not signed in for SubsRelay: run `agid login %s`\n", s.Name)
 		}
 	}
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
@@ -424,7 +424,7 @@ func loginCmd(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown CLI %q: use claude-code, codex, antigravity or chatgpt", args[0])
 	}
-	fmt.Printf("Signing in for AgenticID: `%s` with settings folder %s\n", step.Display, dir)
+	fmt.Printf("Signing in for SubsRelay: `%s` with settings folder %s\n", step.Display, dir)
 	if err := step.Run(); err != nil {
 		return err
 	}
@@ -784,7 +784,7 @@ func serviceCmd(args []string) error {
 		if err := service.Install(); err != nil {
 			return err
 		}
-		fmt.Println("AgenticID will now run in the background and start when you log in.")
+		fmt.Println("SubsRelay will now run in the background and start when you log in.")
 	case "uninstall":
 		if err := service.Uninstall(); err != nil {
 			return err

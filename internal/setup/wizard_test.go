@@ -22,7 +22,7 @@ func TestNonInteractiveRefusesParentWorkspace(t *testing.T) {
 	t.Setenv("AGID_INSTALL", "")
 	w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}}
 	err := w.runNonInteractive()
-	if err == nil || !strings.Contains(err.Error(), "contains AgenticID's data folder") {
+	if err == nil || !strings.Contains(err.Error(), "contains SubsRelay's data folder") {
 		t.Fatalf("err = %v, want the run-folder refusal", err)
 	}
 	if config.Exists() {

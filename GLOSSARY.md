@@ -43,7 +43,7 @@ An **Agent CLI** is ready when it is found, new enough, and signed in. Setup, th
 _Avoid_: healthy, available, detected
 
 **Dashboard**:
-AgenticID's own web page, reachable only from the **Machine** it runs on, where the **Owner** manages **Keys** and **Profiles** and reads the request log.
+AgenticID's own web page on the **Machine**, never served through the **Relay**, where the **Owner** manages **Keys** and **Profiles** and reads the request log.
 _Avoid_: portal, console, admin panel
 
 ### Products and plans

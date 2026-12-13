@@ -62,6 +62,34 @@ func TestPrivatePathsCoverTempCopies(t *testing.T) {
 	}
 }
 
+func TestCheckSource(t *testing.T) {
+	c := Default()
+	c.Local = []LocalSource{{Name: "ollama", BaseURL: "http://127.0.0.1:11434/v1"}}
+	if err := c.CheckSource(c.Local[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []LocalSource{
+		{Name: "Ollama", BaseURL: "http://127.0.0.1:11434/v1"},
+		{Name: "a/b", BaseURL: "http://127.0.0.1:11434/v1"},
+		{Name: "codex", BaseURL: "http://127.0.0.1:11434/v1"},
+		{Name: "openrouter", BaseURL: "http://127.0.0.1:11434/v1"},
+		{Name: "lab", BaseURL: "127.0.0.1:11434"},
+		{Name: "lab", BaseURL: "ftp://host/v1"},
+		{Name: "lab", BaseURL: "http://user:pw@host/v1"},
+	} {
+		if c.CheckSource(src) == nil {
+			t.Errorf("%+v accepted", src)
+		}
+	}
+	c.Local = append(c.Local, LocalSource{Name: "ollama", BaseURL: "http://other/v1"})
+	if c.CheckSource(c.Local[1]) == nil {
+		t.Error("a second source named ollama accepted")
+	}
+	if got := c.Source("ollama"); got == nil || got.BaseURL != "http://127.0.0.1:11434/v1" {
+		t.Errorf("Source = %+v", got)
+	}
+}
+
 func TestSettingsDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

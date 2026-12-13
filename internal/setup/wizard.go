@@ -46,6 +46,7 @@ type Wizard struct {
 	claude  provider.Readiness
 	codex   provider.Readiness
 	orReady bool
+	found   []provider.FoundSource // model servers found that are not sources yet
 }
 
 // Run executes the wizard and saves the configuration.
@@ -76,6 +77,54 @@ func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home(
 func (w *Wizard) detect() {
 	w.claude = provider.CheckCLI(w.ctx, provider.NameClaude, w.cfg.Claude.Binary, w.cfg.ClaudeSettingsDir())
 	w.codex = provider.CheckCLI(w.ctx, provider.NameCodex, w.cfg.Codex.Binary, w.cfg.CodexSettingsDir())
+	w.found = nil
+	for _, f := range findSources(w.ctx) {
+		if !w.hasSourceAt(f.BaseURL) {
+			w.found = append(w.found, f)
+		}
+	}
+}
+
+// findSources looks for model servers; tests replace it.
+var findSources = provider.FindSources
+
+// hasSourceAt reports whether a Local model source already uses url.
+func (w *Wizard) hasSourceAt(url string) bool {
+	for _, s := range w.cfg.Local {
+		if strings.TrimRight(s.BaseURL, "/") == strings.TrimRight(url, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceValue is a Local model source's value in the provider choice.
+func sourceValue(name string) string { return "source:" + name }
+
+// chooseSources keeps the existing sources that were chosen and adds the
+// found servers that were chosen, under their suggested names (or the
+// first free name after them).
+func (w *Wizard) chooseSources(chosen func(string) bool) {
+	var keep []config.LocalSource
+	for _, s := range w.cfg.Local {
+		if chosen(sourceValue(s.Name)) {
+			keep = append(keep, s)
+		} else {
+			delete(w.sec.SourceKeys, s.Name)
+		}
+	}
+	w.cfg.Local = keep
+	for _, f := range w.found {
+		if !chosen(sourceValue(f.Name)) {
+			continue
+		}
+		name := f.Name
+		for i := 2; w.cfg.Source(name) != nil; i++ {
+			name = fmt.Sprintf("%s%d", f.Name, i)
+		}
+		w.cfg.Local = append(w.cfg.Local, config.LocalSource{Name: name, BaseURL: f.BaseURL})
+		say("  %s %s models are offered as %s/<model>", okS, f.Kind, name)
+	}
 }
 
 // settingsDir is the settings folder AgenticID runs a CLI with, where its
@@ -114,6 +163,12 @@ func (w *Wizard) runInteractive() error {
 		orMark = okS
 	}
 	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
+	for _, src := range w.cfg.Local {
+		say("  %s %-12s  %s", okS, src.Name, dim.Render("local model source at "+src.BaseURL))
+	}
+	for _, f := range w.found {
+		say("  %s %-12s  %s", okS, f.Kind, dim.Render(fmt.Sprintf("%d models at %s", len(f.Models), f.BaseURL)))
+	}
 	fmt.Println()
 
 	chosen := []string{}
@@ -126,18 +181,27 @@ func (w *Wizard) runInteractive() error {
 	if w.cfg.OpenRouter.Enabled {
 		chosen = append(chosen, provider.NameOpenRouter)
 	}
+	options := []huh.Option[string]{
+		huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
+		huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
+		huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
+	}
+	for _, src := range w.cfg.Local {
+		options = append(options, huh.NewOption(fmt.Sprintf("%s (local models, as %s/<model>)", src.Name, src.Name), sourceValue(src.Name)))
+		chosen = append(chosen, sourceValue(src.Name))
+	}
+	for _, f := range w.found {
+		options = append(options, huh.NewOption(fmt.Sprintf("%s (your local models, as %s/<model>)", f.Kind, f.Name), sourceValue(f.Name)))
+		chosen = append(chosen, sourceValue(f.Name))
+	}
 	if len(chosen) == 0 {
 		chosen = []string{provider.NameClaude}
 	}
 	if err := huh.NewForm(huh.NewGroup(
 		huh.NewMultiSelect[string]().
 			Title("Which providers do you want to use?").
-			Description("Space to toggle, Enter to continue. Pick at least one.").
-			Options(
-				huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
-				huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
-				huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
-			).
+			Description("Space to toggle, Enter to continue. Pick at least one. Add other model servers later with `agid sources add`.").
+			Options(options...).
 			Validate(func(v []string) error {
 				if len(v) == 0 {
 					return errors.New("pick at least one provider")
@@ -167,6 +231,7 @@ func (w *Wizard) runInteractive() error {
 	if has(provider.NameOpenRouter) {
 		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
 	}
+	w.chooseSources(has)
 	if len(w.cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
 	}
@@ -648,6 +713,30 @@ func (w *Wizard) runNonInteractive() error {
 		w.cfg.OpenRouter.Enabled = w.sec.OpenRouterKey != "" && len(w.cfg.OpenRouter.Models) > 0
 		say("  %s openrouter", map[bool]string{true: okS, false: badS}[w.cfg.OpenRouter.Enabled])
 	}
+	w.chooseSources(func(v string) bool {
+		name := strings.TrimPrefix(v, "source:")
+		return want[name] || w.cfg.Source(name) != nil
+	})
+	for _, k := range []string{"ollama", "lmstudio"} {
+		if want[k] && w.cfg.Source(k) == nil {
+			say("  %s %s is not running on this machine; start it and run setup again, or set AGID_SOURCES=%s=<url>", badS, k, k)
+		}
+	}
+	for _, entry := range splitList(env("AGID_SOURCES")) {
+		name, url, ok := strings.Cut(entry, "=")
+		src := config.LocalSource{Name: strings.TrimSpace(name), BaseURL: strings.TrimRight(strings.TrimSpace(url), "/")}
+		if !ok {
+			return fmt.Errorf("AGID_SOURCES: %q is not name=url", entry)
+		}
+		if w.cfg.Source(src.Name) != nil {
+			continue
+		}
+		w.cfg.Local = append(w.cfg.Local, src)
+		if err := w.cfg.CheckSource(src); err != nil {
+			return fmt.Errorf("AGID_SOURCES: %w", err)
+		}
+		say("  %s %s (%s)", okS, src.Name, src.BaseURL)
+	}
 	if v := env("AGID_LISTEN"); v != "" {
 		w.cfg.Listen = v
 	}
@@ -666,7 +755,7 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
 	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`) or set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, then run setup again")
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {

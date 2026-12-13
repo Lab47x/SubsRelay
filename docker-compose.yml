@@ -12,6 +12,8 @@ services:
     volumes:
       - agid-data:/data          # config, keys, usage log, CLI installs and sign-ins
       - ./projects:/workspaces   # folders the agents may work in
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach Ollama or LM Studio on the host (Linux)
 
   # Optional: n8n on the same network reaches AgenticID at
   # http://agenticid:8787/v1 with no host port needed.

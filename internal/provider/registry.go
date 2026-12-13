@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,8 +21,8 @@ const (
 // Model is a model id a client can call.
 type Model struct {
 	ID       string // as the client names it, e.g. claude-code/opus
-	Provider string // NameClaude, NameCodex or NameOpenRouter
-	Sub      string // the CLI's model name or the OpenRouter id; empty = the CLI's default
+	Provider string // NameClaude, NameCodex, NameOpenRouter or a Local model source's name
+	Sub      string // the CLI's model name, the OpenRouter id or the source's model; empty = the CLI's default
 }
 
 // Registry builds the provider adapters from the configuration and secrets,
@@ -32,6 +33,7 @@ type Registry struct {
 	agents map[string]Agent // CLI adapters, built whether or not they are enabled
 	or     *OpenRouter      // nil unless enabled with a key
 	orKey  bool             // an OpenRouter key is saved
+	locals []*Local         // the Local model sources, in config order
 }
 
 // NewRegistry builds the adapters for cfg. The registry reads cfg's enabled
@@ -57,7 +59,20 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 	if cfg.OpenRouter.Enabled && r.orKey {
 		r.or = &OpenRouter{BaseURL: cfg.OpenRouter.BaseURL, Key: sec.OpenRouterKey}
 	}
+	for _, src := range cfg.Local {
+		r.locals = append(r.locals, &Local{Name: src.Name, BaseURL: src.BaseURL, Key: sec.SourceKeys[src.Name], Models: src.Models})
+	}
 	return r
+}
+
+// Local returns the Local model source called name, or nil.
+func (r *Registry) Local(name string) *Local {
+	for _, l := range r.locals {
+		if l.Name == name {
+			return l
+		}
+	}
+	return nil
 }
 
 // Use replaces the adapter for a CLI provider, for example with a fake in
@@ -88,13 +103,20 @@ func (r *Registry) Check(ctx context.Context, name string) Readiness {
 
 // Status checks every provider, for the dashboard and `agid doctor`.
 func (r *Registry) Status(ctx context.Context) []Readiness {
-	out := make([]Readiness, 3)
+	out := make([]Readiness, 3+len(r.locals))
 	var wg sync.WaitGroup
 	for i, name := range []string{NameClaude, NameCodex} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			out[i] = r.Check(ctx, name)
+		}()
+	}
+	for i, l := range r.locals {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[3+i] = l.Check(ctx)
 		}()
 	}
 	wg.Wait()
@@ -129,8 +151,22 @@ func (r *Registry) enabled(name string) bool {
 	return false
 }
 
-// Models lists every model id the configuration exposes.
+// Models lists every model id the configuration exposes. A Local model
+// source without a model list in the config is asked for its own, which
+// is reused for a short while.
 func (r *Registry) Models() []Model {
+	out := r.fixedModels()
+	for _, l := range r.locals {
+		for _, m := range l.Offered(context.Background()) {
+			out = append(out, Model{l.Name + "/" + m, l.Name, m})
+		}
+	}
+	return out
+}
+
+// fixedModels are the models of the CLIs and OpenRouter, which need no
+// network to list.
+func (r *Registry) fixedModels() []Model {
 	var out []Model
 	for _, p := range []struct {
 		name   string
@@ -152,10 +188,20 @@ func (r *Registry) Models() []Model {
 	return out
 }
 
-// Resolve maps a client's model id to a model. Claude Code and Codex also
-// accept model names the config does not list.
+// Resolve maps a client's model id to a model. Claude Code, Codex and
+// Local model sources also accept model names the config does not list.
 func (r *Registry) Resolve(id string) (Model, bool) {
-	for _, m := range r.Models() {
+	for _, l := range r.locals {
+		// Without a model list in the config, the source itself says
+		// whether it has the model.
+		if sub, ok := strings.CutPrefix(id, l.Name+"/"); ok && sub != "" {
+			if len(l.Models) > 0 && !slices.Contains(l.Models, sub) {
+				return Model{}, false
+			}
+			return Model{id, l.Name, sub}, true
+		}
+	}
+	for _, m := range r.fixedModels() {
 		if m.ID == id {
 			return m, true
 		}

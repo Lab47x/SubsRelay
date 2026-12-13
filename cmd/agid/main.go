@@ -47,6 +47,8 @@ Usage:
   agid keys create --name N [--profile P] [--expires 90d]
   agid keys list | revoke <id> | rotate <id>
   agid profiles                List key profiles
+  agid sources [list | find | add <name> <url> | remove <name>]
+                               Local model sources such as Ollama or LM Studio
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
   agid service install | uninstall | status
@@ -84,6 +86,8 @@ func main() {
 		err = keysCmd(args)
 	case "profiles":
 		err = profilesCmd()
+	case "sources":
+		err = sourcesCmd(ctx, args)
 	case "sessions":
 		err = sessionsCmd(args)
 	case "logs":
@@ -294,7 +298,8 @@ func doctor(ctx context.Context) error {
 	ok, bad := "✓", "✗"
 	fmt.Println("AgenticID", version, "· data folder", config.Home())
 	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter"}
-	for _, s := range provider.NewRegistry(cfg, sec).Status(ctx) {
+	reg := provider.NewRegistry(cfg, sec)
+	for _, s := range reg.Status(ctx) {
 		mark, state := bad, "off"
 		if s.Ready {
 			mark = ok
@@ -302,12 +307,18 @@ func doctor(ctx context.Context) error {
 		if s.Enabled {
 			state = "on"
 		}
-		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, labels[s.Name], state, s.Version, s.Detail)
+		label := labels[s.Name]
+		if label == "" {
+			label = s.Name
+		}
+		fmt.Printf("  %s %-12s %-4s %s %s\n", mark, label, state, s.Version, s.Detail)
 		if s.Settings != "" {
 			fmt.Printf("      settings folder %s\n", s.Settings)
 		}
 		switch {
 		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
+		case reg.Local(s.Name) != nil:
+			fmt.Println("      start the model server, or fix its URL with `agid sources`")
 		case s.Path == "":
 			fmt.Println("      not installed: run `agid setup` to install it")
 		case s.TooOld:

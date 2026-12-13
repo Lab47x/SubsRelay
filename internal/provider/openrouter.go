@@ -43,22 +43,45 @@ type ForwardResult struct {
 // upstreamModel, and writes OpenRouter's answer to w, streaming if asked.
 // Failures before the answer starts are returned, not written.
 func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, upstreamModel string) ForwardResult {
-	start := time.Now()
-	body["model"] = upstreamModel
 	body["usage"] = map[string]any{"include": true}
+	up := upstream{label: "OpenRouter", baseURL: o.BaseURL, key: o.Key, client: o.client(),
+		headers: map[string]string{"X-Title": "AgenticID"}}
+	return up.forward(ctx, w, body, upstreamModel)
+}
+
+// upstream is an OpenAI-compatible chat completions API that AgenticID
+// passes requests through to: OpenRouter or a Local model source.
+type upstream struct {
+	label   string // the name in error messages, such as "OpenRouter"
+	baseURL string // ends before /chat/completions
+	key     string // sent as a bearer token when set
+	client  *http.Client
+	headers map[string]string
+}
+
+// forward sends body with its model replaced by model, and writes the
+// answer to w, streaming if asked. Failures before the answer starts are
+// returned, not written.
+func (u upstream) forward(ctx context.Context, w http.ResponseWriter, body map[string]any, model string) ForwardResult {
+	start := time.Now()
+	body["model"] = model
 	stream, _ := body["stream"].(bool)
 	buf, _ := json.Marshal(body)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(o.BaseURL, "/")+"/chat/completions", bytes.NewReader(buf))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(u.baseURL, "/")+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {
-		return o.fail(w, 500, "provider_error", err.Error())
+		return failed(500, "provider_error", err.Error())
 	}
-	req.Header.Set("Authorization", "Bearer "+o.Key)
+	if u.key != "" {
+		req.Header.Set("Authorization", "Bearer "+u.key)
+	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Title", "AgenticID")
-	resp, err := o.client().Do(req)
+	for k, v := range u.headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := u.client.Do(req)
 	if err != nil {
-		return o.fail(w, 502, "provider_error", "OpenRouter request failed: "+err.Error())
+		return failed(502, "provider_error", u.label+" request failed: "+err.Error())
 	}
 	defer resp.Body.Close()
 
@@ -71,17 +94,19 @@ func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body ma
 			t = "auth_error"
 		case 402:
 			t = "insufficient_credits"
+		case 404:
+			t = "model_not_found"
 		case 429:
 			t = "rate_limit"
 		}
-		return o.fail(w, resp.StatusCode, t, "OpenRouter: "+msg)
+		return failed(resp.StatusCode, t, u.label+": "+msg)
 	}
 
 	res := ForwardResult{Status: resp.StatusCode}
 	if !stream {
 		b, err := io.ReadAll(resp.Body)
 		if err != nil {
-			return o.fail(w, 502, "provider_error", err.Error())
+			return failed(502, "provider_error", err.Error())
 		}
 		res.TTFT = time.Since(start)
 		var parsed struct {
@@ -151,7 +176,7 @@ func (o *OpenRouter) Forward(ctx context.Context, w http.ResponseWriter, body ma
 	return res
 }
 
-func (o *OpenRouter) fail(_ http.ResponseWriter, status int, typ, msg string) ForwardResult {
+func failed(status int, typ, msg string) ForwardResult {
 	return ForwardResult{Status: status, ErrType: typ, ErrMsg: msg}
 }
 

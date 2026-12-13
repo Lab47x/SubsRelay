@@ -14,8 +14,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 
@@ -36,6 +38,8 @@ type Config struct {
 	Claude     ClaudeConfig     `toml:"claude"`
 	Codex      CodexConfig      `toml:"codex"`
 	OpenRouter OpenRouterConfig `toml:"openrouter"`
+	// Local are the Local model sources, written [[local]].
+	Local []LocalSource `toml:"local,omitempty"`
 
 	Dashboard DashboardConfig    `toml:"dashboard"`
 	Profiles  map[string]Profile `toml:"profiles"`
@@ -77,6 +81,63 @@ type OpenRouterConfig struct {
 	Models []string `toml:"models"`
 }
 
+// LocalSource is a Local model source: a model server on the Owner's
+// machine or network, such as Ollama or LM Studio, that speaks the OpenAI
+// API. Its models are offered as <name>/<model>.
+type LocalSource struct {
+	// Name is the prefix of the source's model ids, such as "ollama".
+	Name string `toml:"name"`
+	// BaseURL is the server's OpenAI-compatible API, such as
+	// http://127.0.0.1:11434/v1.
+	BaseURL string `toml:"base_url"`
+	// Models limits the models offered; empty offers whatever the server
+	// lists.
+	Models []string `toml:"models,omitempty"`
+}
+
+// reservedSourceNames are model id prefixes that belong to other providers.
+var reservedSourceNames = map[string]bool{
+	"claude-code": true, "codex": true, "openrouter": true, "antigravity": true, "chatgpt": true,
+	"agid": true, "subsrelay": true, "agenticid": true, "local": true,
+}
+
+var sourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// CheckSource reports whether a Local model source's name and URL are
+// usable, and the name not taken by another provider or source in c.
+func (c *Config) CheckSource(src LocalSource) error {
+	if !sourceName.MatchString(src.Name) {
+		return fmt.Errorf("a source name is 1 to 32 lowercase letters, digits or dashes, such as ollama, not %q", src.Name)
+	}
+	if reservedSourceNames[src.Name] {
+		return fmt.Errorf("%q is taken by another provider; pick another name", src.Name)
+	}
+	u, err := url.Parse(src.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return fmt.Errorf("source %s: base_url must be an http or https URL such as http://127.0.0.1:11434/v1, not %q", src.Name, src.BaseURL)
+	}
+	n := 0
+	for _, other := range c.Local {
+		if other.Name == src.Name {
+			n++
+		}
+	}
+	if n > 1 {
+		return fmt.Errorf("two local model sources are named %q", src.Name)
+	}
+	return nil
+}
+
+// Source returns the Local model source called name, or nil.
+func (c *Config) Source(name string) *LocalSource {
+	for i := range c.Local {
+		if c.Local[i].Name == name {
+			return &c.Local[i]
+		}
+	}
+	return nil
+}
+
 type DashboardConfig struct {
 	Enabled      bool   `toml:"enabled"`
 	PasswordHash string `toml:"password_hash,omitempty"`
@@ -105,6 +166,9 @@ type Secrets struct {
 	OpenRouterKey   string `json:"openrouter_key,omitempty"`
 	AnthropicAPIKey string `json:"anthropic_api_key,omitempty"`
 	CodexAPIKey     string `json:"codex_api_key,omitempty"`
+	// SourceKeys are API keys for Local model sources that need one, by
+	// source name.
+	SourceKeys map[string]string `json:"source_keys,omitempty"`
 }
 
 // Home returns the data folder.
@@ -256,6 +320,11 @@ func Load() (*Config, error) {
 	if c.OpenRouter.BaseURL == "" {
 		c.OpenRouter.BaseURL = "https://openrouter.ai/api/v1"
 	}
+	for _, src := range c.Local {
+		if err := c.CheckSource(src); err != nil {
+			return nil, fmt.Errorf("config.toml: %w", err)
+		}
+	}
 	return c, nil
 }
 
@@ -283,6 +352,9 @@ func (c *Config) EnabledProviders() []string {
 	}
 	if c.OpenRouter.Enabled {
 		out = append(out, "openrouter")
+	}
+	for _, src := range c.Local {
+		out = append(out, src.Name)
 	}
 	return out
 }

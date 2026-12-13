@@ -7,7 +7,6 @@ const subjects = {
   reset: 'Reset your password',
   welcome: 'Welcome to SubsRelay',
   linked: 'New machine linked',
-  moving: 'Cloud address move requested',
   moved: 'Cloud address moved',
 }
 type Kind = keyof typeof subjects
@@ -26,7 +25,6 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
     welcome:
       'Your account is ready. Install agid on your computer to link your first machine. If someone else signed you up, the security link below locks the account and revokes all linked machines.',
     linked: `${name} has been linked to your account. If this was unexpected, use the security link to unlink it immediately.`,
-    moving: `Your Cloud address is scheduled to move to ${name}. The move takes at least one hour. Use the security link to stop the transfer and unlink that machine.`,
     moved: `Your Cloud address is now assigned to ${name}. If this was unexpected, use the security link to unlink it immediately.`,
   }[kind]
   const security = kind !== 'verify' && kind !== 'reset'

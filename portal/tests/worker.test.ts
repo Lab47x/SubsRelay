@@ -49,7 +49,7 @@ test('username policy protects DNS labels and official names', () => {
   for (let i = 0; i < 100; i++) assert.match(suffix(), /^\d{4}$/)
 })
 test('transactional HTML escapes names and keeps all security links on the portal', () => {
-  for (const kind of ['welcome', 'linked', 'moving', 'moved'] as const) {
+  for (const kind of ['welcome', 'linked', 'moved'] as const) {
     const url = env.PORTAL_ORIGIN + '/recover#opaque'
     const mail = template(kind, url, '<a href="bad">')
     assert.ok(mail.html.includes(url) && mail.text.includes(url))

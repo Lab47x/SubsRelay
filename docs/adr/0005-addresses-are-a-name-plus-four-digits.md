@@ -9,4 +9,5 @@ An **Address** is `<name>-<4 random digits>.<cloud domain>`, such as `abu-4821.y
 
 ## Consequences
 
-- Several **Machines** per **Account**, when they come, will use `<machine>.<user>.<cloud domain>`, each Machine with its own-key certificate for the same names.
+- Several **Machines** per **Account** (one per person on Business) use `<machine>.<user>.<cloud domain>`, such as `studio.abu-4821`, each Machine with its own-key certificate for the same names.
+- Because those certificates share one exact set of names, Let's Encrypt counts a new Machine's first certificate as a renewal, so it does not use up the 50 new certificates a week for the cloud domain. The same rules allow only 5 certificates a week for one exact set of names across all accounts, so an Account can bring at most 5 new Cloud Machines online a week; renewals through ARI are exempt from both limits ([rate limits](https://letsencrypt.org/docs/rate-limits/), checked 2026-12-13).

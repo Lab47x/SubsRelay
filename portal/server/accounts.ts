@@ -42,10 +42,10 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     exists(select 1 from waitlist where email=${id.email.toLowerCase()}) as waiting,
     coalesce((select runs from relay.monthly_usage where user_id=${id.id}
       and month_start=date_trunc('month',now() at time zone 'UTC')::date),0) as runs`
-  const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.cloud_label,
+  const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.linked_at,m.cloud_label,
     exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id)) as removing
     from relay.machines m where m.user_id=${id.id} order by m.last_seen desc`
-  const moves = await sql`select machine_id,source_id,not_before from pending_commands
+  const moves = await sql`select machine_id,source_id,created_at from pending_commands
     where user_id=${id.id} and kind in ('assign','move')`
   const account: Account = {
     handle: p.handle,
@@ -64,12 +64,13 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
       name: m.name,
       online: m.online,
       lastSeen: m.last_seen,
+      linkedAt: m.linked_at,
       cloud: !!m.cloud_label && hasCloud(p.plan),
       label: m.cloud_label,
       removing: m.removing,
     })),
     cloudDomain: cloudDomain(env),
-    moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, after: m.not_before })),
+    moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, requested: m.created_at })),
   }
   return { stage: 'active', account }
 }
@@ -103,10 +104,19 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
     return { accepted: true }
   }
   const mid = z.uuid().parse(data.id)
-  const machines = await sql`select id,name,cloud_label from relay.machines m where user_id=${id}
+  const machines = await sql`select id,name,cloud_label,linked_at<=now()-interval '1 hour' as settled
+    from relay.machines m where user_id=${id}
     and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))`
   const target = machines.find((m) => m.id === mid)
   if (!target) reject('Machine unavailable.', 404)
+  // Checked before the authenticator code so a refused move does not use up the code. Assigning a
+  // freed address to another machine counts as a move.
+  const reuses = async () => (await sql`select 1 from reused_address where user_id=${id}`).length > 0
+  if (action === '/move' && !target.settled && (data.from !== undefined || (await reuses())))
+    reject(
+      'This machine was linked less than an hour ago. A Cloud address can move to it an hour after linking.',
+      409,
+    )
   if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
   if (action === '/remove') {
     await sql`update commands set canceled_at=now() where user_id=${id} and kind in ('assign','move')
@@ -124,11 +134,8 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
   const from = data.from === undefined ? null : z.uuid().parse(data.from)
   if (from && !active.some((m) => m.id === from)) reject('Select an existing Cloud machine.')
   if (!from && active.length >= p.seats) reject('Choose a Cloud address to move.', 409)
-  const [cmd] = await sql`insert into commands(user_id,kind,machine_id,source_id,not_before)
-    values(${id},${from ? 'move' : 'assign'},${mid},${from},now()+${from ? 3600 : 0}*interval '1 second')
-    returning id,not_before`
-  if (from)
-    await sql`insert into mail_queue(event_key,user_id,kind,machine_id,machine_name)
-    values(${'move:' + cmd.id},${id},'moving',${mid},${target.name})`
-  return { accepted: true, after: cmd.not_before }
+  // A move is applied as soon as Go confirms it; the email for it is sent from Go's receipt.
+  await sql`insert into commands(user_id,kind,machine_id,source_id)
+    values(${id},${from ? 'move' : 'assign'},${mid},${from})`
+  return { accepted: true }
 }

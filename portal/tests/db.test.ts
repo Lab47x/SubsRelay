@@ -41,12 +41,13 @@ async function count(source: string) {
 }
 before(async () => {
   for (const name of ['001-portal', '002-relay-contract', '003-bridge'])
-    await db.exec(await readFile('db/' + name + '.sql', 'utf8'))
+    await db.exec(await readFile('../db/' + name + '.sql', 'utf8'))
   await db.exec(`insert into "user"(id,email,name) values ('alice','alice@example.com','Alice'),('bob','bob@example.com','Bob');
     insert into "session"(id,"userId",token,"expiresAt") values('s1','alice','x',now()+interval '1 day');
-    insert into relay.machines(id,user_id,name,platform,online,last_seen,cloud_label) values
-    ('${one}','alice','Work','Linux',true,now(),'alice-0101'),('${two}','alice','Home','Linux',true,now(),null),
-    ('${other}','bob','Other','Linux',true,now(),null);`)
+    insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at,cloud_label) values
+    ('${one}','alice','Work','Linux',true,now(),now()-interval '30 days','alice-0101'),
+    ('${two}','alice','Home','Linux',true,now(),now()-interval '2 days',null),
+    ('${other}','bob','Other','Linux',true,now(),now()-interval '2 days',null);`)
 })
 after(() => db.close())
 
@@ -119,17 +120,70 @@ test('device approval consumes one ticket and leaves the Go rows untouched', asy
   assert.equal((await count('relay.machines')).n, 3)
   assert.equal((await count("ready_commands where kind='approve'")).n, 1)
 })
-test('a move cannot target another account or bypass the one-hour delay', async () => {
+test('a move cannot target another account or a machine linked less than an hour ago', async () => {
   const p = await profile(sql, id)
   await assert.rejects(device(sql, env, p, '/move', { id: other, from: one }), /unavailable/)
   await assert.rejects(device(sql, env, p, '/move', { id: two }), /Choose/)
+  await sql`update relay.machines set linked_at=now()-interval '59 minutes' where id=${two}`
+  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /less than an hour/)
+  await sql`update relay.machines set linked_at=now()-interval '2 days' where id=${two}`
   await device(sql, env, p, '/move', { id: two, from: one })
-  assert.equal((await count("pending_commands where kind='move'")).n, 1)
-  assert.equal((await count("ready_commands where kind='move'")).n, 0)
-  await assert.rejects(sql`update commands set not_before=now() where kind='move'`, /check constraint/)
-  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /Wait/)
-  await sql`update commands set created_at=now()-interval '61 minutes',not_before=now()-interval '1 minute' where kind='move'`
   assert.equal((await count("ready_commands where kind='move'")).n, 1)
+  // Go only sees a move once its target has been linked for an hour, even if a command slips through.
+  await sql`update relay.machines set linked_at=now() where id=${two}`
+  assert.equal((await count("ready_commands where kind='move'")).n, 0)
+  await sql`update relay.machines set linked_at=now()-interval '2 days' where id=${two}`
+  await assert.rejects(device(sql, env, p, '/move', { id: two, from: one }), /Wait/)
+  await assert.rejects(sql`update commands set source_id=machine_id where kind='move'`, /check constraint/)
+})
+test('Cloud labels are a username or machine.username, as ADR 0005 says', async () => {
+  for (const label of ['studio.alice-0101', 'a1.alice-0101'])
+    await sql`update relay.machines set cloud_label=${label} where id=${other}`
+  for (const label of [
+    'a.b.alice-0101',
+    '.alice-0101',
+    'studio..alice-0101',
+    '-x.alice-0101',
+    'Studio.alice-0101',
+  ])
+    await assert.rejects(
+      sql`update relay.machines set cloud_label=${label} where id=${other}`,
+      /check constraint/,
+    )
+  await sql`update relay.machines set cloud_label=null where id=${other}`
+})
+test('assigning a freed Cloud address to a new machine waits an hour, like a move', async () => {
+  const [old, first, next] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()]
+  await db.exec(`insert into "user"(id,email,name) values ('carol','carol@example.com','Carol');
+    insert into profiles(user_id,handle,plan,cloud_invited_at) values('carol','carol-2222','cloud',now());
+    insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at,cloud_label) values
+    ('${old}','carol','Old','Linux',true,now(),now()-interval '30 days',null),
+    ('${first}','carol','First','Linux',true,now(),now()-interval '59 minutes',null);`)
+  const p = await profile(sql, { id: 'carol', sessionId: 's3', email: 'carol@example.com' })
+  const ready = async () => (await count("ready_commands where user_id='carol' and kind='assign'")).n
+  // An account's first address goes to a new machine at once.
+  await device(sql, env, p, '/move', { id: first })
+  assert.equal(await ready(), 1)
+  const [assign] = await sql`select id from commands where user_id='carol' and kind='assign'`
+  await sql`insert into relay.receipts(command_id,successful,machine_id) values(${assign.id},true,${first})`
+  await sql`update relay.machines set cloud_label='carol-2222' where id=${first}`
+  // Removing that machine frees the address.
+  await device(sql, env, p, '/remove', { id: first })
+  const [remove] = await sql`select id from commands where user_id='carol' and kind='remove'`
+  await sql`insert into relay.receipts(command_id,successful,machine_id) values(${remove.id},true,${first})`
+  await sql`delete from relay.machines where id=${first}`
+  await sql`insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at,cloud_label)
+    values(${next},'carol','Next','Linux',true,now(),now()-interval '59 minutes',null)`
+  await assert.rejects(device(sql, env, p, '/move', { id: next }), /less than an hour/)
+  // Go does not see such an assign until the machine has been linked for an hour.
+  await sql`insert into commands(user_id,kind,machine_id) values('carol','assign',${next})`
+  assert.equal(await ready(), 0)
+  await sql`update relay.machines set linked_at=now()-interval '61 minutes' where id=${next}`
+  assert.equal(await ready(), 1)
+  await sql`update commands set canceled_at=now() where user_id='carol' and kind='assign' and machine_id=${next}`
+  // A machine linked long ago can take the freed address at once.
+  await device(sql, env, p, '/move', { id: old })
+  assert.equal(await ready(), 1)
 })
 test('authenticator enrollment, session binding and replay prevention', async () => {
   const { secret } = await startMfa(sql, env, id)
@@ -150,9 +204,12 @@ test('security links revoke sessions, issue a denial, cancel pending moves and c
     outbox.push(JSON.parse(opts.body))
     return new Response('{}')
   })
+  // Go confirms the earlier link approval as machine two, which also has a move pending.
+  const [approve] = await sql`select id from commands where kind='approve'`
+  await sql`insert into relay.receipts(command_id,successful,machine_id) values(${approve.id},true,${two})`
   await processMail(sql, env)
   await processMail(sql, env)
-  const notices = outbox.filter((m) => m.subject === 'Cloud address move requested')
+  const notices = outbox.filter((m) => m.subject === 'New machine linked')
   assert.equal(notices.length, 1)
   const token = notices[0].text.split('#').at(-1)!
   await recover(sql, token)

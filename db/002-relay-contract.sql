@@ -3,8 +3,10 @@
 create schema if not exists relay;
 create table if not exists relay.machines (
   id uuid primary key, user_id text not null, name text not null, platform text not null,
-  online boolean not null, last_seen timestamptz not null, cloud_label text unique,
-  check (cloud_label ~ '^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$')
+  online boolean not null, last_seen timestamptz not null, linked_at timestamptz not null,
+  -- The first Address is the username (abu-4821); further ones are <machine>.<username>.
+  cloud_label text unique,
+  check (cloud_label ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)?[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$')
 );
 create index if not exists machines_user on relay.machines(user_id);
 create table if not exists relay.monthly_usage (

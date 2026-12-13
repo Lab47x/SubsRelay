@@ -276,6 +276,7 @@ Layout:
 - `internal/dashboard`: the embedded web UI and its password
 - `internal/service`: the background service
 - `portal/`: the SubsRelay website and customer portal (TypeScript on Cloudflare Workers); see [portal/README.md](portal/README.md)
+- `db/`: the Postgres schema the portal and the machine service share; see [db/README.md](db/README.md)
 
 [GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use (key, profile, run, session, turn, run folder).
 

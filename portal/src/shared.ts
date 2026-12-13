@@ -46,11 +46,12 @@ export type Machine = {
   platform: string
   online: boolean
   lastSeen: string
+  linkedAt: string
   cloud: boolean
   label?: string | null
   removing?: boolean
 }
-export type Move = { target: string; from: string | null; after: string }
+export type Move = { target: string; from: string | null; requested: string }
 export type Account = {
   handle: string
   email: string

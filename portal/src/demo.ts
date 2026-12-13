@@ -2,8 +2,9 @@ import { hasCloud, nameError, suffix, type Account, type State, type Plan } from
 import type { Input } from './client'
 
 // Browser-only tutorial, excluded by Vite in production. Never store a password.
-const store = 'subsrelay.preview'
+const store = 'subsrelay.preview.v2'
 const later = (ms: number) => new Date(Date.now() + ms).toISOString()
+const day = 86400000
 function example(): Account {
   return {
     handle: 'abu-4821',
@@ -19,13 +20,22 @@ function example(): Account {
     cloudDomain: 'relay.example',
     moves: [],
     machines: [
-      { id: '1', name: 'Studio Mac', platform: 'macOS', online: true, lastSeen: later(-28000), cloud: true },
+      {
+        id: '1',
+        name: 'Studio Mac',
+        platform: 'macOS',
+        online: true,
+        lastSeen: later(-28000),
+        linkedAt: later(-30 * day),
+        cloud: true,
+      },
       {
         id: '2',
         name: 'Home server',
         platform: 'Linux',
         online: true,
         lastSeen: later(-93000),
+        linkedAt: later(-12 * day),
         cloud: false,
       },
       {
@@ -33,7 +43,8 @@ function example(): Account {
         name: 'Travel laptop',
         platform: 'Windows',
         online: false,
-        lastSeen: later(-86400000),
+        lastSeen: later(-day),
+        linkedAt: later(-20 * day),
         cloud: false,
       },
     ],
@@ -82,7 +93,8 @@ export async function demo(path: string, body: Input = {}) {
   }
   if (state.stage !== 'active') return state
   const a = state.account
-  for (const m of a.moves.filter((m) => Date.parse(m.after) <= Date.now())) {
+  // Pretend the machine service confirms a move a few seconds after the request.
+  for (const m of a.moves.filter((m) => Date.parse(m.requested) + 3000 <= Date.now())) {
     for (const item of a.machines)
       if (item.id === m.target || item.id === m.from) item.cloud = item.id === m.target
     a.moves = a.moves.filter((o) => o !== m)
@@ -98,6 +110,7 @@ export async function demo(path: string, body: Input = {}) {
       name: 'New laptop',
       platform: 'macOS',
       lastSeen: later(0),
+      linkedAt: later(0),
       online: true,
       cloud: false,
     })
@@ -109,7 +122,12 @@ export async function demo(path: string, body: Input = {}) {
   }
   if (path === '/move') {
     if (a.mfa) otp()
-    if (body.from) a.moves.push({ target: String(body.id), from: String(body.from), after: later(3600000) })
+    const target = a.machines.find((m) => m.id === body.id)!
+    if (body.from && Date.parse(target.linkedAt) + 3600000 > Date.now())
+      throw Error(
+        'This machine was linked less than an hour ago. A Cloud address can move to it an hour after linking.',
+      )
+    if (body.from) a.moves.push({ target: target.id, from: String(body.from), requested: later(0) })
     else a.machines.find((m) => m.id === body.id)!.cloud = true
   }
   if (path === '/mfa/setup') return { secret: 'DEMO ONLY · use 123456' }

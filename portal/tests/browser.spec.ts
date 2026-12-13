@@ -20,7 +20,7 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.pause')).toBeHidden()
 })
-test('approval, Cloud wait and MFA challenge', async ({ page }) => {
+test('approval, Cloud move and MFA challenge', async ({ page }) => {
   await page.goto('/sign-in')
   await page.getByText('Explore demo').click()
   await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible()
@@ -28,9 +28,11 @@ test('approval, Cloud wait and MFA challenge', async ({ page }) => {
   await page.getByText('Simulate a device request').click()
   await page.getByRole('button', { name: 'Link this machine' }).click()
   await page.getByText('View machines').click()
+  // The machine just linked cannot take the Cloud address for an hour.
+  await expect(page.getByText(/Cloud can move here after/)).toHaveCount(1)
   await page.getByText('Move Cloud here').first().click()
-  await page.getByRole('button', { name: 'Schedule move' }).click()
-  await expect(page.getByText(/Earliest activation/)).toBeVisible()
+  await page.getByRole('button', { name: 'Move Cloud address' }).click()
+  await expect(page.getByText(/Moving the Cloud address to Home server/)).toBeVisible()
   await page.getByRole('link', { name: 'Security' }).click()
   await page.getByText('Set up MFA').click()
   await page.locator('[name=code]').fill('123456')

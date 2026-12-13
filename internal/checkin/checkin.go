@@ -83,12 +83,15 @@ const (
 
 // Statement is a Machine's Plan as of a Check-in.
 type Statement struct {
-	Version   int       `json:"v"`
-	Machine   string    `json:"machine"`
-	Account   string    `json:"account"` // the Account's username, such as abu-4821
-	Plan      string    `json:"plan"`
-	Allowance int64     `json:"allowance,omitempty"` // Runs a month; zero on unlimited Plans
-	Month     string    `json:"month"`               // the month the allowance is for, "2006-01" UTC
+	Version int    `json:"v"`
+	Machine string `json:"machine"`
+	Account string `json:"account"` // the Account's username, such as abu-4821
+	Plan    string `json:"plan"`
+	// Allowance is how many Runs this Machine may start in Month: the Free allowance less what the
+	// Account's other Machines reported for Month. Zero on unlimited Plans.
+	Allowance int64     `json:"allowance,omitempty"`
+	Used      int64     `json:"used,omitempty"` // Runs this Machine had reported for Month when this was issued
+	Month     string    `json:"month"`          // the month the allowance is for, "2006-01" UTC
 	Issued    time.Time `json:"issued"`
 	Expires   time.Time `json:"expires,omitzero"` // unlimited Plans only; a Free statement never expires
 	CheckinIn int       `json:"checkin_in"`       // seconds until agid should check in again

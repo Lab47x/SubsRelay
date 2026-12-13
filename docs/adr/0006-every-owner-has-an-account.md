@@ -11,3 +11,5 @@ AgenticID runs on the **Owner**'s own **Machine**, yet it does not run without a
 ## Consequences
 
 - The **Portal** handles sign-up, Plans, billing and the list of Machines, but never holds **Keys**, prompts or provider sign-ins. Keys are created only on the Machine.
+- The Free allowance is for the Account's month. A Machine linked anew gets what the Account's other Machines left of it, so removing a Machine and linking it again does not start a fresh allowance.
+- Only release builds hold Runs to a Plan: they carry the public key that checks the signed Plan. A build from source has none and holds Runs to nothing, unless `AGID_ACCOUNT_KEYS` gives it a key for testing; a release build never reads that variable, so no one can make it trust a key of their own.

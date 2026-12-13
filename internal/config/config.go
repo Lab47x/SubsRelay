@@ -8,6 +8,7 @@
 //	state.db      SQLite: API keys, sessions, request log
 //	settings/     each Agent CLI's own settings folder and sign-in (0700)
 //	cli/          SubsRelay's own copies of Claude Code and Codex
+//	account/      this Machine's link to its SubsRelay Account (0700)
 package config
 
 import (
@@ -288,8 +289,8 @@ func settingsDir(set, name string) string {
 // PrivatePaths lists the files and folders in the data folder dir that agent
 // runs must not read: settings, secrets, the key-hashing secret, their
 // temporary copies, the database (with SQLite's WAL and journal files),
-// service logs, and the Agent CLIs' own settings folders with their
-// sign-ins. The workspace folder is not in the list, so the default
+// service logs, the Agent CLIs' own settings folders with their sign-ins,
+// and the Machine's link to its SubsRelay Account. The workspace folder is not in the list, so the default
 // workspace inside the data folder keeps working.
 func PrivatePaths(dir string) []string {
 	var out []string
@@ -297,7 +298,7 @@ func PrivatePaths(dir string) []string {
 		"config.toml", "secret", "secrets.json",
 		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
 		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
-		"logs", "settings", "chatgpt",
+		"logs", "settings", "chatgpt", "account",
 	} {
 		out = append(out, filepath.Join(dir, n))
 	}

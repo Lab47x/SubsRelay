@@ -94,14 +94,22 @@ Optional request headers for Claude Code and Codex models:
 ## API keys and profiles
 
 ```sh
-agid keys create --name n8n --profile readonly [--expires 90d]
+agid keys create --name n8n --profile readonly [--expires 90d] [--global]
 agid keys list
+agid keys disable <id>
+agid keys enable <id>
+agid keys scope <id> local|global
 agid keys rotate <id>
 agid keys revoke <id>
 agid profiles
 ```
 
-Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile and lifetime and revokes the old one in the same step. Each key has a **profile** that limits it:
+Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile, lifetime, scope and on/off state, and revokes the old one in the same step.
+
+- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard.
+- **Disable and enable.** A disabled key is refused (401) until you enable it again, for example while you look into unexpected use. Revoking is final; disabling is not.
+
+Each key has a **profile** that limits it:
 
 | Profile | Claude Code | Codex | Limits |
 | --- | --- | --- | --- |
@@ -167,7 +175,7 @@ agid setup [--yes]        setup wizard
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link
-agid keys ...             create, list, rotate, revoke keys
+agid keys ...             create, list, disable, enable, scope, rotate, revoke keys
 agid profiles             list profiles
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests

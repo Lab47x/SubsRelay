@@ -63,21 +63,34 @@ func New(o Options) *Server {
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
 
-// Handler returns the HTTP routes.
+// Handler returns the HTTP routes for requests that reach the Machine
+// directly: the API, the health check and the dashboard.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"status":"ok"}`)
 	})
-	mux.HandleFunc("GET /v1/models", s.withKey(s.handleModels))
-	mux.HandleFunc("POST /v1/chat/completions", s.withKey(s.handleChat))
-	mux.HandleFunc("GET /v1/sessions", s.withKey(s.handleListSessions))
-	mux.HandleFunc("DELETE /v1/sessions/{id}", s.withKey(s.handleDeleteSession))
+	s.mountAPI(mux, keys.Direct)
 	if s.Cfg.Dashboard.Enabled {
 		s.mountDashboard(mux)
 	}
 	return securityHeaders(hostGuard(s.Cfg.Listen, mux))
+}
+
+// CloudHandler returns the routes for requests that come through Cloud:
+// the API only, never the dashboard, and only for Global keys.
+func (s *Server) CloudHandler() http.Handler {
+	mux := http.NewServeMux()
+	s.mountAPI(mux, keys.ViaCloud)
+	return securityHeaders(mux)
+}
+
+func (s *Server) mountAPI(mux *http.ServeMux, via keys.Entrance) {
+	mux.HandleFunc("GET /v1/models", s.withKey(via, s.handleModels))
+	mux.HandleFunc("POST /v1/chat/completions", s.withKey(via, s.handleChat))
+	mux.HandleFunc("GET /v1/sessions", s.withKey(via, s.handleListSessions))
+	mux.HandleFunc("DELETE /v1/sessions/{id}", s.withKey(via, s.handleDeleteSession))
 }
 
 func securityHeaders(h http.Handler) http.Handler {
@@ -134,13 +147,13 @@ type authed struct {
 
 type keyHandler func(w http.ResponseWriter, r *http.Request, a *authed)
 
-func (s *Server) withKey(h keyHandler) http.HandlerFunc {
+func (s *Server) withKey(via keys.Entrance, h keyHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if raw == "" || raw == r.Header.Get("Authorization") {
 			raw = r.Header.Get("X-Api-Key")
 		}
-		k, prof, err := s.Keys.Authenticate(raw)
+		k, prof, err := s.Keys.Authenticate(raw, via)
 		switch {
 		case errors.Is(err, keys.ErrMalformed):
 			writeError(w, 401, "invalid_api_key", "Missing or malformed API key. Send `Authorization: Bearer agid_sk_...`.")
@@ -150,6 +163,12 @@ func (s *Server) withKey(h keyHandler) http.HandlerFunc {
 			return
 		case errors.Is(err, keys.ErrInactive):
 			writeError(w, 401, "invalid_api_key", "This API key was revoked or has expired.")
+			return
+		case errors.Is(err, keys.ErrDisabled):
+			writeError(w, 401, "invalid_api_key", "This API key is disabled. Its owner can enable it again.")
+			return
+		case errors.Is(err, keys.ErrLocalOnly):
+			writeError(w, 403, "permission_denied", "This API key works only on the machine itself, not through Cloud. Its owner can make it a global key.")
 			return
 		case errors.Is(err, keys.ErrNoProfile):
 			writeError(w, 403, "permission_denied", fmt.Sprintf("Profile %q no longer exists; edit the key's profile.", k.Profile))

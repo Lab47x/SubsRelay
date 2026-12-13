@@ -43,8 +43,9 @@ Usage:
   agid doctor                  Check installs, sign-ins and settings
   agid serve [flags]           Start the API server
   agid dashboard               Print a one-time sign-in link for the dashboard
-  agid keys create --name N [--profile P] [--expires 90d]
-  agid keys list | revoke <id> | rotate <id>
+  agid keys create --name N [--profile P] [--expires 90d] [--global]
+  agid keys list | revoke <id> | rotate <id> | disable <id> | enable <id>
+  agid keys scope <id> local|global
   agid profiles                List key profiles
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
@@ -374,12 +375,17 @@ func keysCmd(args []string) error {
 		name := fs.String("name", "", "who will use the key, e.g. n8n")
 		profile := fs.String("profile", "readonly", "profile that limits what the key can do (see `agid profiles`)")
 		expires := fs.String("expires", "", "lifetime such as 90d or 720h; empty = never")
+		global := fs.Bool("global", false, "also accept the key through Cloud (keys are local by default)")
 		fs.Parse(args)
 		d, err := parseDuration(*expires)
 		if err != nil {
 			return err
 		}
-		full, k, err := kr.Issue(*name, *profile, d)
+		scope := keys.Local
+		if *global {
+			scope = keys.Global
+		}
+		full, k, err := kr.Issue(*name, *profile, d, scope)
 		if err != nil {
 			return err
 		}
@@ -390,19 +396,14 @@ func keysCmd(args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tPROFILE\tCREATED\tLAST USED\tSTATUS")
+		fmt.Fprintln(tw, "ID\tNAME\tPROFILE\tSCOPE\tCREATED\tLAST USED\tSTATUS")
+		now := time.Now()
 		for _, k := range list {
-			status := "active"
-			if k.RevokedAt != nil {
-				status = "revoked"
-			} else if !k.Active(time.Now()) {
-				status = "expired"
-			}
 			used := "never"
 			if k.LastUsedAt != nil {
 				used = k.LastUsedAt.Format("2006-01-02 15:04")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Profile, k.CreatedAt.Format("2006-01-02"), used, status)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, k.Profile, k.Scope, k.CreatedAt.Format("2006-01-02"), used, k.Status(now))
 		}
 		tw.Flush()
 	case "revoke":
@@ -413,6 +414,30 @@ func keysCmd(args []string) error {
 			return err
 		}
 		fmt.Println("Revoked", args[0])
+	case "disable", "enable":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: agid keys %s <id>", sub)
+		}
+		change, done := kr.Disable, "Disabled"
+		if sub == "enable" {
+			change, done = kr.Enable, "Enabled"
+		}
+		if err := change(args[0]); err != nil {
+			return err
+		}
+		fmt.Println(done, args[0])
+	case "scope":
+		if len(args) != 2 {
+			return errors.New("usage: agid keys scope <id> local|global")
+		}
+		scope, err := keys.ParseScope(args[1])
+		if err != nil {
+			return err
+		}
+		if err := kr.SetScope(args[0], scope); err != nil {
+			return err
+		}
+		fmt.Printf("Key %s is now %s\n", args[0], scope)
 	case "rotate":
 		if len(args) != 1 {
 			return errors.New("usage: agid keys rotate <id>")

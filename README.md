@@ -33,22 +33,23 @@ agid
 
 The first run opens a guided setup in the terminal:
 
-1. Detects Claude Code and Codex and whether each is signed in.
+1. Detects Claude Code, Codex and Antigravity and whether each is signed in.
 2. Lets you pick providers (at least one).
 3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to SubsRelay's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
-5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
-6. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
-7. Sends a test prompt to each provider.
-8. Asks for a working folder, who can reach the API, and an optional dashboard password.
-9. Creates your first API key and prints the base URL.
-10. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
+5. Signs Antigravity in for SubsRelay, if you picked it (Linux and Windows): `agy login --no-browser` in SubsRelay's own home folder for agy prints a Google sign-in address for you to open and asks for the code. Setup does not install agy; when it is missing, setup links to [Google's install steps](https://antigravity.google/docs/getting-started).
+6. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
+7. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
+8. Sends a test prompt to each provider.
+9. Asks for a working folder, who can reach the API, and an optional dashboard password.
+10. Creates your first API key and prints the base URL.
+11. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
 
-To sign a CLI in again, or for the first time in a container, run `agid login claude-code` or `agid login codex`. `agid login chatgpt` does the same for ChatGPT.
+To sign a CLI in again, or for the first time in a container, run `agid login claude-code`, `agid login codex` or `agid login antigravity`. `agid login chatgpt` does the same for ChatGPT.
 
-For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTALL=1` installs SubsRelay's own copy of a missing CLI) and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
+For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTALL=1` installs SubsRelay's own copy of a missing CLI) and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`. It never starts a sign-in for Antigravity: with `AGID_PROVIDERS=antigravity`, or by default when agy is found, it turns Antigravity on only if it is already signed in for SubsRelay (`agid login antigravity`).
 
 ### CLI installs
 
@@ -116,7 +117,7 @@ agid sources remove lab
 
 ### Antigravity
 
-Antigravity is Google's coding CLI, `agy`. SubsRelay runs it in headless mode as `antigravity` (the CLI's default model) or `antigravity/<model>` (a name from `agy models`). It is not offered on macOS yet.
+Antigravity is Google's coding CLI, `agy`. SubsRelay runs it in headless mode as `antigravity` (the CLI's default model) or `antigravity/<model>` (a name from `agy models`). It is not offered on macOS yet. Pick it in `agid setup`, or sign it in directly:
 
 ```sh
 agid login antigravity   # sign Antigravity in for SubsRelay; turns the provider on

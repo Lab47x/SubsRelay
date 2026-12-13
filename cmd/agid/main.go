@@ -344,7 +344,7 @@ func doctor(ctx context.Context) error {
 			fmt.Println("      start the model server, or fix its URL with `agid sources`")
 		case s.Name == provider.NameAntigravity && runtime.GOOS == "darwin":
 		case s.Name == provider.NameAntigravity && s.Path == "":
-			fmt.Println("      not installed: install it from https://antigravity.google/docs/install")
+			fmt.Println("      not installed: install it from https://antigravity.google/docs/getting-started")
 		case s.Path == "" && s.Managed:
 			fmt.Printf("      run `agid cli install %s`\n", s.Name)
 		case s.Path == "":
@@ -443,7 +443,7 @@ func loginAntigravity(ctx context.Context, cfg *config.Config) error {
 	st := agy.Check(ctx)
 	switch {
 	case st.Path == "":
-		return fmt.Errorf("Antigravity: %s; install it from https://antigravity.google/docs/install, then run this again", st.Detail)
+		return fmt.Errorf("Antigravity: %s; install it from https://antigravity.google/docs/getting-started, then run this again", st.Detail)
 	case st.TooOld:
 		return errors.New(st.Detail)
 	case st.SignedIn:

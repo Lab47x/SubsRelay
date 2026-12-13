@@ -1,16 +1,37 @@
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { auth, mfaAction, startMfa, verified } from './auth'
 import { connect, limit, reject, type Env, type Identity } from './core'
 import { createProfile, device, profile, redeem, sessionState } from './accounts'
-import { processMail, recover } from './mail'
+import { processMail, recover, sendNow } from './mail'
 import { billing, webhook } from './billing'
 import { download } from './downloads'
 import { accountPaths, isPage, nameError } from '../src/shared'
 
 const app = new Hono<{ Bindings: Env }>()
+
+// Sends the account's new email once the response is on its way, so nobody waits for Resend. It
+// has its own connection because the request's closes when the response is sent. Email that cannot
+// go out now stays queued for the hourly run.
+function sendSoon(c: Context<{ Bindings: Env }>, user: string, waitForGo = false) {
+  const work = (async () => {
+    const sql = connect(c.env)
+    try {
+      await sendNow(sql, c.env, user, { waitForGo })
+    } catch {
+      console.error('Sending new email failed. The hourly run will retry.')
+    } finally {
+      await sql.end({ timeout: 1 })
+    }
+  })()
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    // Only Workers give an execution context; elsewhere the work just runs.
+  }
+}
 const authPaths =
   /^\/auth\/(sign-in\/(email|social)|sign-up\/email|sign-out|request-password-reset|reset-password(\/[\w-]+)?|verify-email|callback\/(github|google))$/
 const actions = [
@@ -106,7 +127,11 @@ app.all('/api/*', async (c) => {
     }
     const id: Identity = { id: login.user.id, email: login.user.email, sessionId: login.session.id }
     if (path === '/session') return c.json(await sessionState(sql, env, id))
-    if (path === '/profile') return c.json(await createProfile(sql, id, z.string().parse(data.name)))
+    if (path === '/profile') {
+      const made = await createProfile(sql, id, z.string().parse(data.name))
+      sendSoon(c, id.id)
+      return c.json(made)
+    }
     if (!actions.includes(path)) reject('Unknown action.', 404)
     await limit(sql, 'account:' + id.id, 60)
     if (
@@ -135,6 +160,8 @@ app.all('/api/*', async (c) => {
       if (path.startsWith('/billing/')) return billing(tx, env, id, p, data, path === '/billing/manage')
       return device(tx, env, p, path, data)
     })
+    // The machine service confirms an approved link when agid next asks, within seconds.
+    if (path === '/device/approve') sendSoon(c, id.id, true)
     return c.json(result)
   } finally {
     await sql.end({ timeout: 1 })

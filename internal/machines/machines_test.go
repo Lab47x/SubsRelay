@@ -508,3 +508,25 @@ func TestAgidAgainstTheService(t *testing.T) {
 		t.Fatal("a removed machine still runs")
 	}
 }
+
+func TestPollAppliesTheApprovalWithoutASweep(t *testing.T) {
+	e := newEnv(t)
+	_, old, _ := e.link("alice", "Old")
+	// On Free, alice removes her machine in the portal and approves a new one. No sweep runs.
+	var l checkin.Link
+	e.post("/v1/link", "", checkin.LinkRequest{Name: "New", Platform: "linux/amd64"}, &l)
+	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, old.Machine)
+	e.approve("alice", l)
+	// agid's next poll applies the removal and then the link, oldest first, so Free has room.
+	code, res, fail := e.poll(l)
+	if code != 200 || res.Status != checkin.Linked || res.Token == "" {
+		t.Fatalf("poll after approval: %d %+v %s", code, res, fail.Error)
+	}
+	if e.count(`select count(*) from relay.machines where user_id='alice'`) != 1 ||
+		e.count(`select count(*) from relay.machines where id=$1`, old.Machine) != 0 {
+		t.Fatal("the removal was not applied before the link")
+	}
+	if n := e.apply(); n != 0 {
+		t.Fatalf("the sweep found %d commands left", n)
+	}
+}

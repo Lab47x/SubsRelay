@@ -7,7 +7,7 @@ import type { Sql } from 'postgres'
 import { createProfile, device, sessionState, profile, redeem } from '../server/accounts'
 import { createAuth, startMfa, mfaAction, verifyOtp, verified } from '../server/auth'
 import { type Env, hash, limit } from '../server/core'
-import { processMail, recover } from '../server/mail'
+import { processMail, recover, sendNow } from '../server/mail'
 import { createOTP } from '@better-auth/utils/otp'
 import { base32 } from '@better-auth/utils/base32'
 import * as schema from '../server/schema'
@@ -262,4 +262,44 @@ test('Stripe reconciliation is idempotent and uses current subscription state', 
   assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'local')
   await send('evt_2')
   assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'free')
+})
+test('new email goes out at once, and a removed machine frees the Free slot straight away', async (t) => {
+  const outbox: { to: string[]; subject: string }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: { body: string }) => {
+    outbox.push(JSON.parse(opts.body))
+    return new Response('{}')
+  })
+  const dave = { id: 'dave', sessionId: 's4', email: 'dave@example.com' }
+  await sql`insert into "user"(id,email,name) values ('dave','dave@example.com','Dave')`
+  await createProfile(sql, dave, 'dave')
+  await sendNow(sql, env, 'dave')
+  await sendNow(sql, env, 'dave')
+  assert.deepEqual(
+    outbox.map((m) => [m.to[0], m.subject]),
+    [['dave@example.com', 'Welcome to SubsRelay']],
+  )
+  // Free has room for one machine, and one that is being removed no longer takes it.
+  const [old, laptop] = [crypto.randomUUID(), crypto.randomUUID()]
+  await sql`insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at)
+    values(${old},'dave','Old','Linux',true,now(),now()-interval '3 days')`
+  const p = await profile(sql, dave)
+  const key = crypto.randomUUID(),
+    ticket = crypto.randomUUID()
+  await sql`insert into relay.link_tickets values(${key},${await hash(ticket)},'654 321','Laptop','macOS',now()+interval '4 minutes',null)`
+  await assert.rejects(device(sql, env, p, '/device/approve', { ticket }), /Free includes one machine/)
+  await device(sql, env, p, '/remove', { id: old })
+  assert.deepEqual((await sessionState(sql, env, dave)).account?.machines, [])
+  await device(sql, env, p, '/device/approve', { ticket })
+  // The machine service confirms the link a moment later, when agid asks; the alert follows at once.
+  setTimeout(async () => {
+    const [approve] = await sql`select id from commands where user_id='dave' and kind='approve'`
+    await sql`insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at)
+      values(${laptop},'dave','Laptop','macOS',true,now(),now())`
+    await sql`insert into relay.receipts(command_id,successful,machine_id) values(${approve.id},true,${laptop})`
+  }, 30)
+  await sendNow(sql, env, 'dave', { waitForGo: true, every: 10, tries: 100 })
+  assert.deepEqual(
+    outbox.map((m) => m.subject),
+    ['Welcome to SubsRelay', 'New machine linked'],
+  )
 })

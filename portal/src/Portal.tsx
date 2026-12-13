@@ -289,40 +289,34 @@ function Machines({ a, refresh }: Props) {
                   </small>
                 </div>
                 <div className="machine-actions">
-                  {m.removing ? (
-                    <small>Removal pending</small>
+                  {m.cloud ? (
+                    <span className="cloud-label">
+                      <Cloud size={16} /> Cloud
+                    </span>
                   ) : (
-                    <>
-                      {m.cloud ? (
-                        <span className="cloud-label">
-                          <Cloud size={16} /> Cloud
-                        </span>
-                      ) : (
-                        hasCloud(a.plan) &&
-                        !a.moves.length &&
-                        (waiting ? (
-                          <small>
-                            Cloud can move here after{' '}
-                            <time dateTime={new Date(settles).toISOString()}>
-                              {date(new Date(settles).toISOString())}
-                            </time>
-                          </small>
-                        ) : (
-                          <button className="button small" onClick={() => open('move', m)}>
-                            {full ? 'Move Cloud here' : 'Assign Cloud'}
-                          </button>
-                        ))
-                      )}
-                      <button
-                        className="icon remove"
-                        title={'Remove ' + m.name}
-                        aria-label={'Remove ' + m.name}
-                        onClick={() => open('remove', m)}
-                      >
-                        <Trash2 size={17} />
+                    hasCloud(a.plan) &&
+                    !a.moves.length &&
+                    (waiting ? (
+                      <small>
+                        Cloud can move here after{' '}
+                        <time dateTime={new Date(settles).toISOString()}>
+                          {date(new Date(settles).toISOString())}
+                        </time>
+                      </small>
+                    ) : (
+                      <button className="button small" onClick={() => open('move', m)}>
+                        {full ? 'Move Cloud here' : 'Assign Cloud'}
                       </button>
-                    </>
+                    ))
                   )}
+                  <button
+                    className="icon remove"
+                    title={'Remove ' + m.name}
+                    aria-label={'Remove ' + m.name}
+                    onClick={() => open('remove', m)}
+                  >
+                    <Trash2 size={17} />
+                  </button>
                 </div>
                 {m.cloud && (
                   <div className="address-row">
@@ -397,7 +391,7 @@ function Machines({ a, refresh }: Props) {
                   await refresh()
                   action.setNotice(
                     modal.kind === 'remove'
-                      ? 'Removal requested.'
+                      ? 'Machine removed.'
                       : full
                         ? 'Move requested. We’ll email you when the address has moved.'
                         : 'Cloud assignment requested.',

@@ -49,7 +49,6 @@ export type Machine = {
   linkedAt: string
   cloud: boolean
   label?: string | null
-  removing?: boolean
 }
 export type Move = { target: string; from: string | null; requested: string }
 export type Account = {

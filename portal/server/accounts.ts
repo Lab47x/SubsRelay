@@ -42,9 +42,12 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     exists(select 1 from waitlist where email=${id.email.toLowerCase()}) as waiting,
     coalesce((select runs from relay.monthly_usage where user_id=${id.id}
       and month_start=date_trunc('month',now() at time zone 'UTC')::date),0) as runs`
-  const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.linked_at,m.cloud_label,
-    exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id)) as removing
-    from relay.machines m where m.user_id=${id.id} order by m.last_seen desc`
+  // A machine is gone from the moment its removal is requested: the machine service refuses it
+  // from then on and deletes it at its next hourly sweep.
+  const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.linked_at,m.cloud_label
+    from relay.machines m where m.user_id=${id.id}
+    and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))
+    order by m.last_seen desc`
   const moves = await sql`select machine_id,source_id,created_at from pending_commands
     where user_id=${id.id} and kind in ('assign','move')`
   const account: Account = {
@@ -67,7 +70,6 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
       linkedAt: m.linked_at,
       cloud: !!m.cloud_label && hasCloud(p.plan),
       label: m.cloud_label,
-      removing: m.removing,
     })),
     cloudDomain: cloudDomain(env),
     moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, requested: m.created_at })),
@@ -94,7 +96,9 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
     if (action === '/device/preview') return { name: t.name, platform: t.platform, code: t.display_code }
     if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
     if (p.plan === 'free') {
-      const [linked] = await sql`select 1 from relay.machines where user_id=${id} union all
+      const [linked] = await sql`select 1 from relay.machines m where user_id=${id}
+        and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))
+        union all
         select 1 from pending_commands c join relay.link_tickets t on c.ticket=t.id where c.user_id=${id} and c.kind='approve' and t.expires_at>now() limit 1`
       if (linked) reject('Free includes one machine. Remove the existing machine or change plans.', 409)
     }

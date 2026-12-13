@@ -368,6 +368,11 @@ footer a:not(.brand),
   margin-bottom: 20px;
   line-height: 1.1;
 }
+.price.soon {
+  font-size: 28px;
+  line-height: 44px;
+  color: var(--quiet);
+}
 .price small {
   font-weight: 400;
   letter-spacing: -0.015em;

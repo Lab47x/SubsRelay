@@ -1,6 +1,6 @@
 import type { Sql } from 'postgres'
 import { z } from 'zod'
-import { type Account, hasCloud, nameError, suffix } from '../src/shared'
+import { type Account, cloudOpen, hasCloud, nameError, suffix } from '../src/shared'
 import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
 import { verifyOtp, verified } from './auth'
 
@@ -75,6 +75,12 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, requested: m.created_at })),
   }
   return { stage: 'active', account }
+}
+// Redeems a Cloud invitation for the portal's /invite. Refused while Cloud is closed, so no account
+// can collect one before Cloud opens.
+export async function redeemInvite(sql: DB, id: Identity, invite: string) {
+  if (!cloudOpen) reject('Cloud is coming soon. Join the waitlist to hear when it opens.', 403)
+  await redeem(sql, id, invite)
 }
 export async function redeem(sql: DB, id: Identity, invite: string) {
   const [row] = await sql`update invitations set redeemed_at=now(),redeemed_by=${id.id}

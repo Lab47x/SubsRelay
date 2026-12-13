@@ -25,6 +25,9 @@ export const plans = {
   },
 } as const
 export type Plan = keyof typeof plans
+// Cloud and Business are not sold yet. While this is false the site and portal show them as coming soon
+// with the waitlist, and the server refuses Cloud invitations and Cloud or Business checkout.
+export const cloudOpen = false
 export const planNames = Object.keys(plans) as Plan[]
 export const hasCloud = (plan: Plan) => plan === 'cloud' || plan === 'business'
 export const nameError = (name: string) => {
@@ -76,7 +79,7 @@ export const pages = {
   '/terms': 'Terms of use',
   '/privacy': 'Privacy policy',
   '/install': 'Install agid',
-  '/waitlist': 'Cloud beta',
+  '/waitlist': 'Cloud waitlist',
   '/faq': 'Frequently asked questions',
 }
 export const accountPaths = [

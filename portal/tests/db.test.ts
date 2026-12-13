@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import type { Sql } from 'postgres'
-import { createProfile, device, sessionState, profile, redeem } from '../server/accounts'
+import { createProfile, device, sessionState, profile, redeem, redeemInvite } from '../server/accounts'
 import { createAuth, startMfa, mfaAction, verifyOtp, verified } from '../server/auth'
 import { type Env, hash, limit } from '../server/core'
 import { processMail, recover, sendNow } from '../server/mail'
@@ -328,4 +328,27 @@ test('one hourly run sends a backlog bigger than a batch, and stops after a batc
   await processMail(sql, env)
   assert.equal(calls, 10)
   assert.equal(await unsent(), 25)
+})
+test('Cloud and Business cannot be bought while Cloud is coming soon', async () => {
+  const { billing } = await import('../server/billing')
+  const cfg = {
+    ...env,
+    STRIPE_SECRET_KEY: 'sk_test_fake',
+    STRIPE_PORTAL_CONFIG: 'bpc_test',
+    STRIPE_BETA_PORTAL_CONFIG: 'bpc_test',
+    STRIPE_CLOUD_PRICE: 'price_c',
+    STRIPE_BUSINESS_PRICE: 'price_b',
+  }
+  // Even an account holding a Cloud invitation is refused before Stripe is called.
+  await sql`update profiles set cloud_invited_at=now() where user_id='bob'`
+  const bob = await profile(sql, { ...id, id: 'bob' })
+  for (const input of [{ plan: 'cloud' }, { plan: 'business', seats: 2 }])
+    await assert.rejects(billing(sql, cfg, { ...id, id: 'bob' }, bob, input, false), /coming soon/)
+})
+test('the portal refuses Cloud invitations while Cloud is closed', async () => {
+  const code = 'closed-cloud-code'
+  await sql`insert into invitations(email,code_hash,expires_at) values(${id.email},${await hash(code)},now()+interval '1 day')`
+  await assert.rejects(redeemInvite(sql, id, code), /coming soon/)
+  const [row] = await sql`select redeemed_at from invitations where code_hash=${await hash(code)}`
+  assert.equal(row.redeemed_at, null)
 })

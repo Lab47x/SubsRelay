@@ -1,7 +1,7 @@
 import Stripe from 'stripe'
 import { z } from 'zod'
 import type { Sql } from 'postgres'
-import { type Plan, hasCloud } from '../src/shared'
+import { type Plan, hasCloud, cloudOpen } from '../src/shared'
 import { reject, type Env, type Identity, type Profile, type DB } from './core'
 
 function stripeClient(env: Env) {
@@ -40,6 +40,7 @@ export async function billing(
   const configuration = p.cloud_invited_at ? env.STRIPE_BETA_PORTAL_CONFIG : env.STRIPE_PORTAL_CONFIG
   const plan = manage ? null : z.enum(['free', 'local', 'cloud', 'business']).parse(input.plan)
   const seats = plan === 'business' ? z.number().int().min(1).max(500).parse(input.seats) : 1
+  if (plan && hasCloud(plan) && !cloudOpen) reject('Cloud and Business are coming soon.', 403)
   if (plan && hasCloud(plan) && !p.cloud_invited_at) reject('Redeem your Cloud invitation first.', 403)
   if (plan === p.plan && p.seats === seats) reject('That is already your plan.', 409)
   if (!configuration) reject('Billing portal configuration is missing.', 503)

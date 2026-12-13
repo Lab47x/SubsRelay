@@ -12,3 +12,5 @@
 - Codex's dynamic tools are experimental, so a spike on each CLI (Claude Code, Codex, Antigravity) comes before the build, and the Codex side may need changes when OpenAI changes it.
 - A paused CLI waits while the client runs the tool, so the client's next request, carrying the result, must be matched to that paused CLI. It resumes the CLI only when it comes with the same **Key** that started the Run; any other Key gets the same refusal as an unknown **Session**, as Sessions do today.
 - The MCP server inside AgenticID that carries Claude Code's client tools answers only the Run it was started for, checked with a secret made for that Run, and never other processes on the **Machine**.
+- Codex's app-server takes dynamic tools only when a thread starts, so each turn with client tools starts a new Codex thread with the conversation folded into its prompt, instead of resuming the earlier one.
+- A paused Run keeps its CLI process and its place in the Key's limit on Runs at once until the client answers, the Run's time limit passes, or 30 minutes go by.

@@ -14,6 +14,9 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The Cloudflare token below writes the public installer. It lives in the `downloads`
+    # environment, which only `v*` tags may use, so no pull request run or other job can read it.
+    environment: downloads
     steps:
       - name: Require the machine service key
         run: |
@@ -41,6 +44,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # wrangler and everything it needs, exactly as portal/package-lock.json pins them, installed
+      # before the token is in reach and without running any package's install scripts.
+      - name: Install wrangler from the lockfile
+        working-directory: portal
+        run: npm ci --ignore-scripts --no-audit --no-fund
       # Publish to the R2 bucket the site serves downloads from (portal/server/downloads.ts):
       # releases/<tag>/<file>, then the installers, then `latest` last, so it never names a release
       # that is not fully there. A pre-release tag (v1.2.3-rc.1) is uploaded but does not become latest.
@@ -53,10 +61,10 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::Set the CLOUDFLARE_API_TOKEN (R2 edit) and CLOUDFLARE_ACCOUNT_ID secrets to publish downloads."
+            echo "::error::Set CLOUDFLARE_API_TOKEN (R2 edit) and CLOUDFLARE_ACCOUNT_ID as secrets of the downloads environment to publish downloads."
             exit 1
           fi
-          put() { npx --yes wrangler@4.173.1 r2 object put "$BUCKET/$1" --file "$2" --content-type "$3" --remote; }
+          put() { portal/node_modules/.bin/wrangler r2 object put "$BUCKET/$1" --file "$2" --content-type "$3" --remote; }
           for f in dist/agid_*.tar.gz; do put "releases/$TAG/$(basename "$f")" "$f" application/gzip; done
           for f in dist/agid_*.zip; do put "releases/$TAG/$(basename "$f")" "$f" application/zip; done
           put "releases/$TAG/checksums.txt" dist/checksums.txt "text/plain; charset=utf-8"

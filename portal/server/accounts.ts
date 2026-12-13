@@ -109,8 +109,10 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
     and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))`
   const target = machines.find((m) => m.id === mid)
   if (!target) reject('Machine unavailable.', 404)
-  // Checked before the authenticator code so a refused move does not use up the code.
-  if (action === '/move' && data.from !== undefined && !target.settled)
+  // Checked before the authenticator code so a refused move does not use up the code. Assigning a
+  // freed address to another machine counts as a move.
+  const reuses = async () => (await sql`select 1 from reused_address where user_id=${id}`).length > 0
+  if (action === '/move' && !target.settled && (data.from !== undefined || (await reuses())))
     reject(
       'This machine was linked less than an hour ago. A Cloud address can move to it an hour after linking.',
       409,

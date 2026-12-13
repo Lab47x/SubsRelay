@@ -14,11 +14,28 @@ builds:
       - -X github.com/lab47x/agenticid/internal/account.serviceURL={{ envOrDefault "AGID_ACCOUNT_SERVICE" "https://machines.subsrelay.com" }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+  # The machine service, for the server that links machines and answers check-ins. Linux only;
+  # its archive goes to the GitHub release, not to the public downloads.
+  - id: machine-service
+    main: ./cmd/machine-service
+    binary: machine-service
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w"]
+    goos: [linux]
+    goarch: [amd64, arm64]
 archives:
-  - formats: [tar.gz]
+  - id: agid
+    ids: [agid]
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
     name_template: "agid_{{ .Os }}_{{ .Arch }}"
+  - id: machine-service
+    ids: [machine-service]
+    formats: [tar.gz]
+    name_template: "machine-service_{{ .Os }}_{{ .Arch }}"
+    files: [deploy/machine-service/*]
 checksum:
   name_template: checksums.txt

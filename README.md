@@ -300,7 +300,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 2. It uploads the archives and `checksums.txt` to the R2 bucket the site serves downloads from (`vars.DOWNLOADS_BUCKET`, default `subsrelay-downloads`) as `releases/<tag>/<file>`, then `install.sh` and `install.ps1`, then `latest`, last, so `latest` never names a release that is not all there. It needs the secrets `CLOUDFLARE_API_TOKEN` (with R2 edit permission) and `CLOUDFLARE_ACCOUNT_ID`. A pre-release tag such as `v1.2.3-rc.1` is uploaded but does not become `latest`.
 3. It builds the Docker image with the same key.
 
-The site (`portal/server/downloads.ts`) serves `/install.sh`, `/install.ps1`, `/download/latest` and `/download/<tag>/<file>` from that bucket.
+The site (`portal/server/downloads.ts`) serves `/install.sh`, `/install.ps1`, `/download/latest` and `/download/<tag>/<file>` from that bucket. Each GitHub release also carries `machine-service_linux_<arch>.tar.gz` for the server. [docs/go-live.md](docs/go-live.md) is the runbook for putting the whole local launch online.
 
 ## Development
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lab47x/agenticid/internal/chatgpt"
 	"github.com/lab47x/agenticid/internal/config"
 )
 
@@ -34,6 +35,7 @@ type Registry struct {
 	or     *OpenRouter      // nil unless enabled with a key
 	orKey  bool             // an OpenRouter key is saved
 	locals []*Local         // the Local model sources, in config order
+	gpt    *ChatGPT         // nil unless enabled
 }
 
 // NewRegistry builds the adapters for cfg. The registry reads cfg's enabled
@@ -62,8 +64,23 @@ func NewRegistry(cfg *config.Config, sec *config.Secrets) *Registry {
 	for _, src := range cfg.Local {
 		r.locals = append(r.locals, &Local{Name: src.Name, BaseURL: src.BaseURL, Key: sec.SourceKeys[src.Name], Models: src.Models})
 	}
+	if cfg.ChatGPT.Enabled {
+		r.gpt = &ChatGPT{Session: ChatGPTSession(config.Home()), BaseURL: chatgpt.Resource, Models: cfg.ChatGPT.Models}
+	}
 	return r
 }
+
+// ChatGPTSession is the Sign in with ChatGPT saved in the data folder dir.
+func ChatGPTSession(dir string) *chatgpt.Session {
+	return &chatgpt.Session{Store: &chatgpt.Store{Dir: chatgpt.Dir(dir)}}
+}
+
+// ChatGPT returns the ChatGPT plan provider, or nil when it is off.
+func (r *Registry) ChatGPT() *ChatGPT { return r.gpt }
+
+// UseChatGPT replaces the ChatGPT provider, for example with one on a fake
+// server in tests.
+func (r *Registry) UseChatGPT(c *ChatGPT) { r.gpt = c }
 
 // Local returns the Local model source called name, or nil.
 func (r *Registry) Local(name string) *Local {
@@ -103,7 +120,7 @@ func (r *Registry) Check(ctx context.Context, name string) Readiness {
 
 // Status checks every provider, for the dashboard and `agid doctor`.
 func (r *Registry) Status(ctx context.Context) []Readiness {
-	out := make([]Readiness, 3+len(r.locals))
+	out := make([]Readiness, 4+len(r.locals))
 	var wg sync.WaitGroup
 	for i, name := range []string{NameClaude, NameCodex} {
 		wg.Add(1)
@@ -112,11 +129,16 @@ func (r *Registry) Status(ctx context.Context) []Readiness {
 			out[i] = r.Check(ctx, name)
 		}()
 	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		out[3] = r.chatgptStatus(ctx)
+	}()
 	for i, l := range r.locals {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[3+i] = l.Check(ctx)
+			out[4+i] = l.Check(ctx)
 		}()
 	}
 	wg.Wait()
@@ -127,6 +149,21 @@ func (r *Registry) Status(ctx context.Context) []Readiness {
 		out[2].Detail = "no API key saved"
 	}
 	return out
+}
+
+// chatgptStatus checks the ChatGPT plan provider. When it is off, only the
+// saved record is read, to say whether a sign-in exists.
+func (r *Registry) chatgptStatus(ctx context.Context) Readiness {
+	if r.gpt != nil {
+		st := r.gpt.Check(ctx)
+		st.Enabled = true
+		return st
+	}
+	st := Readiness{Name: NameChatGPT, Detail: "off: `agid login chatgpt` signs in and turns it on"}
+	if c, err := (&chatgpt.Store{Dir: chatgpt.Dir(config.Home())}).Load(); err == nil && c != nil && c.ClientID != "" {
+		st.Detail = "off; a sign-in as " + c.Email + " is saved: `agid login chatgpt` turns it on"
+	}
+	return st
 }
 
 func (r *Registry) configured(name string) bool {
@@ -155,7 +192,7 @@ func (r *Registry) enabled(name string) bool {
 // source without a model list in the config is asked for its own, which
 // is reused for a short while.
 func (r *Registry) Models() []Model {
-	out := r.fixedModels()
+	out := append(r.fixedModels(), r.chatgptModels()...)
 	for _, l := range r.locals {
 		for _, m := range l.Offered(context.Background()) {
 			out = append(out, Model{l.Name + "/" + m, l.Name, m})
@@ -188,9 +225,29 @@ func (r *Registry) fixedModels() []Model {
 	return out
 }
 
+// chatgptModels are the ChatGPT models offered: the configured list, or
+// what the account lists.
+func (r *Registry) chatgptModels() []Model {
+	if r.gpt == nil {
+		return nil
+	}
+	var out []Model
+	for _, m := range r.gpt.Offered(context.Background()) {
+		out = append(out, Model{NameChatGPT + "/" + m, NameChatGPT, m})
+	}
+	return out
+}
+
 // Resolve maps a client's model id to a model. Claude Code, Codex and
 // Local model sources also accept model names the config does not list.
 func (r *Registry) Resolve(id string) (Model, bool) {
+	if sub, ok := strings.CutPrefix(id, NameChatGPT+"/"); ok && sub != "" {
+		// The account's own list is checked by OpenAI, which knows it best.
+		if r.gpt == nil || (len(r.gpt.Models) > 0 && !slices.Contains(r.gpt.Models, sub)) {
+			return Model{}, false
+		}
+		return Model{id, NameChatGPT, sub}, true
+	}
 	for _, l := range r.locals {
 		// Without a model list in the config, the source itself says
 		// whether it has the model.

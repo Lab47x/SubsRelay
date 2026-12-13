@@ -1,9 +1,9 @@
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
-  const PROVIDERS = ["claude-code", "codex", "openrouter"];
-  const COLORS = { "claude-code": "var(--p-claude)", codex: "var(--p-codex)", openrouter: "var(--p-openrouter)", unknown: "var(--p-unknown)" };
-  const LABELS = { "claude-code": "Claude Code", codex: "Codex", openrouter: "OpenRouter", unknown: "Other" };
+  const PROVIDERS = ["claude-code", "codex", "openrouter", "chatgpt"];
+  const COLORS = { "claude-code": "var(--p-claude)", codex: "var(--p-codex)", openrouter: "var(--p-openrouter)", chatgpt: "var(--p-chatgpt)", unknown: "var(--p-unknown)" };
+  const LABELS = { "claude-code": "Claude Code", codex: "Codex", openrouter: "OpenRouter", chatgpt: "ChatGPT", unknown: "Other" };
   const state = { days: 30, page: "overview", logOffset: 0 };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

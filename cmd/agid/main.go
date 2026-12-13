@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
+	"github.com/lab47x/agenticid/internal/chatgpt"
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
@@ -41,6 +43,8 @@ Usage:
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
   agid providers               Add, sign in to, or remove providers (same as setup)
   agid login <claude-code|codex>  Sign a CLI in for AgenticID (its own settings folder)
+  agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
+  agid logout chatgpt          Sign out of ChatGPT and turn it off
   agid doctor                  Check installs, sign-ins and settings
   agid serve [flags]           Start the API server
   agid dashboard               Print a one-time sign-in link for the dashboard
@@ -77,7 +81,9 @@ func main() {
 		fs.Parse(args)
 		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
 	case "login":
-		err = loginCmd(args)
+		err = loginCmd(ctx, args)
+	case "logout":
+		err = logoutCmd(ctx, args)
 	case "doctor":
 		err = doctor(ctx)
 	case "serve":
@@ -108,7 +114,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		if errors.Is(err, huh.ErrUserAborted) {
+		if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, context.Canceled) {
 			fmt.Println("Cancelled.")
 			os.Exit(130)
 		}
@@ -282,7 +288,10 @@ func warnNotReady(ctx context.Context, log *slog.Logger, reg *provider.Registry)
 			continue
 		}
 		hint := "run `agid setup`"
-		if s.Path != "" && !s.TooOld {
+		switch {
+		case s.Name == provider.NameChatGPT && s.SignedIn:
+			hint = "see detail"
+		case s.Name == provider.NameChatGPT, s.Path != "" && !s.TooOld:
 			hint = "run `agid login " + s.Name + "`"
 		}
 		log.Warn("provider not ready", "provider", s.Name, "detail", s.Detail, "settings", s.Settings, "fix", hint)
@@ -302,7 +311,7 @@ func doctor(ctx context.Context) error {
 	}
 	ok, bad := "✓", "✗"
 	fmt.Println("AgenticID", version, "· data folder", config.Home())
-	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter"}
+	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
 	reg := provider.NewRegistry(cfg, sec)
 	for _, s := range reg.Status(ctx) {
 		mark, state := bad, "off"
@@ -324,7 +333,7 @@ func doctor(ctx context.Context) error {
 			fmt.Printf("      settings folder %s\n", s.Settings)
 		}
 		switch {
-		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter:
+		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter || s.Name == provider.NameChatGPT:
 		case reg.Local(s.Name) != nil:
 			fmt.Println("      start the model server, or fix its URL with `agid sources`")
 		case s.Path == "" && s.Managed:
@@ -370,9 +379,10 @@ func doctor(ctx context.Context) error {
 // loginCmd hands the terminal to a CLI's own sign-in, which goes to the
 // settings folder AgenticID runs that CLI with, apart from the Owner's own
 // sign-in. In Docker: `docker compose exec -it agenticid agid login codex`.
-func loginCmd(args []string) error {
+// `agid login chatgpt` is Sign in with ChatGPT, which AgenticID runs itself.
+func loginCmd(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: agid login claude-code | codex")
+		return errors.New("usage: agid login claude-code | codex | chatgpt")
 	}
 	cfg := config.Default()
 	if config.Exists() {
@@ -384,6 +394,8 @@ func loginCmd(args []string) error {
 	var step setup.Step
 	var bin, dir string
 	switch args[0] {
+	case provider.NameChatGPT:
+		return loginChatGPT(ctx, cfg)
 	case provider.NameClaude, "claude":
 		dir = cfg.ClaudeSettingsDir()
 		st := provider.CheckCLI(context.Background(), provider.NameClaude, cfg.Claude.Binary, cfg.ClaudeManaged(), dir)
@@ -399,13 +411,77 @@ func loginCmd(args []string) error {
 		}
 		step = setup.LoginCodex(bin, dir, setup.Headless())
 	default:
-		return fmt.Errorf("unknown CLI %q: use claude-code or codex", args[0])
+		return fmt.Errorf("unknown CLI %q: use claude-code, codex or chatgpt", args[0])
 	}
 	fmt.Printf("Signing in for AgenticID: `%s` with settings folder %s\n", step.Display, dir)
 	if err := step.Run(); err != nil {
 		return err
 	}
 	fmt.Println("Done. Restart the server if it is running.")
+	return nil
+}
+
+// loginChatGPT signs SubsRelay in with the Owner's ChatGPT account and
+// turns the chatgpt provider on.
+func loginChatGPT(ctx context.Context, cfg *config.Config) error {
+	fmt.Println("Sign in with ChatGPT lets your programs use your ChatGPT plan (Plus or Pro) as chatgpt/<model>.")
+	cred, err := setup.SignInChatGPT(ctx, config.Home(), setup.Headless())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Signed in as %s. The sign-in is saved in %s, which only you can read.\n", cred.Email, filepath.Join(chatgpt.Dir(config.Home()), "credential.json"))
+	gpt := &provider.ChatGPT{Session: provider.ChatGPTSession(config.Home()), BaseURL: chatgpt.Resource, Models: cfg.ChatGPT.Models}
+	if models, err := gpt.ListModels(ctx); err != nil {
+		fmt.Println("Could not list the account's models:", err)
+	} else {
+		fmt.Printf("Models: chatgpt/%s\n", strings.Join(models, ", chatgpt/"))
+	}
+	switch {
+	case !config.Exists():
+		fmt.Println("Run `agid setup` next; ChatGPT will be offered there.")
+	case cfg.ChatGPT.Enabled:
+		fmt.Println("Done. A running server picks up the new sign-in by itself.")
+	default:
+		cfg.ChatGPT.Enabled = true
+		if err := cfg.Save(); err != nil {
+			return err
+		}
+		fmt.Println("ChatGPT is now on. Restart the server if it is running.")
+	}
+	return nil
+}
+
+// logoutCmd ends Sign in with ChatGPT and turns the provider off.
+func logoutCmd(ctx context.Context, args []string) error {
+	if len(args) != 1 || args[0] != provider.NameChatGPT {
+		return errors.New("usage: agid logout chatgpt (to sign a CLI out, run its own logout with its settings folder)")
+	}
+	err := setup.SignOutChatGPT(ctx, config.Home())
+	if _, statErr := os.Stat(filepath.Join(chatgpt.Dir(config.Home()), "credential.json")); !errors.Is(statErr, os.ErrNotExist) {
+		if err == nil {
+			err = statErr
+		}
+		return fmt.Errorf("signing out of ChatGPT: %w", err)
+	}
+	if err != nil {
+		fmt.Println("Signed out here, but OpenAI could not be told:", err)
+		fmt.Println("You can also disconnect SubsRelay at https://chatgpt.com/settings/usage.")
+	} else {
+		fmt.Println("Signed out of ChatGPT.")
+	}
+	if config.Exists() {
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		if cfg.ChatGPT.Enabled {
+			cfg.ChatGPT.Enabled = false
+			if err := cfg.Save(); err != nil {
+				return err
+			}
+			fmt.Println("ChatGPT is now off. Restart the server if it is running.")
+		}
+	}
 	return nil
 }
 

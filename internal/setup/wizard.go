@@ -208,6 +208,11 @@ func (w *Wizard) runInteractive() error {
 		orMark = okS
 	}
 	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
+	gptMark, gptDetail := badS, "not signed in"
+	if c := chatgptSaved(config.Home()); c != nil && c.ClientID != "" {
+		gptMark, gptDetail = okS, "signed in as "+c.Email
+	}
+	say("  %s %-12s  %s", gptMark, "ChatGPT", dim.Render(gptDetail))
 	for _, src := range w.cfg.Local {
 		say("  %s %-12s  %s", okS, src.Name, dim.Render("local model source at "+src.BaseURL))
 	}
@@ -226,10 +231,14 @@ func (w *Wizard) runInteractive() error {
 	if w.cfg.OpenRouter.Enabled {
 		chosen = append(chosen, provider.NameOpenRouter)
 	}
+	if w.cfg.ChatGPT.Enabled {
+		chosen = append(chosen, provider.NameChatGPT)
+	}
 	options := []huh.Option[string]{
 		huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
 		huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
 		huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
+		huh.NewOption("ChatGPT (Sign in with ChatGPT: your plan as a plain model, with your program's tools)", provider.NameChatGPT),
 	}
 	for _, src := range w.cfg.Local {
 		options = append(options, huh.NewOption(fmt.Sprintf("%s (local models, as %s/<model>)", src.Name, src.Name), sourceValue(src.Name)))
@@ -266,7 +275,7 @@ func (w *Wizard) runInteractive() error {
 		return false
 	}
 
-	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled = false, false, false
+	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
 	if has(provider.NameClaude) {
 		w.cfg.Claude.Enabled = w.setupCLI(provider.NameClaude)
 	}
@@ -275,6 +284,9 @@ func (w *Wizard) runInteractive() error {
 	}
 	if has(provider.NameOpenRouter) {
 		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
+	}
+	if has(provider.NameChatGPT) {
+		w.cfg.ChatGPT.Enabled = w.setupChatGPT()
 	}
 	w.chooseSources(has)
 	if len(w.cfg.EnabledProviders()) == 0 {
@@ -587,6 +599,10 @@ func (w *Wizard) testProviders() {
 	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
 		say("  %s %-11s key verified", okS, "OpenRouter")
 	}
+	if w.cfg.ChatGPT.Enabled {
+		st := chatgptCheck(w.ctx, w.cfg)
+		say("  %s %-11s %s", map[bool]string{true: okS, false: badS}[st.Ready], "ChatGPT", st.Detail)
+	}
 }
 
 func (w *Wizard) firstKey() error {
@@ -702,7 +718,9 @@ func (w *Wizard) runNonInteractive() error {
 		}
 	}
 	if len(want) == 0 {
-		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != ""}
+		saved := chatgptSaved(config.Home())
+		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != "",
+			provider.NameChatGPT: saved != nil && saved.ClientID != ""}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
 		w.cfg.Workspace = policy.ExpandHome(v)
@@ -741,6 +759,14 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		w.cfg.OpenRouter.Enabled = w.sec.OpenRouterKey != "" && len(w.cfg.OpenRouter.Models) > 0
 		say("  %s openrouter", map[bool]string{true: okS, false: badS}[w.cfg.OpenRouter.Enabled])
+	}
+	if want[provider.NameChatGPT] {
+		// Signing in needs a browser, so here it only uses a saved sign-in.
+		st := chatgptCheck(w.ctx, w.cfg)
+		w.cfg.ChatGPT.Enabled = st.SignedIn
+		say("  %s chatgpt  %s", map[bool]string{true: okS, false: badS}[st.SignedIn], st.Detail)
+	} else {
+		w.cfg.ChatGPT.Enabled = false
 	}
 	w.chooseSources(func(v string) bool {
 		name := strings.TrimPrefix(v, "source:")
@@ -784,7 +810,7 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
 	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {

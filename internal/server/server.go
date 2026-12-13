@@ -227,6 +227,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request, a *authed) {
 		s.chatForward(w, r, cl, a, body, model, req, src)
 		return
 	}
+	if model.Provider == provider.NameChatGPT && s.Providers.ChatGPT() != nil {
+		s.chatForward(w, r, cl, a, body, model, req, s.Providers.ChatGPT())
+		return
+	}
 	s.chatAgent(w, r, cl, a, model, req)
 }
 
@@ -248,7 +252,8 @@ func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (releas
 }
 
 // forwarder is a provider that AgenticID passes the client's request
-// through to: OpenRouter or a Local model source.
+// through to: OpenRouter, a Local model source, or the ChatGPT plan (which
+// translates it).
 type forwarder interface {
 	Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, model string) provider.ForwardResult
 }

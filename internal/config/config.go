@@ -43,6 +43,8 @@ type Config struct {
 	Claude     ClaudeConfig     `toml:"claude"`
 	Codex      CodexConfig      `toml:"codex"`
 	OpenRouter OpenRouterConfig `toml:"openrouter"`
+	// ChatGPT is the Owner's ChatGPT plan through Sign in with ChatGPT.
+	ChatGPT ChatGPTConfig `toml:"chatgpt"`
 	// Local are the Local model sources, written [[local]].
 	Local []LocalSource `toml:"local,omitempty"`
 
@@ -82,6 +84,16 @@ type CodexConfig struct {
 	// which holds its sign-in for AgenticID. Empty means AgenticID's own,
 	// settings/codex in the data folder.
 	SettingsDir string `toml:"settings_dir,omitempty"`
+}
+
+// ChatGPTConfig turns on chatgpt/<model>: requests that use the Owner's
+// ChatGPT Plus or Pro plan through Sign in with ChatGPT (`agid login
+// chatgpt`). The sign-in lives in chatgpt/ in the data folder.
+type ChatGPTConfig struct {
+	Enabled bool `toml:"enabled"`
+	// Models limits the models offered as chatgpt/<model>; empty offers
+	// every model the account lists.
+	Models []string `toml:"models,omitempty"`
 }
 
 type OpenRouterConfig struct {
@@ -261,7 +273,7 @@ func PrivatePaths(dir string) []string {
 		"config.toml", "secret", "secrets.json",
 		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
 		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
-		"logs", "settings",
+		"logs", "settings", "chatgpt",
 	} {
 		out = append(out, filepath.Join(dir, n))
 	}
@@ -310,8 +322,8 @@ func DefaultProfiles() map[string]Profile {
 			TimeoutSeconds:       1200,
 		},
 		"chat-only": {
-			Description:          "OpenRouter models only; no agent access",
-			Models:               []string{"openrouter/*"},
+			Description:          "Plain models only (OpenRouter, ChatGPT plan); no agent access",
+			Models:               []string{"openrouter/*", "chatgpt/*"},
 			ClaudePermissionMode: "dontAsk",
 			CodexSandbox:         "read-only",
 			MaxConcurrent:        4,
@@ -387,6 +399,9 @@ func (c *Config) EnabledProviders() []string {
 	}
 	if c.OpenRouter.Enabled {
 		out = append(out, "openrouter")
+	}
+	if c.ChatGPT.Enabled {
+		out = append(out, "chatgpt")
 	}
 	for _, src := range c.Local {
 		out = append(out, src.Name)

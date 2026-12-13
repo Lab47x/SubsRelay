@@ -10,3 +10,7 @@ AgenticID otherwise never touches a **Provider**'s tokens: it runs the official 
 ## Consequences
 
 - OpenAI sends paid products to an interest form, so that application is made before the paid launch. The free beta builds and tests the route first.
+- Without a keyring (a server or a container), the refresh token stays in the sign-in record in the data folder, which only the Owner can read. The data folder is already where AgenticID keeps its other secrets.
+- Sign in with ChatGPT has no device-code flow. On a machine without a browser, the Owner signs in on another device and pastes the address the browser ended on.
+- Each data folder registers with OpenAI once, under a host id kept in that folder; signing in again reuses the registration.
+- The plan takes function tools only inside a namespace, so the client's tools go to OpenAI as one group and their calls come back under the client's own names.

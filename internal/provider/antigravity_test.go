@@ -6,17 +6,35 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAntigravityArgs(t *testing.T) {
 	a := &Antigravity{ExtraArgs: []string{"--effort", "high"}}
 	got := strings.Join(a.Args(Request{Model: "gemini-4-hydrogen-high", ResumeID: "conv-1", JSONSchema: `{"type":"object"}`,
 		Prompt: "secret prompt", System: "Be brief."}), " ")
-	want := `-p  --input-format stream-json --output-format stream-json --agent subsrelay --model gemini-4-hydrogen-high --conversation conv-1 --json-schema {"type":"object"} --effort high`
+	want := `-p  --input-format stream-json --output-format stream-json --agent subsrelay --model=gemini-4-hydrogen-high --conversation=conv-1 --json-schema={"type":"object"} --effort high`
 	if got != want {
 		t.Fatalf("args\n got %s\nwant %s", got, want)
+	}
+	// A value from the request that looks like a flag stays inside its own
+	// flag's argument, so it cannot pick another agent.
+	args := a.Args(Request{Model: "--agent=x", ResumeID: "--agent", JSONSchema: "--agent=y"})
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--agent") && arg != "--agent" {
+			t.Errorf("request value became an argument of its own: %q in %q", arg, args)
+		}
+	}
+	for _, want := range []string{"--model=--agent=x", "--conversation=--agent", "--json-schema=--agent=y"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("args %q lack %q", args, want)
+		}
+	}
+	if n := strings.Count(strings.Join(args, " "), " subsrelay"); n != 1 || args[slices.Index(args, "--agent")+1] != "subsrelay" {
+		t.Errorf("agent args %q", args)
 	}
 	if strings.Contains(got, "secret prompt") || strings.Contains(got, "Be brief") {
 		t.Fatal("the prompt must go on stdin, not the command line")
@@ -70,8 +88,7 @@ func TestAntigravityParser(t *testing.T) {
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":0,"state":"DONE","step_type":"user_input"}}`,
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hel"}}`,
 		`{"event":"step_update","step_update":{"conversation_id":"sub-9","step_index":0,"state":"ACTIVE","step_type":"agent_response","text_delta":"subagent text"}}`,
-		`{"event":"step_update","conversation_id":"conv-1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"list_resources"}`,
-		`{"event":"step_update","conversation_id":"conv-1","step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"list_resources"}}`,
+		`{"event":"step_update","conversation_id":"conv-1","step_index":2,"state":"DONE","step_type":"user_input"}`,
 		`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"lo"}}`,
 		`{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"Hello","num_turns":1,` +
 			`"usage":{"input_tokens":120,"output_tokens":5,"thinking_tokens":7,"cache_read_tokens":100,"total_tokens":132}}}`,
@@ -83,20 +100,85 @@ func TestAntigravityParser(t *testing.T) {
 		t.Fatal(err)
 	}
 	var text strings.Builder
-	var tools []string
 	for _, e := range events {
-		if e.Type == EventDelta {
-			text.WriteString(e.Text)
-		} else {
-			tools = append(tools, e.Text)
+		if e.Type != EventDelta {
+			t.Errorf("event %+v", e)
 		}
+		text.WriteString(e.Text)
 	}
-	if text.String() != "Hello" || strings.Join(tools, ",") != "list_resources" {
-		t.Fatalf("streamed %q, tools %v", text.String(), tools)
+	if text.String() != "Hello" {
+		t.Fatalf("streamed %q", text.String())
 	}
-	if res.Text != "Hello" || res.NativeID != "conv-1" || res.ToolCalls != 1 ||
+	if res.Text != "Hello" || res.NativeID != "conv-1" || res.ToolCalls != 0 ||
 		res.Usage.InputTokens != 120 || res.Usage.OutputTokens != 12 || res.Usage.CachedTokens != 100 || res.Usage.CostUSD != 0 {
 		t.Fatalf("result %+v", res)
+	}
+}
+
+// TestAntigravityParserRefusesTools checks that a tool step, in the main
+// conversation or a subagent's, ends the run with an error and no result,
+// even when a result follows.
+func TestAntigravityParserRefusesTools(t *testing.T) {
+	for name, step := range map[string]string{
+		"main":     `{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}`,
+		"flat":     `{"event":"step_update","conversation_id":"conv-1","step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"run_command"}}`,
+		"subagent": `{"event":"step_update","step_update":{"conversation_id":"sub-9","step_index":0,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &AntigravityParser{Emit: func(Event) {}}
+			p.Line([]byte(`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hi"}}`))
+			if err := p.Line([]byte(step)); err == nil {
+				t.Fatal("tool step accepted")
+			}
+			p.Line([]byte(`{"event":"result","result":{"conversation_id":"conv-1","status":"SUCCESS","response":"Hi"}}`))
+			res, err := p.Finish("", nil)
+			pe, ok := err.(*Error)
+			if res != nil || !ok || pe.Type != "provider_error" || !strings.Contains(pe.Message, "offered the model a tool (run_command)") {
+				t.Fatalf("result %+v, err %v", res, err)
+			}
+		})
+	}
+}
+
+// TestAntigravityRunStopsAtToolStep checks that agy is stopped as soon as
+// it reports a tool step, and that the run fails.
+func TestAntigravityRunStopsAtToolStep(t *testing.T) {
+	dir := t.TempDir()
+	step := `{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}`
+	body := `if [ "$1" = login ]; then echo "Signed in as owner@example.test"; exit 0; fi
+cat > /dev/null
+echo '` + step + `'
+exec sleep 30`
+	a := &Antigravity{Binary: fakeCLI(t, "agy", "agy 1.5.30", body), SettingsDir: filepath.Join(dir, "home"), GOOS: "linux"}
+	start := time.Now()
+	res, err := a.Run(context.Background(), Request{Prompt: "hi"}, func(Event) {})
+	if res != nil || err == nil || !strings.Contains(err.Error(), "offered the model a tool (run_command)") {
+		t.Fatalf("result %+v, err %v", res, err)
+	}
+	if d := time.Since(start); d > 8*time.Second {
+		t.Fatalf("agy kept running for %v after the tool step", d)
+	}
+}
+
+// TestAntigravityRunNeedsVersion checks that an agy older than
+// MinAntigravityVersion, or one whose version cannot be read, is refused
+// before the sign-in check and before any turn.
+func TestAntigravityRunNeedsVersion(t *testing.T) {
+	for name, version := range map[string]string{"old": "agy 1.5.2", "unreadable": "unknown"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			ran := filepath.Join(dir, "ran")
+			body := `echo "$*" >> '` + ran + `'; echo "Signed in as owner@example.test"`
+			a := &Antigravity{Binary: fakeCLI(t, "agy", version, body), SettingsDir: filepath.Join(dir, "home"), GOOS: "linux"}
+			_, err := a.Run(context.Background(), Request{Prompt: "hi"}, func(Event) {})
+			pe, ok := err.(*Error)
+			if !ok || pe.Type != "not_installed" || !strings.Contains(pe.Message, MinAntigravityVersion) {
+				t.Fatalf("err %v", err)
+			}
+			if b, err := os.ReadFile(ran); err == nil {
+				t.Fatalf("agy ran with %q", b)
+			}
+		})
 	}
 }
 
@@ -186,7 +268,7 @@ func TestAntigravityRunWithFakeCLI(t *testing.T) {
 	// macOS).
 	workspace, _ := filepath.EvalSymlinks(filepath.Join(home, "workspace"))
 	for _, want := range []string{
-		"ARGS -p  --input-format stream-json --output-format stream-json --agent subsrelay --model gemini-4-hydrogen-low\n",
+		"ARGS -p  --input-format stream-json --output-format stream-json --agent subsrelay --model=gemini-4-hydrogen-low\n",
 		"PWD " + workspace + "\n",
 		"ENV HOME=" + home + "\n",
 		"ENV AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\n",

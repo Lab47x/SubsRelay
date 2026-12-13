@@ -91,6 +91,9 @@ func (a *Antigravity) StartTools(req Request, tools []Tool) (ToolRun, error) {
 			r.Stop()
 		}
 	}()
+	if err := antigravityVersionOK(r.ctx, bin, env); err != nil {
+		return nil, err
+	}
 	// A signed-out agy opens a Google sign-in page in a browser by itself.
 	if signedIn, detail := antigravitySignedIn(r.ctx, bin, env); !signedIn {
 		return nil, &Error{Type: "auth_error", Message: "Antigravity is not signed in for SubsRelay (" + detail + "); run `agid login antigravity`"}
@@ -111,7 +114,7 @@ func (a *Antigravity) StartTools(req Request, tools []Tool) (ToolRun, error) {
 	}
 
 	args := append(a.Args(req), "--settings", antigravityToolSettings)
-	r.parser = &AntigravityParser{Emit: func(Event) {}, ToolName: r.clientName}
+	r.parser = &AntigravityParser{Emit: func(Event) {}, ClientTool: r.clientTool}
 	r.started = true
 	go func() {
 		r.stderr, r.runErr = runJSONL(r.ctx, bin, args, r.dir, env, antigravityInput(req), func(line []byte) error {
@@ -170,12 +173,14 @@ func removeOldRuns(dir string, age time.Duration) {
 	}
 }
 
-// clientName gives the client's name for a tool step agy reports.
-func (r *agyToolRun) clientName(name string) string {
-	if c := r.names.client(strings.TrimPrefix(name, antigravityToolPrefix)); c != "" && strings.HasPrefix(name, antigravityToolPrefix) {
-		return c
+// clientTool gives the client's name for the tool a step calls, or "" when
+// it is not one of the client's tools.
+func (r *agyToolRun) clientTool(name string) string {
+	cli, ok := strings.CutPrefix(name, antigravityToolPrefix)
+	if !ok {
+		return ""
 	}
-	return name
+	return r.names.client(cli)
 }
 
 // notify wakes everything waiting on a change. Callers hold r.mu.
@@ -236,14 +241,16 @@ func (r *agyToolRun) Wait(ctx context.Context, emit func(Event)) (Step, error) {
 				<-r.done
 				return r.finish()
 			}
-			if err := r.parser.Line(line); err != nil {
+			if err := r.line(line); err != nil {
 				return Step{}, err
 			}
 		case <-r.waiting:
 			// agy is running a client tool. Read what is already written,
 			// and give calls made at the same time a moment to arrive, then
 			// pause.
-			r.drain(200 * time.Millisecond)
+			if err := r.drain(200 * time.Millisecond); err != nil {
+				return Step{}, err
+			}
 			if calls := r.hand(); len(calls) > 0 {
 				return Step{Calls: calls}, nil
 			}
@@ -253,19 +260,31 @@ func (r *agyToolRun) Wait(ctx context.Context, emit func(Event)) (Step, error) {
 	}
 }
 
+// line parses one line of output. A line the parser refuses, such as a
+// step with one of agy's own tools, stops agy and the Run.
+func (r *agyToolRun) line(b []byte) error {
+	if err := r.parser.Line(b); err != nil {
+		r.Stop()
+		return err
+	}
+	return nil
+}
+
 // drain parses the output lines that arrive within d.
-func (r *agyToolRun) drain(d time.Duration) {
+func (r *agyToolRun) drain(d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	for {
 		select {
 		case line, ok := <-r.lines:
 			if !ok {
-				return
+				return nil
 			}
-			_ = r.parser.Line(line)
+			if err := r.line(line); err != nil {
+				return err
+			}
 		case <-t.C:
-			return
+			return nil
 		}
 	}
 }

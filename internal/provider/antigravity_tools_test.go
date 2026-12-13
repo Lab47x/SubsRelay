@@ -203,7 +203,7 @@ AGID_FAKE_AGY_RECORD='` + record + `' exec '` + os.Args[0] + `' "$@"`
 		t.Fatalf("record %s: %v", b, err)
 	}
 	args := strings.Join(rec.Args, " ")
-	if !strings.Contains(args, "--agent subsrelay --model gemini-4-hydrogen-low") ||
+	if !strings.Contains(args, "--agent subsrelay --model=gemini-4-hydrogen-low") ||
 		!strings.HasSuffix(args, `--settings {"permissions":{"allow":["mcp(subsrelay/*)"]}}`) {
 		t.Errorf("args %q", args)
 	}
@@ -261,10 +261,75 @@ func TestAntigravityToolNames(t *testing.T) {
 		}
 	}
 	r := &agyToolRun{names: n}
-	if got := r.clientName("mcp_subsrelay_" + n.toCLI["files.read"]); got != "files.read" {
-		t.Errorf("clientName %q", got)
+	if got := r.clientTool("mcp_subsrelay_" + n.toCLI["files.read"]); got != "files.read" {
+		t.Errorf("clientTool %q", got)
 	}
-	if got := r.clientName("view_file"); got != "view_file" {
-		t.Errorf("clientName of agy's own tool %q", got)
+	for _, other := range []string{"view_file", "mcp_other_" + n.toCLI["files.read"], "mcp_subsrelay_nope"} {
+		if got := r.clientTool(other); got != "" {
+			t.Errorf("clientTool(%q) = %q", other, got)
+		}
+	}
+}
+
+// TestAntigravityToolRunRefusesOwnTools checks that a client-tool run takes
+// tool steps for the client's tools in the main conversation only: a step
+// with one of agy's own tools, or a subagent's call, stops the run.
+func TestAntigravityToolRunRefusesOwnTools(t *testing.T) {
+	n := newToolNames([]Tool{{Name: "get_weather"}}, antigravityMaxToolName)
+	r := &agyToolRun{names: n}
+	main := `{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Hi"}}`
+	for name, c := range map[string]struct {
+		step string
+		ok   bool
+	}{
+		"client tool": {`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"mcp_subsrelay_get_weather"}}`, true},
+		"own tool":    {`{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}`, false},
+		"subagent":    {`{"event":"step_update","step_update":{"conversation_id":"sub-2","step_index":0,"state":"ACTIVE","step_type":"tool","tool_name":"mcp_subsrelay_get_weather"}}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var tools []string
+			p := &AntigravityParser{ClientTool: r.clientTool, Emit: func(e Event) {
+				if e.Type == EventTool {
+					tools = append(tools, e.Text)
+				}
+			}}
+			p.Line([]byte(main))
+			err := p.Line([]byte(c.step))
+			if c.ok != (err == nil) {
+				t.Fatalf("step error %v", err)
+			}
+			if c.ok && (len(tools) != 1 || tools[0] != "get_weather") {
+				t.Fatalf("tool events %v", tools)
+			}
+		})
+	}
+
+	// A real run: agy reports one of its own tools, so the run fails and
+	// agy is stopped at once.
+	dir := t.TempDir()
+	step := `{"event":"step_update","step_update":{"conversation_id":"conv-1","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}`
+	body := `if [ "$1" = login ]; then echo "Signed in as owner@example.test"; exit 0; fi
+cat > /dev/null
+echo '` + step + `'
+exec sleep 30`
+	home := filepath.Join(dir, "home")
+	a := &Antigravity{Binary: fakeCLI(t, "agy", "agy 1.5.30", body), SettingsDir: home, GOOS: "linux"}
+	run, err := a.StartTools(Request{Prompt: "hi"}, []Tool{{Name: "get_weather"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer run.Stop()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	step2, err := run.Wait(ctx, func(Event) {})
+	if err == nil || !strings.Contains(err.Error(), "offered the model a tool (run_command)") || step2.Result != nil {
+		t.Fatalf("step %+v, err %v", step2, err)
+	}
+	r2 := run.(*agyToolRun)
+	select {
+	case <-r2.done:
+	case <-time.After(8 * time.Second):
+		t.Fatalf("agy still running %v after the tool step", time.Since(start))
 	}
 }

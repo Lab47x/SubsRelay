@@ -58,3 +58,22 @@ func TestClientToolsTooOld(t *testing.T) {
 		t.Errorf("old Codex: %v", err)
 	}
 }
+
+// TestCodexToolCommandCarriesTheDenyList checks that client-tool Runs start
+// the app-server with the grant's deny list as a permissions profile.
+func TestCodexToolCommandCarriesTheDenyList(t *testing.T) {
+	g := policy.Grant{DenyRead: []string{"/home/u/.agenticid"}, AllowRead: []string{"/home/u/.agenticid/settings/codex/tmp"}}
+	got := strings.Join(codexToolCommand(g), " ")
+	for _, want := range []string{
+		`-c default_permissions="agid"`,
+		`permissions.agid={extends=":read-only", filesystem={"/home/u/.agenticid"="deny", "/home/u/.agenticid/settings/codex/tmp"="read"}}`,
+		"--disable shell_tool",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("command %q lacks %s", got, want)
+		}
+	}
+	if got := strings.Join(codexToolCommand(policy.Grant{}), " "); strings.Contains(got, "default_permissions") {
+		t.Errorf("no deny list, yet a profile: %q", got)
+	}
+}

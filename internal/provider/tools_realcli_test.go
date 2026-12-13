@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider/fakemodel"
 )
@@ -176,5 +178,64 @@ func TestCodexClientTools(t *testing.T) {
 				t.Errorf("the client's system prompt did not reach the model")
 			}
 		})
+	}
+}
+
+// TestCodexToolRunsKeepTheDenyList turns Codex's shell back on for a
+// client-tool Run, which agid never does, and has the model read Codex's
+// sign-in with it: the grant's deny list must hold in app-server mode as in
+// Agent mode, for any tool a newer Codex might add.
+func TestCodexToolRunsKeepTheDenyList(t *testing.T) {
+	bin := realCLI(t, "codex")
+	old := codexToolArgs
+	codexToolArgs = slices.DeleteFunc(slices.Clone(old), func(a string) bool { return a == "shell_tool" })
+	for i := 0; i+1 < len(codexToolArgs); i++ {
+		if codexToolArgs[i] == "--disable" && codexToolArgs[i+1] == "--disable" {
+			codexToolArgs = slices.Delete(codexToolArgs, i, i+1)
+		}
+	}
+	defer func() { codexToolArgs = old }()
+
+	data := homeTempDir(t)
+	t.Setenv("AGID_HOME", data)
+	cfg := config.Default()
+	cfg.Workspace = filepath.Join(data, "workspace")
+	codexDir := cfg.CodexSettingsDir()
+	os.MkdirAll(cfg.Workspace, 0o700)
+	os.WriteFile(filepath.Join(cfg.Workspace, "notes.txt"), []byte("RUN-FOLDER-OK"), 0o600)
+	const secret = "SIGN-IN-SECRET-5d2b"
+	fake := fakemodel.New(func(r fakemodel.Request) fakemodel.Reply {
+		if len(r.Results) > 0 {
+			return fakemodel.Reply{Text: "RESULT:" + strings.Join(r.Results, "|")}
+		}
+		if call, ok := shellCall(r.Tools, fmt.Sprintf("cat notes.txt; cat %q; echo END", filepath.Join(codexDir, "auth.json"))); ok {
+			return fakemodel.Reply{Calls: []fakemodel.Call{call}}
+		}
+		return fakemodel.Reply{Text: "no shell tool"}
+	})
+	defer fake.Close()
+	codexFakeHome(t, fake, codexDir)
+	os.WriteFile(filepath.Join(codexDir, "auth.json"), []byte(secret), 0o600)
+
+	grant, err := policy.New(cfg, data).Grant(cfg.Profiles["readonly"], "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant.Timeout = 2 * time.Minute
+	c := &Codex{Binary: bin, SettingsDir: codexDir, ExtraEnv: map[string]string{"FAKE_API_KEY": "fake"}}
+	tr, err := c.StartTools(Request{Prompt: "read", Grant: grant}, []Tool{weatherTool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, res, _ := runToolLoop(t, tr, 0)
+	t.Logf("reply: %s", res.Text)
+	if res.Text == "no shell tool" {
+		t.Fatal("Codex offered no shell tool the test knows")
+	}
+	if !strings.Contains(res.Text, "RUN-FOLDER-OK") || !strings.Contains(res.Text, "END") {
+		t.Errorf("the command did not run in the run folder: %s", res.Text)
+	}
+	if strings.Contains(res.Text, secret) {
+		t.Errorf("a client-tool Run read Codex's sign-in: %s", res.Text)
 	}
 }

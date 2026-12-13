@@ -274,10 +274,12 @@ func (s *Server) chatTools(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		return
 	}
 	preq := provider.Request{Model: model.Sub, Prompt: t.Prompt, System: system, ResumeID: t.ResumeID, Grant: t.Grant}
-	if model.Provider == provider.NameCodex {
+	if model.Provider == provider.NameCodex || model.Provider == provider.NameAntigravity {
 		// Each Codex turn with client tools starts a new thread (see
 		// Codex.StartTools), so it gets the whole conversation, and leaves
-		// no thread for a later turn to resume.
+		// no thread for a later turn to resume. Antigravity's tool turns
+		// run in a folder of their own, which may not find a conversation
+		// started elsewhere, so they do the same.
 		preq.ResumeID, preq.Prompt = "", foldHistory(convo)
 		t.dropNative = true
 	}

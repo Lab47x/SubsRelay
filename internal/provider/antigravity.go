@@ -20,10 +20,11 @@ const MinAntigravityVersion = "1.5.30"
 const antigravityAgent = "subsrelay"
 
 // Antigravity runs turns on Google's Antigravity CLI (`agy`) in headless
-// mode. Runs are chat only for now: SubsRelay's own agent with no tools, in
-// an empty workspace, so nothing in a run folder (its files, or the agents
-// and rules a folder can carry) reaches the model. Client tools come later,
-// through the same MCP bridge as Claude Code.
+// mode. Runs never get agy's own tools: SubsRelay's own agent has none, and
+// runs start in a folder of SubsRelay's, so nothing in a run folder (its
+// files, or the agents and rules a folder can carry) reaches the model. A
+// request with client tools gets them through the same MCP bridge as
+// Claude Code (see StartTools).
 //
 // agy keeps its sign-in in the system keyring under a fixed name, so a
 // sign-in of its own for SubsRelay needs a home folder of its own: runs and
@@ -96,9 +97,11 @@ func (a *Antigravity) prepare() ([]string, error) {
 		}
 	}
 	agent := "---\nname: " + antigravityAgent + "\n" +
-		"description: Answers requests that programs send through SubsRelay, with no tools.\n" +
+		"description: Answers requests that programs send through SubsRelay, with none of agy's own tools.\n" +
 		"tools: []\n---\n" +
-		"Answer the request from the conversation alone.\n"
+		"Answer the request. You may call only tools whose names start with " + antigravityToolPrefix + ". " +
+		"Never call any other tool, including list_resources, read_resource and manage_task. " +
+		"If you have no " + antigravityToolPrefix + " tools, answer from the conversation alone.\n"
 	path := filepath.Join(agentDir, "agent.md")
 	if b, err := os.ReadFile(path); err != nil || string(b) != agent {
 		if err := os.WriteFile(path, []byte(agent), 0o600); err != nil {
@@ -286,13 +289,18 @@ type agyResult struct {
 //
 // Runs never give the model agy's own tools, so a tool step means agy did
 // not keep to SubsRelay's agent: Line refuses it, in the main conversation
-// or a subagent's, and the run stops with that error.
+// or a subagent's, and the run stops with that error. The one exception is a
+// call to one of the client's tools in the main conversation.
 type AntigravityParser struct {
-	Emit     func(Event)
-	res      Result
-	streamed strings.Builder
-	final    *agyResult
-	refused  *Error
+	Emit func(Event)
+	// ClientTool, if set, gives the client's name for the tool a step
+	// calls, or "" when it is not one of the client's tools.
+	ClientTool func(string) string
+	res        Result
+	streamed   strings.Builder
+	tools      map[int]bool // client tool steps already reported
+	final      *agyResult
+	refused    *Error
 }
 
 func (p *AntigravityParser) Line(b []byte) error {
@@ -315,19 +323,14 @@ func (p *AntigravityParser) Line(b []byte) error {
 		if json.Unmarshal(payload, &s) != nil {
 			return nil
 		}
-		if s.StepType == "tool" {
-			name := s.ToolName
-			if name == "" && s.ToolInfo != nil {
-				name = s.ToolInfo.Name
-			}
-			p.refused = &Error{Type: "provider_error", Message: fmt.Sprintf(
-				"Antigravity offered the model a tool (%s), but SubsRelay runs it with none, so the run was stopped", name)}
-			return p.refused
-		}
 		if p.res.NativeID == "" {
 			p.res.NativeID = s.ConversationID
 		}
-		if s.ConversationID != "" && s.ConversationID != p.res.NativeID {
+		sub := s.ConversationID != "" && s.ConversationID != p.res.NativeID
+		if s.StepType == "tool" {
+			return p.toolStep(s, sub)
+		}
+		if sub {
 			return nil // a subagent's step
 		}
 		if s.StepType == "agent_response" && s.TextDelta != "" {
@@ -339,6 +342,33 @@ func (p *AntigravityParser) Line(b []byte) error {
 		if json.Unmarshal(payload, &r) == nil {
 			p.final = &r
 		}
+	}
+	return nil
+}
+
+// toolStep reports a step that calls one of the client's tools, in the
+// main conversation, once, and refuses every other tool step.
+func (p *AntigravityParser) toolStep(s agyStep, sub bool) error {
+	name := s.ToolName
+	if name == "" && s.ToolInfo != nil {
+		name = s.ToolInfo.Name
+	}
+	client := ""
+	if p.ClientTool != nil && !sub {
+		client = p.ClientTool(name)
+	}
+	if client == "" {
+		p.refused = &Error{Type: "provider_error", Message: fmt.Sprintf(
+			"Antigravity offered the model a tool (%s), but SubsRelay runs it with none of its own, so the run was stopped", name)}
+		return p.refused
+	}
+	if p.tools == nil {
+		p.tools = map[int]bool{}
+	}
+	if !p.tools[s.StepIndex] {
+		p.tools[s.StepIndex] = true
+		p.res.ToolCalls++
+		p.Emit(Event{Type: EventTool, Text: client})
 	}
 	return nil
 }

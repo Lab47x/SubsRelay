@@ -279,7 +279,8 @@ func TestAntigravityRunWithFakeCLI(t *testing.T) {
 		}
 	}
 	agent, err := os.ReadFile(filepath.Join(home, ".gemini", "config", "agents", "subsrelay", "agent.md"))
-	if err != nil || !strings.Contains(string(agent), "\ntools: []\n") || !strings.HasPrefix(string(agent), "---\nname: subsrelay\n") {
+	if err != nil || !strings.Contains(string(agent), "\ntools: []\n") || !strings.HasPrefix(string(agent), "---\nname: subsrelay\n") ||
+		!strings.Contains(string(agent), "only tools whose names start with mcp_subsrelay_") || !strings.Contains(string(agent), "manage_task") {
 		t.Fatalf("agent file %q %v", agent, err)
 	}
 	if runtime.GOOS != "windows" {

@@ -86,6 +86,7 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | --- | --- |
 | `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with its own tools in the working folder, or with your program's tools) |
 | `codex`, `codex/<model>` | Your Codex CLI (an agent with its own tools in the working folder, or with your program's tools) |
+| `antigravity`, `antigravity/<model>` | Your Antigravity CLI (`agy`) from Google, with client tools but none of agy's own; Linux and Windows only |
 | `chatgpt/<model>`, such as `chatgpt/gpt-5.5` | Your ChatGPT plan through Sign in with ChatGPT, plain chat with function calling |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 | `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
@@ -111,6 +112,20 @@ agid sources remove lab
 - Restart the server after adding or removing a source.
 - The default `readonly` and `workspace-write` profiles allow every model. `chat-only` allows only `openrouter/*` and `chatgpt/*`; add `"ollama/*"` (or your source's name) to its `models` to give such keys local models too.
 - In Docker, setup also looks on the host at `host.docker.internal` (the included `docker-compose.yml` maps that name on Linux too). Ollama listens only on 127.0.0.1 by default, which a container cannot reach; set `OLLAMA_HOST` to an address the container can reach, such as the Docker bridge (`172.17.0.1`). `0.0.0.0` works too, but also opens Ollama to your network without a password. For scripts, `AGID_PROVIDERS=ollama` (or `lmstudio`) adds a server setup finds, and `AGID_SOURCES=lab=http://10.0.0.5:8000/v1` adds any.
+
+### Antigravity
+
+Antigravity is Google's coding CLI, `agy`. SubsRelay runs it in headless mode as `antigravity` (the CLI's default model) or `antigravity/<model>` (a name from `agy models`). It is not offered on macOS yet.
+
+```sh
+agid login antigravity   # sign Antigravity in for SubsRelay; turns the provider on
+```
+
+- **None of agy's own tools.** Runs use SubsRelay's own Antigravity agent, which has none of agy's file, command or web tools, in a folder of SubsRelay's, so the model reads and changes nothing on your machine. A request with `tools` gets them as [client tools](#client-tools). If agy still reports a step with any other tool, in the run or a subagent, SubsRelay stops agy and the request fails; and it refuses an agy older than 1.5.30, the oldest checked with an agent that has no tools. Usage shows the tokens agy reports, at $0.
+- **Its own sign-in.** SubsRelay runs agy with its own home folder, `settings/antigravity` in the data folder, so its sign-in is apart from yours and your own Antigravity settings, agents and MCP servers stay out of API runs. The sign-in is kept in a file there, not in your system keyring. `agid login antigravity` shows a Google sign-in address for you to open in your own browser and asks for the code the page gives you; SubsRelay never lets agy open a browser itself.
+- **Signed-out runs never start.** Before every run SubsRelay asks `agy login --status`; a run without a sign-in gets a 503 telling you to run `agid login antigravity`, and no turn starts.
+- **macOS.** On a Mac, agy with its own home folder makes macOS ask about a missing login keychain, and a browser it starts inherits that home folder. Until there is a way without either, SubsRelay does not offer Antigravity on macOS.
+- **Updates.** SubsRelay's runs turn off agy's self-update; agy updates itself when you use it yourself.
 
 ### ChatGPT plan
 
@@ -149,7 +164,7 @@ Optional request headers for Claude Code and Codex models:
 
 **Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
 
-**Client tools.** A request to a Claude Code or Codex model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code reaches them through an MCP server inside AgenticID that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
+**Client tools.** A request to a Claude Code, Codex or Antigravity model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code and Antigravity reach them through an MCP server inside AgenticID that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
 
 - Only the key that started the Run can send its results; any other key gets 404, like an unknown session.
 - A Run waits for results for up to 30 minutes, or until its profile's time limit, and counts against the key's limit on Runs at once while it waits. A new user message in the same session ends a Run that is still waiting.
@@ -157,7 +172,8 @@ Optional request headers for Claude Code and Codex models:
 - Several calls in one model message come back together in one response.
 - `tool_choice: "none"` offers no tools; other `tool_choice` values act as `"auto"`, because the CLIs cannot force a call.
 - Codex starts a new thread for each turn with client tools, with the conversation folded in, because its app-server cannot add tools to an earlier thread. Its dynamic tools are experimental in Codex.
-- Needs Claude Code v2.1.322 or later, or Codex 0.167.0 or later.
+- Antigravity also starts a new conversation for each turn with client tools, with the conversation folded in. Each such Run gets a folder of its own under `settings/antigravity/runs`, holding the MCP server's address and the Run's secret (owner-only), which goes when the Run ends. Besides the request's tools, agy offers the model three of its own that no setting hides: `list_resources` and `read_resource`, which read MCP resources (SubsRelay's server has none), and `manage_task`.
+- Needs Claude Code v2.1.322 or later, Codex 0.167.0 or later, or Antigravity 1.5.30 or later.
 
 `temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
 
@@ -235,7 +251,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, `cli/` with SubsRelay's own copies of the CLIs, if any, `chatgpt/` with the Sign in with ChatGPT record (owner-only, refresh token included), and `settings/claude-code`, `settings/codex` and `settings/antigravity`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and the home folder for agy). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
@@ -243,6 +259,7 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 agid                      setup on first run, then a menu
 agid setup [--yes]        setup wizard
 agid login <cli>          sign claude-code or codex in for AgenticID
+agid login antigravity    sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
 agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server

@@ -217,7 +217,7 @@ func (p *Policy) private() []string {
 	// settings/ is already on the list; a custom folder anywhere else, even
 	// elsewhere in the data folder, is added.
 	root := RealPath(config.SettingsRoot(p.dataDir))
-	for _, d := range []string{p.cfg.ClaudeSettingsDir(), p.cfg.CodexSettingsDir()} {
+	for _, d := range []string{p.cfg.ClaudeSettingsDir(), p.cfg.CodexSettingsDir(), p.cfg.AntigravitySettingsDir()} {
 		if d = RealPath(d); !Within(d, root) {
 			out = append(out, d)
 		}

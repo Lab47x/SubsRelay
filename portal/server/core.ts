@@ -24,8 +24,19 @@ export type Env = {
   STRIPE_BETA_PORTAL_CONFIG: string
   MAIL_FROM: string
   RESEND_API_KEY: string
+  EMAIL?: SendEmail
   INSTALL_SH_URL?: string
   INSTALL_PS1_URL?: string
+}
+// The Cloudflare Email Service binding, used when Resend cannot send.
+export type SendEmail = {
+  send(message: {
+    from: string | { email: string; name: string }
+    to: string
+    subject: string
+    html: string
+    text: string
+  }): Promise<{ messageId: string }>
 }
 export type DB = Sql | TransactionSql
 export type Profile = {

@@ -19,4 +19,6 @@
     "MAIL_FROM": "SubsRelay <accounts@subsrelay.com>",
   },
   "triggers": { "crons": ["* * * * *"] },
+  // Cloudflare Email Service, used only when Resend cannot send. Keep the sender equal to MAIL_FROM's address.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["accounts@subsrelay.com"] }],
 }

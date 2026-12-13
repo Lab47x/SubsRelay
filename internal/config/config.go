@@ -6,6 +6,7 @@
 //	secret        random server secret used to hash API keys (0600)
 //	secrets.json  provider secrets AgenticID itself owns, such as the OpenRouter key (0600)
 //	state.db      SQLite: API keys, sessions, request log
+//	settings/     each Agent CLI's own settings folder and sign-in (0700)
 package config
 
 import (
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -53,6 +55,10 @@ type ClaudeConfig struct {
 	Models []string `toml:"models"`
 	// ExtraArgs are appended to every claude invocation.
 	ExtraArgs []string `toml:"extra_args,omitempty"`
+	// SettingsDir is the settings folder Claude Code runs with
+	// (CLAUDE_CONFIG_DIR), which holds its sign-in for AgenticID. Empty
+	// means AgenticID's own, settings/claude-code in the data folder.
+	SettingsDir string `toml:"settings_dir,omitempty"`
 }
 
 type CodexConfig struct {
@@ -61,6 +67,10 @@ type CodexConfig struct {
 	Auth      string   `toml:"auth"`
 	Models    []string `toml:"models"`
 	ExtraArgs []string `toml:"extra_args,omitempty"`
+	// SettingsDir is the settings folder Codex runs with (CODEX_HOME),
+	// which holds its sign-in for AgenticID. Empty means AgenticID's own,
+	// settings/codex in the data folder.
+	SettingsDir string `toml:"settings_dir,omitempty"`
 }
 
 type OpenRouterConfig struct {
@@ -175,10 +185,45 @@ func Home() string {
 
 func Path(name string) string { return filepath.Join(Home(), name) }
 
+// ExpandHome replaces a leading ~ (alone, or followed by a path separator)
+// with the user's home folder. Other paths are returned unchanged.
+func ExpandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !(runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`)) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	return filepath.Join(home, p[1:])
+}
+
+// SettingsRoot is the folder in the data folder dir that holds AgenticID's
+// own settings folder for each Agent CLI.
+func SettingsRoot(dir string) string { return filepath.Join(dir, "settings") }
+
+// ClaudeSettingsDir is the settings folder Claude Code runs with.
+func (c *Config) ClaudeSettingsDir() string {
+	return settingsDir(c.Claude.SettingsDir, "claude-code")
+}
+
+// CodexSettingsDir is the settings folder Codex runs with.
+func (c *Config) CodexSettingsDir() string {
+	return settingsDir(c.Codex.SettingsDir, "codex")
+}
+
+func settingsDir(set, name string) string {
+	if set = strings.TrimSpace(set); set != "" {
+		return ExpandHome(set)
+	}
+	return filepath.Join(SettingsRoot(Home()), name)
+}
+
 // PrivatePaths lists the files and folders in the data folder dir that agent
 // runs must not read: settings, secrets, the key-hashing secret, their
-// temporary copies, the database (with SQLite's WAL and journal files) and
-// service logs. The workspace folder is not in the list, so the default
+// temporary copies, the database (with SQLite's WAL and journal files),
+// service logs, and the Agent CLIs' own settings folders with their
+// sign-ins. The workspace folder is not in the list, so the default
 // workspace inside the data folder keeps working.
 func PrivatePaths(dir string) []string {
 	var out []string
@@ -186,7 +231,7 @@ func PrivatePaths(dir string) []string {
 		"config.toml", "secret", "secrets.json",
 		"config.toml.tmp", "secret.tmp", "secrets.json.tmp", // writeFileAtomic's temp copies
 		"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
-		"logs",
+		"logs", "settings",
 	} {
 		out = append(out, filepath.Join(dir, n))
 	}

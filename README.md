@@ -6,6 +6,7 @@ AgenticID (`agid`) is a single Go binary that runs on your machine, server or Do
 
 - **At least one provider is required**: Claude Code (your Claude plan), Codex (your ChatGPT plan) or OpenRouter (API key). The others are optional.
 - **Your sign-ins stay with the CLIs.** AgenticID runs the unmodified `claude` and `codex` binaries, which use their own login. It never reads or stores their tokens.
+- **AgenticID signs each CLI in separately from you.** It runs Claude Code and Codex with settings folders of its own, so your personal settings, instructions, hooks, MCP servers and history stay out of API runs, and signing out of your own CLI does not break AgenticID.
 - **Single-user by design.** Each person runs their own copy with their own accounts, for their own programs. Do not share keys with other people: Claude and ChatGPT plans are for individual use.
 
 ## Install
@@ -34,7 +35,7 @@ The first run opens a guided setup in the terminal:
 1. Detects Claude Code and Codex and whether each is signed in.
 2. Lets you pick providers (at least one).
 3. Offers to install anything missing with the **official installer**, after showing the command.
-4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`). On a server with no browser it uses the copy-the-link and device-code flows.
+4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to AgenticID's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
 6. Sends a test prompt to each provider.
 7. Asks for a working folder, who can reach the API, and an optional dashboard password.
@@ -42,6 +43,8 @@ The first run opens a guided setup in the terminal:
 9. Offers to run AgenticID in the background at login (systemd user unit, launchd agent, or Windows logon task).
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
+
+To sign a CLI in again, or for the first time in a container, run `agid login claude-code` or `agid login codex`.
 
 For scripts and containers, `agid setup --yes` runs without prompts and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`.
 
@@ -62,8 +65,8 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 
 | Model id | Runs on |
 | --- | --- |
-| `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with tools, in the working folder) |
-| `codex`, `codex/<model>` | Your Codex CLI (an agent with tools, in the working folder) |
+| `claude-code`, `claude-code/opus`, `claude-code/sonnet`, `claude-code/haiku` | Your Claude Code CLI (an agent with its own tools in the working folder, or with your program's tools) |
+| `codex`, `codex/<model>` | Your Codex CLI (an agent with its own tools in the working folder, or with your program's tools) |
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 | `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
 
@@ -110,7 +113,17 @@ Optional request headers for Claude Code and Codex models:
 
 **Sessions.** Chat Completions is stateless, but agent sessions are not. When a client resends the whole conversation (like n8n's memory nodes), AgenticID recognises the earlier messages and resumes the same Claude Code or Codex session, sending only the new message. Otherwise it starts a new session and folds the history into the prompt. A recognised conversation whose session runs in another folder than `X-Agid-Cwd` asks for, or in a folder the key's profile no longer allows, also starts a new session. A session is saved only after its first turn succeeds, and one session runs one turn at a time: a second turn waits up to 30 seconds, then gets 409 `session_busy`.
 
-**Not supported for agent models:** client-defined `tools` (the agents use their own tools; use an `openrouter/*` model for function calling). `temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
+**Client tools.** A request to a Claude Code or Codex model that carries `tools` (OpenAI function tools) works like function calling on any other model, so agent frameworks such as OpenCode, Hermes or n8n's AI Agent can use these models with their own tools. For that Run, the CLI's own tools (files, commands, web) are switched off and only the request's tools are offered: Claude Code reaches them through an MCP server inside AgenticID that answers only that Run, Codex through its app-server's dynamic tools. When the model calls a tool, the response ends with `finish_reason: "tool_calls"` and the calls, and the CLI waits. Send the tools' results the usual way (the assistant message with `tool_calls`, then one `tool` message per call) and the same CLI carries on from where it stopped.
+
+- Only the key that started the Run can send its results; any other key gets 404, like an unknown session.
+- A Run waits for results for up to 30 minutes, or until its profile's time limit, and counts against the key's limit on Runs at once while it waits. A new user message in the same session ends a Run that is still waiting.
+- If the results arrive after the Run has ended (or after AgenticID restarted), a new session starts with the whole conversation folded into the prompt.
+- Several calls in one model message come back together in one response.
+- `tool_choice: "none"` offers no tools; other `tool_choice` values act as `"auto"`, because the CLIs cannot force a call.
+- Codex starts a new thread for each turn with client tools, with the conversation folded in, because its app-server cannot add tools to an earlier thread. Its dynamic tools are experimental in Codex.
+- Needs Claude Code v2.1.322 or later, or Codex 0.167.0 or later.
+
+`temperature` and `max_tokens` are passed to OpenRouter and ignored by the CLIs.
 
 ## API keys and profiles
 
@@ -154,7 +167,7 @@ docker compose exec -it agenticid agid setup   # installs the CLIs into the volu
 docker compose restart agenticid
 ```
 
-- The `/data` volume holds AgenticID's config, keys and usage log, plus the Claude Code and Codex installs and their sign-ins.
+- The `/data` volume holds AgenticID's config, keys and usage log, plus the Claude Code and Codex installs and their sign-ins (in `/data/.agenticid/settings`). Sign in with `docker compose exec -it agenticid agid login claude-code` (or `codex`).
 - Mount the folders agents may work in at `/workspaces`.
 - The port is published on the host's `127.0.0.1` only. Other containers on the same network can use `http://agenticid:8787/v1`.
 
@@ -166,7 +179,7 @@ agid service status
 agid service uninstall
 ```
 
-The service runs as your user, because the CLIs keep their sign-ins in your profile.
+The service runs as your user, because the CLIs keep their sign-ins in your profile (on macOS, Claude Code keeps AgenticID's sign-in in your login keychain).
 
 ## Security
 
@@ -174,17 +187,18 @@ The service runs as your user, because the CLIs keep their sign-ins in your prof
 - On a loopback address, requests must use `127.0.0.1`, `localhost`, `[::1]` or `host.docker.internal` with the server's port in the `Host` header; anything else gets 421. This stops web pages from reaching the server through DNS rebinding.
 - Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`; a profile with no tools gets none) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool; `agid doctor` and `agid serve` warn about such profiles.
 - A run folder that is AgenticID's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there. `agid setup`, `agid doctor` and `agid serve` check the workspace and every profile's folders, and the server will not start while one of them is refused. The default workspace inside the data folder is fine.
-- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, and `logs`), so API keys and the server secret stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models. A profile with `codex_sandbox = "danger-full-access"` runs without that deny list, and `agid doctor` warns about it.
+- Codex runs in its `read-only` or `workspace-write` sandbox, which limits writes and network but lets commands read any file your user can read. AgenticID adds a Codex permissions profile that denies reads of its private files in the data folder (`config.toml`, `secret`, `secrets.json` and their `.tmp` copies, `state.db` with its WAL and journal files, `logs`, and the CLIs' settings folders in `settings`, apart from the helper folders Codex's own commands use), so API keys, the server secret and AgenticID's CLI sign-ins and run history stay out of reach. That profile wins over any `sandbox_mode` in your Codex `config.toml` or a folder's `.codex/config.toml`. Other files, such as `~/.ssh` or other tools' sign-ins, are still readable by Codex runs; keep that in mind before giving a key Codex models. A profile with `codex_sandbox = "danger-full-access"` runs without that deny list, and `agid doctor` warns about it.
 - A session keeps the folder it started in, and every turn checks that folder against the key's profile as it is now.
 - Child processes get a minimal environment; AgenticID's own secrets are not passed to them.
 - Workflow input (emails, web pages) can carry prompt injection. Keep keys used by automations on `readonly` unless they need to write.
-- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), and `state.db`.
+- Data lives in `~/.agenticid` (or `$AGID_HOME`): `config.toml`, `secret` and `secrets.json` (owner-only), `state.db`, and `settings/claude-code` and `settings/codex`, the settings folders AgenticID runs each CLI with (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`). No run folder may be or hold one of them. To share your own CLI settings with AgenticID instead, set `settings_dir` under `[claude]` or `[codex]` in `config.toml` (for example `settings_dir = "~/.claude"`); your personal hooks, instructions and MCP servers then apply to API runs too.
 
 ## Commands
 
 ```
 agid                      setup on first run, then a menu
 agid setup [--yes]        setup wizard
+agid login <cli>          sign claude-code or codex in for AgenticID
 agid doctor               check installs, sign-ins and the server
 agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link

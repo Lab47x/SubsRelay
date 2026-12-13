@@ -182,9 +182,12 @@ func TestAntigravityRunWithFakeCLI(t *testing.T) {
 	}
 	b, _ := os.ReadFile(record)
 	rec := string(b)
+	// The shell prints the folder with symlinks resolved (/private/var on
+	// macOS).
+	workspace, _ := filepath.EvalSymlinks(filepath.Join(home, "workspace"))
 	for _, want := range []string{
 		"ARGS -p  --input-format stream-json --output-format stream-json --agent subsrelay --model gemini-4-hydrogen-low\n",
-		"PWD " + filepath.Join(home, "workspace") + "\n",
+		"PWD " + workspace + "\n",
 		"ENV HOME=" + home + "\n",
 		"ENV AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1\n",
 		`"content":"the prompt"`,

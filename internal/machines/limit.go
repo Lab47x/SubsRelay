@@ -1,6 +1,7 @@
 package machines
 
 import (
+	"net"
 	"sync"
 	"time"
 )
@@ -31,4 +32,18 @@ func (l *limiter) allow(addr string, now time.Time) bool {
 	}
 	l.counts[addr]++
 	return true
+}
+
+// limitKey is what the limiter counts an address as: an IPv4 address on its own, and an IPv6
+// address by its /64, the block that one host or home network is usually given. Counting IPv6
+// addresses one by one would let a single host open links without limit.
+func limitKey(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return addr
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }

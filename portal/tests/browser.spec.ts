@@ -26,8 +26,11 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   expect(await page.locator('.circuit').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
   await page.getByLabel('Pause animation').click()
   await expect(page.getByLabel('Play animation')).toBeVisible()
+  // The installer can't change the terminal's PATH on macOS and Linux, so the first run uses the full path.
+  await expect(page.locator('.console')).toContainText('~/.local/bin/agid')
   await page.getByText('Windows', { exact: true }).click()
   await expect(page.locator('.console')).toContainText('install.ps1')
+  await expect(page.locator('.console')).not.toContainText('~/.local/bin')
   // The key example matches the app: a key gets a profile, whose limit is per hour.
   await page.getByRole('button', { name: /Create an API key/ }).click()
   await expect(page.locator('#example')).toContainText('60 per hour')

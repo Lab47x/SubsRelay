@@ -124,6 +124,9 @@ export function Installer() {
   const command = win
     ? 'irm https://subsrelay.com/install.ps1 | iex'
     : 'curl -fsSL https://subsrelay.com/install.sh | sh'
+  // install.sh runs in its own shell, so it can't put ~/.local/bin on this terminal's PATH. The full
+  // path works straight away; install.ps1 runs in the PowerShell session itself, so plain agid works.
+  const start = win ? 'agid' : '~/.local/bin/agid'
   return (
     <div className="console">
       {unpublished && (
@@ -147,9 +150,10 @@ export function Installer() {
       </div>
       <div className="codeblock">
         <code>
-          <span>{win ? 'PS> ' : '$ '}</span>agid
+          <span>{win ? 'PS> ' : '$ '}</span>
+          {start}
         </code>
-        <CopyButton value="agid" />
+        <CopyButton value={start} />
       </div>
     </div>
   )
@@ -641,7 +645,8 @@ function Docs({ install = false }: { install?: boolean }) {
         <p>
           Choose your operating system. Review the <a href="/install.sh">shell installer</a> or{' '}
           <a href="/install.ps1">PowerShell installer</a> before running it. Then start the SubsRelay app with{' '}
-          <code>agid</code>.
+          <code>agid</code>. On macOS and Linux, use its full path, <code>~/.local/bin/agid</code>, until that
+          folder is on your PATH; the installer prints the line that adds it.
         </p>
         <Installer />
         <p>

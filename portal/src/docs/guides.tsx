@@ -1,6 +1,6 @@
 // Build with the API: models and runs, sessions, tool calling, keys and profiles, reaching SubsRelay
 // from elsewhere, the API reference and errors.
-import { cloudOpen } from '../shared'
+import { cloudOpen, dockerImage } from '../shared'
 import { web } from '../ui'
 import { base } from './getstarted'
 import { NetworkMap, RequestPath } from './Diagram'
@@ -542,12 +542,14 @@ export function Network() {
               <code>{base}</code>
             </td>
           </tr>
-          <tr>
-            <td>In the same Compose project as SubsRelay’s container</td>
-            <td>
-              <code>http://agenticid:8787/v1</code>
-            </td>
-          </tr>
+          {dockerImage && (
+            <tr>
+              <td>In the same Compose project as SubsRelay’s container</td>
+              <td>
+                <code>http://agenticid:8787/v1</code>
+              </td>
+            </tr>
+          )}
           <tr>
             <td>On another computer on your network</td>
             <td>
@@ -563,14 +565,16 @@ export function Network() {
       <H2 id="docker">Apps in Docker</H2>
       <p>
         On Docker Desktop, <code>host.docker.internal</code> reaches SubsRelay on the host, and SubsRelay
-        accepts that name. On Linux, a container can’t reach the host’s <code>127.0.0.1</code>. Either run the
-        app with host networking, so it uses <code>{base}</code>:
+        accepts that name. On Linux, a container can’t reach the host’s <code>127.0.0.1</code>.{' '}
+        {dockerImage ? 'Either run' : 'Run'} the app with host networking, so it uses <code>{base}</code>:
       </p>
       <Code code="docker run --network host …" />
-      <p>
-        or run SubsRelay itself in Docker, in the same Compose project as your app (see{' '}
-        <a href="/install#docker">Install with Docker</a>), and use <code>http://agenticid:8787/v1</code>.
-      </p>
+      {dockerImage && (
+        <p>
+          or run SubsRelay itself in Docker, in the same Compose project as your app (see{' '}
+          <a href="/install#docker">Install with Docker</a>), and use <code>http://agenticid:8787/v1</code>.
+        </p>
+      )}
       <H2 id="lan">Other computers on your network</H2>
       <Steps>
         <Step title="Get a certificate">

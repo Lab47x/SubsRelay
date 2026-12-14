@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Claude, Gemini, N8n, OpenAI, OpenCode, Ollama } from '../Flow'
-import { cloudOpen } from '../shared'
+import { cloudOpen, dockerImage } from '../shared'
 
 const models: [ReactNode, string, string][] = [
   [<Claude />, 'Claude', 'Claude Code'],
@@ -159,9 +159,14 @@ export function NetworkMap() {
         </div>
       </div>
       <figcaption>
-        Each app uses the address for where it runs, followed by <code>/v1</code>. On Linux, an app in
-        SubsRelay’s own Compose project can use <code>agenticid:8787</code> instead. Other computers need TLS
-        and SubsRelay listening on the network; cloud services need SubsRelay Cloud.
+        Each app uses the address for where it runs, followed by <code>/v1</code>.{' '}
+        {dockerImage && (
+          <>
+            On Linux, an app in SubsRelay’s own Compose project can use <code>agenticid:8787</code>{' '}
+            instead.{' '}
+          </>
+        )}
+        Other computers need TLS and SubsRelay listening on the network; cloud services need SubsRelay Cloud.
       </figcaption>
     </figure>
   )

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { GithubMark, GoogleMark } from './Flow'
 import { request, preview, type Input } from './client'
-import { nameError, planNames, type Plan } from './shared'
+import { nameError, planNames, type Plan, type Provider } from './shared'
 import { Alert, Brand, clearSignedIn, web } from './ui'
 
 export function useAction() {
@@ -83,7 +83,7 @@ export function destination(path: string) {
   const next = query().get('next')
   return next && /^\/(machines|device|billing|security|cloud)(\?[^#]*)?$/.test(next) ? next : '/machines'
 }
-export function Entry({ path }: { path: string }) {
+export function Entry({ path, providers }: { path: string; providers: Provider[] }) {
   const [signup, setSignup] = useState(path === '/sign-up')
   const [sent, setSent] = useState(false)
   const [name, setName] = useState('')
@@ -180,15 +180,19 @@ export function Entry({ path }: { path: string }) {
           </button>
         </div>
       )}
-      {!forgot && !reset && (
+      {!forgot && !reset && providers.length > 0 && (
         <>
           <div className="social">
-            <button type="button" disabled={action.busy} className="button" onClick={() => auth('google')}>
-              <GoogleMark /> Google
-            </button>
-            <button type="button" disabled={action.busy} className="button" onClick={() => auth('github')}>
-              <GithubMark /> GitHub
-            </button>
+            {providers.includes('google') && (
+              <button type="button" disabled={action.busy} className="button" onClick={() => auth('google')}>
+                <GoogleMark /> Google
+              </button>
+            )}
+            {providers.includes('github') && (
+              <button type="button" disabled={action.busy} className="button" onClick={() => auth('github')}>
+                <GithubMark /> GitHub
+              </button>
+            )}
           </div>
           <div className="divider">or continue with email</div>
         </>

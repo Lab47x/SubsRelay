@@ -8,6 +8,16 @@ import { constantTimeEqual, symmetricEncrypt, symmetricDecrypt } from 'better-au
 import * as schema from './schema'
 import { reject, type Env, type DB, type Identity, type Profile } from './core'
 import { deliver, template } from './mail'
+import type { Provider } from '../src/shared'
+
+// The social sign-ins with both a client ID and secret set. The sign-in page shows only these, and
+// the API refuses the others, so an unset provider never shows a button that fails.
+export function socialProviders(env: Env): Provider[] {
+  const set: Provider[] = []
+  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) set.push('google')
+  if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) set.push('github')
+  return set
+}
 
 export function auth(env: Env, sql: Sql) {
   return createAuth(env, drizzle(sql, { schema }))
@@ -50,11 +60,11 @@ export function createAuth(env: Env, database: Parameters<typeof drizzleAdapter>
       },
     },
     socialProviders: {
-      ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
-        ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+      ...(socialProviders(env).includes('google')
+        ? { google: { clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET! } }
         : {}),
-      ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
-        ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
+      ...(socialProviders(env).includes('github')
+        ? { github: { clientId: env.GITHUB_CLIENT_ID!, clientSecret: env.GITHUB_CLIENT_SECRET! } }
         : {}),
     },
     // The portal needs only the identity of its own OAuth login, never model credentials.

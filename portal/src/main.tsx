@@ -14,7 +14,7 @@ if (isPage(path)) {
   else createRoot(root).render(page)
 } else if (accountPaths.includes(path)) {
   document.title = 'Customer portal · SubsRelay'
-  import('./Portal').then(({ Portal }) => createRoot(root).render(<Portal path={path} />))
+  import('./Portal').then(({ PortalApp }) => createRoot(root).render(<PortalApp />))
 } else {
   createRoot(root).render(
     <main className="narrow centered page stack">

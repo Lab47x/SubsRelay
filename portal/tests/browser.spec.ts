@@ -73,6 +73,22 @@ test('docs: every page is in the menu, which opens on a phone, filters and marks
   const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
   expect(right).toBeLessThanOrEqual(page.viewportSize()!.width)
 })
+test('docs: the sidebar shows the page you are on, and wide tables stay inside the page', async ({
+  page,
+}) => {
+  await page.goto('/docs/troubleshooting')
+  const nav = page.getByRole('navigation', { name: 'Documentation' })
+  const current = nav.getByRole('link', { name: 'Troubleshooting' })
+  const menu = page.getByRole('button', { name: /Docs menu/ })
+  // On a desktop the sidebar scrolls on its own, so the last page must be scrolled into view.
+  if (!(await menu.isVisible())) await expect(current).toBeInViewport()
+  await expect(page.locator('#docs-nav a[aria-current="page"]')).toHaveText('Troubleshooting')
+  await page.goto('/docs/cli')
+  const width = page.viewportSize()!.width
+  const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
+  expect(right).toBeLessThanOrEqual(width)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+})
 test('docs: code tabs remember the choice across the page, and old links still land', async ({ page }) => {
   await page.goto('/docs/quickstart')
   await page.getByRole('tab', { name: 'Python' }).first().click()

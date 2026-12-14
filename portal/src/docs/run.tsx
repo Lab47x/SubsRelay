@@ -1,0 +1,486 @@
+// Run SubsRelay: the local dashboard, the background service and the command reference.
+import { Gauge, KeyRound, Server } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Callout, Card, Cards, Code, H2, Step, Steps, Terminal } from './kit'
+
+export function Dashboard() {
+  return (
+    <>
+      <p className="lede">
+        The dashboard runs inside SubsRelay on your computer. It shows what your apps sent, what failed and
+        how long it took, and it manages your API keys. Nothing in it leaves your computer.
+      </p>
+      <H2 id="open">Open it</H2>
+      <p>
+        With the server running, ask for a sign-in link. It opens your browser and works once, within 10
+        minutes:
+      </p>
+      <Terminal
+        lines={[
+          { cmd: 'agid dashboard' },
+          { out: 'Open this link within 10 minutes to sign in to the dashboard (it works once):' },
+          { out: '  http://127.0.0.1:8787/dashboard/login?token=…' },
+        ]}
+      />
+      <p>
+        If you set a dashboard password during setup, you can also go to{' '}
+        <code>http://127.0.0.1:8787/dashboard/</code> and sign in with it. A sign-in lasts 12 hours.
+      </p>
+      <Callout kind="note" title="Too many wrong passwords">
+        <p>
+          After 5 wrong passwords in 15 minutes, password sign-in pauses. A link from{' '}
+          <code>agid dashboard</code> always works, so you can’t lock yourself out.
+        </p>
+      </Callout>
+      <H2 id="pages">What’s in it</H2>
+      <table>
+        <thead>
+          <tr>
+            <th>Page</th>
+            <th>What it shows</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <strong>Overview</strong>
+            </td>
+            <td>
+              Requests, tokens, estimated cost, error rate, latency and time to first token, with requests and
+              tokens per day. Pick Today, 7, 30 or 90 days at the top. When the computer is linked, the first
+              tile shows your plan.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Usage</strong>
+            </td>
+            <td>The same numbers split by API key and by model.</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Logs</strong>
+            </td>
+            <td>
+              Each request with its key, model, status, time and tokens. Filter by provider, model or errors.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <strong>API keys</strong>
+            </td>
+            <td>
+              Create keys, and rotate, disable, enable, revoke or change the scope of the ones you have.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Providers</strong>
+            </td>
+            <td>Whether each provider is installed and signed in, and every model your keys can call.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        <strong>Estimated cost</strong> is what the same tokens would cost on each provider’s pay-as-you-go
+        API. Your plans aren’t billed per token, so it’s a guide to the value you get, not a bill.
+      </p>
+      <H2 id="create-key">Create a key in the dashboard</H2>
+      <Steps>
+        <Step title="Open API keys">
+          <p>Pick a name you’ll recognise later, such as the app that will use it.</p>
+        </Step>
+        <Step title="Choose a profile, an expiry and a scope">
+          <p>
+            The profile decides which models and tools the key gets. <strong>Local</strong> keys work only on
+            this computer. See <a href="/docs/keys">Keys and profiles</a>.
+          </p>
+        </Step>
+        <Step title="Copy the key">
+          <p>It’s shown once. If you lose it, rotate the key to get a new one.</p>
+        </Step>
+      </Steps>
+      <H2 id="cli">Things you do from the terminal</H2>
+      <p>The dashboard doesn’t change providers or settings. Use the command line for those:</p>
+      <ul>
+        <li>
+          <code>agid providers</code> adds, signs in to or removes providers.
+        </li>
+        <li>
+          <code>agid sources find</code> and <code>agid sources add</code> add local model sources.
+        </li>
+        <li>
+          Profiles live in <code>config.toml</code> in the data folder.
+        </li>
+      </ul>
+      <Callout kind="warning" title="Requests are refused">
+        <p>
+          If the Overview shows this notice, the computer isn’t linked to your account any more. The notice
+          says why. Run <code>agid link</code> to link it again, or see{' '}
+          <a href="/docs/account">Link your computer</a>.
+        </p>
+      </Callout>
+    </>
+  )
+}
+
+const restart: Record<string, string> = {
+  macOS: 'launchctl kickstart -k gui/$(id -u)/dev.agenticid',
+  Linux: 'systemctl --user restart agenticid',
+  Windows: 'schtasks /End /TN AgenticID\nschtasks /Run /TN AgenticID',
+}
+
+export function Service() {
+  return (
+    <>
+      <p className="lede">
+        Run SubsRelay in the background so your apps can reach it whenever you’re logged in, without a
+        terminal window open.
+      </p>
+      <H2 id="install">Turn it on</H2>
+      <p>Setup offers this at the end. To turn it on later:</p>
+      <Terminal
+        lines={[
+          { cmd: 'agid service install' },
+          { out: 'SubsRelay will now run in the background and start when you log in.' },
+        ]}
+      />
+      <p>
+        It runs as you, not as an administrator, so it uses the same Claude Code and Codex sign-ins you do. If{' '}
+        <code>agid serve</code> is already running in a terminal, stop it first: both want port 8787.
+      </p>
+      <H2 id="how">How it runs on each system</H2>
+      <table>
+        <thead>
+          <tr>
+            <th>System</th>
+            <th>What SubsRelay sets up</th>
+            <th>Logs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>macOS</td>
+            <td>
+              A launch agent, <code className="nowrap">~/Library/LaunchAgents/dev.agenticid.plist</code>,
+              restarted if it stops
+            </td>
+            <td>
+              <code className="nowrap">~/.agenticid/logs/agid.log</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Linux</td>
+            <td>
+              A systemd user service, <code>agenticid</code>, kept running after you log out
+            </td>
+            <td>
+              <code className="nowrap">journalctl --user -u agenticid</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Windows</td>
+            <td>
+              A scheduled task, <code>AgenticID</code>, that starts when you sign in to Windows
+            </td>
+            <td>
+              <code>agid logs</code> and the dashboard
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Request logs are in <code>agid logs</code> and the dashboard on every system. The logs above are the
+        server’s own messages, useful when it won’t start.
+      </p>
+      <H2 id="status">Check it</H2>
+      <Code code="agid service status" />
+      <p>
+        This prints what your system says about the service. <code>agid doctor</code> checks the rest:
+        installs, sign-ins, settings and your plan.
+      </p>
+      <H2 id="restart">Restart after a change</H2>
+      <p>
+        Adding or removing a provider or a local model source, and editing <code>config.toml</code>, take
+        effect when the server restarts. New keys and linking your computer don’t need a restart.
+      </p>
+      {Object.entries(restart).map(([os, code]) => (
+        <Code key={os} title={os} lang={os === 'Windows' ? 'powershell' : 'sh'} code={code} />
+      ))}
+      <H2 id="uninstall">Turn it off</H2>
+      <Terminal lines={[{ cmd: 'agid service uninstall' }, { out: 'Background service removed.' }]} />
+      <p>This stops the server and removes what install set up. Your keys and settings stay.</p>
+      <Callout kind="note" title="In Docker">
+        <p>
+          The container runs <code>agid serve</code> as its main process, so setup skips the service. Use your
+          container’s restart policy instead. See <a href="/install#docker">Install</a>.
+        </p>
+      </Callout>
+    </>
+  )
+}
+
+// A command that wraps only between words, so an option such as --expires never splits.
+function Command({ text }: { text: string }) {
+  const words = text.split(' ')
+  return (
+    <code className="command">
+      {words.map((word, i) => (
+        <span key={i}>
+          <span className="nowrap">{word}</span>
+          {i < words.length - 1 && ' '}
+        </span>
+      ))}
+    </code>
+  )
+}
+
+type Row = [command: string, what: ReactNode]
+const commands: { id: string; title: string; rows: Row[] }[] = [
+  {
+    id: 'setup',
+    title: 'Set up and providers',
+    rows: [
+      ['agid', 'Setup on first run. Afterwards, a menu of common tasks.'],
+      [
+        'agid setup [--yes]',
+        <>
+          Run the setup wizard again. <code>--yes</code> runs without questions and reads the{' '}
+          <a href="#environment">environment variables</a> below.
+        </>,
+      ],
+      ['agid providers', 'Add, sign in to or remove providers. The same wizard as setup.'],
+      ['agid login claude-code | codex', 'Sign the CLI in for SubsRelay, in its own settings folder.'],
+      ['agid login antigravity', 'Sign Antigravity in for SubsRelay and turn it on (Linux and Windows).'],
+      ['agid login chatgpt', 'Sign in with ChatGPT to use your ChatGPT plan as chatgpt/<model>.'],
+      ['agid logout chatgpt', 'Sign out of ChatGPT and turn it off.'],
+      ['agid doctor', 'Check installs, sign-ins, settings and your plan.'],
+    ],
+  },
+  {
+    id: 'account',
+    title: 'Account',
+    rows: [
+      [
+        'agid link [--name N]',
+        'Link this computer to your SubsRelay account. Opens the browser. The name defaults to the computer’s.',
+      ],
+      ['agid unlink', 'Remove this computer from your account.'],
+    ],
+  },
+  {
+    id: 'server',
+    title: 'Server and dashboard',
+    rows: [
+      [
+        'agid serve',
+        'Start the API server in this terminal, on 127.0.0.1:8787 unless setup chose another address.',
+      ],
+      [
+        'agid serve --listen host:port',
+        'Listen on another address. Addresses other than localhost need TLS.',
+      ],
+      ['agid serve --json-logs', 'Write the server’s log lines as JSON.'],
+      ['agid dashboard', 'Print a one-time sign-in link for the dashboard and open it.'],
+      [
+        'agid service install | status | uninstall',
+        'Run the server in the background. See Background service.',
+      ],
+    ],
+  },
+  {
+    id: 'keys',
+    title: 'Keys and profiles',
+    rows: [
+      [
+        'agid keys create --name N [--profile P] [--expires 90d] [--global]',
+        'Create a key. The profile defaults to readonly; keys never expire unless you say.',
+      ],
+      ['agid keys list', 'List keys with their profile, scope, last use and status.'],
+      ['agid keys rotate <id>', 'Issue a new key with the same settings and revoke the old one.'],
+      ['agid keys disable <id> | enable <id>', 'Refuse a key for a while, then allow it again.'],
+      ['agid keys revoke <id>', 'Revoke a key for good.'],
+      ['agid keys scope <id> local | global', 'Choose whether a key also works through Cloud.'],
+      ['agid profiles', 'List profiles with their models, permissions and limits.'],
+    ],
+  },
+  {
+    id: 'sources',
+    title: 'Local models and CLIs',
+    rows: [
+      ['agid sources', 'List local model sources such as Ollama or LM Studio.'],
+      [
+        'agid sources find [--yes]',
+        'Look for Ollama and LM Studio on this computer and add the ones you pick (--yes adds all).',
+      ],
+      [
+        'agid sources add <name> <url> [--models a,b] [--key-stdin]',
+        'Add a source by URL. --key-stdin reads its API key from standard input.',
+      ],
+      ['agid sources remove <name>', 'Remove a source.'],
+      ['agid cli', 'Show which Claude Code and Codex each provider runs.'],
+      [
+        'agid cli install claude-code | codex [--version X]',
+        'Install SubsRelay’s own copy, kept apart from yours and updated daily while the server runs.',
+      ],
+      ['agid cli update [name] | remove <name>', 'Update or remove SubsRelay’s copies.'],
+    ],
+  },
+  {
+    id: 'activity',
+    title: 'Sessions and logs',
+    rows: [
+      ['agid sessions', 'List conversations SubsRelay is keeping, with their key, model and folder.'],
+      ['agid sessions end <id>', 'End a session so its next request starts fresh.'],
+      ['agid logs [--limit 50] [--errors]', 'Show recent requests, or only the ones that failed.'],
+      ['agid version', 'Print the version.'],
+    ],
+  },
+]
+
+const environment: [name: string, what: string][] = [
+  ['AGID_HOME', 'Data folder. Default ~/.agenticid. Works with every command.'],
+  [
+    'AGID_PROVIDERS',
+    'Comma-separated: claude-code, codex, antigravity, chatgpt, openrouter, ollama, lmstudio. Default: Claude Code and Codex, plus OpenRouter and ChatGPT when set up.',
+  ],
+  ['AGID_INSTALL', 'Set to 1 to install SubsRelay’s own Claude Code or Codex when missing or too old.'],
+  ['AGID_WORKSPACE', 'Folder agents run in by default.'],
+  ['AGID_OPENROUTER_KEY', 'OpenRouter API key.'],
+  ['AGID_OPENROUTER_MODELS', 'Comma-separated OpenRouter model IDs to offer.'],
+  ['AGID_SOURCES', 'Comma-separated name=url local model sources.'],
+  ['AGID_LISTEN', 'Listen address, such as 0.0.0.0:8787 in Docker.'],
+  ['AGID_DASHBOARD_PASSWORD', 'Dashboard password.'],
+  ['AGID_FIRST_KEY_NAME', 'Create a first key with this name and print it.'],
+  ['AGID_FIRST_KEY_PROFILE', 'Profile for that key. Default readonly.'],
+]
+
+export function Cli() {
+  return (
+    <>
+      <p className="lede">
+        Every command the SubsRelay app has. Run <code>agid --help</code> for the same list in your terminal.
+      </p>
+      <Cards columns={3}>
+        <Card href="#keys" title="Keys" icon={<KeyRound />}>
+          Create, rotate and revoke API keys.
+        </Card>
+        <Card href="#server" title="Server" icon={<Server />}>
+          Start it, open the dashboard, run it in the background.
+        </Card>
+        <Card href="#activity" title="Activity" icon={<Gauge />}>
+          Sessions and request logs.
+        </Card>
+      </Cards>
+      {commands.map((group) => (
+        <section key={group.id}>
+          <H2 id={group.id}>{group.title}</H2>
+          <table className="commands">
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              {group.rows.map(([command, what]) => (
+                <tr key={command}>
+                  <td>
+                    <Command text={command} />
+                  </td>
+                  <td>{what}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <H2 id="environment">Setup without questions</H2>
+      <p>
+        <code>agid setup --yes</code> reads these environment variables, for Docker and scripts. Providers
+        that need a browser sign-in must be signed in first with <code>agid login</code>.
+      </p>
+      <Code
+        title="Example"
+        code={`AGID_PROVIDERS=claude-code,ollama \\
+AGID_FIRST_KEY_NAME=n8n \\
+agid setup --yes`}
+      />
+      <table className="commands">
+        <thead>
+          <tr>
+            <th>Variable</th>
+            <th>What it sets</th>
+          </tr>
+        </thead>
+        <tbody>
+          {environment.map(([name, what]) => (
+            <tr key={name}>
+              <td>
+                <code className="nowrap">{name}</code>
+              </td>
+              <td>{what}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <H2 id="data">The data folder</H2>
+      <p>
+        SubsRelay keeps everything in <code>~/.agenticid</code>, or the folder in <code>AGID_HOME</code>.
+        Agent runs can’t read its private files.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>File or folder</th>
+            <th>What it holds</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <code>config.toml</code>
+            </td>
+            <td>Providers, sources, profiles and the listen address.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>secrets.json</code>, <code>secret</code>
+            </td>
+            <td>API keys for OpenRouter and sources, and the secret that protects your SubsRelay keys.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>state.db</code>
+            </td>
+            <td>Keys (stored hashed), sessions and request logs.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>settings/</code>
+            </td>
+            <td>The Claude Code, Codex and Antigravity sign-ins made with agid login.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>chatgpt/</code>
+            </td>
+            <td>Your ChatGPT sign-in.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>account/</code>
+            </td>
+            <td>This computer’s link to your SubsRelay account.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>workspace/</code>
+            </td>
+            <td>The default folder agents run in.</td>
+          </tr>
+        </tbody>
+      </table>
+    </>
+  )
+}

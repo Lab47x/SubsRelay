@@ -14,10 +14,11 @@
 .docs-nav {
   position: sticky;
   top: 24px;
-  max-height: calc(100vh - 48px);
+  /* Fits below the site header before the page scrolls, so every page in it can be scrolled to. */
+  max-height: calc(100vh - 144px);
   overflow-y: auto;
   display: grid;
-  gap: 22px;
+  gap: 18px;
   align-content: start;
   padding: 2px 6px 24px 2px;
   font-size: 15px;
@@ -61,7 +62,7 @@
   padding-left: 10px;
 }
 .docs-group a {
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-radius: 8px;
   color: var(--ink-soft);
   line-height: 1.35;
@@ -201,6 +202,19 @@ h2:hover .anchor,
   color: var(--ink);
   font-weight: 600;
   white-space: nowrap;
+}
+/* Codes in tables stay whole; a table too wide for a phone scrolls inside its box. */
+.docs-article .nowrap,
+.docs-article td > code {
+  white-space: nowrap;
+}
+.docs-article td > code.command {
+  white-space: normal;
+}
+@media (min-width: 641px) {
+  .docs-article table.commands td:first-child {
+    min-width: 260px;
+  }
 }
 
 /* Code, tabs and terminals */

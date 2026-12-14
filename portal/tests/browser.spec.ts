@@ -58,6 +58,9 @@ test('portal pages switch without reloading, and the site knows you are signed i
   await page.goto('/sign-in')
   await page.getByText('Explore demo').click()
   await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible()
+  // The hint lasts no longer than the 7-day session it stands for.
+  const [hint] = (await page.context().cookies()).filter((c) => c.name === 'subsrelay_account')
+  expect(hint.expires).toBeLessThanOrEqual(Date.now() / 1000 + 7 * 86400 + 60)
   await page.evaluate(() => ((window as unknown as { kept: boolean }).kept = true))
   await page.getByRole('link', { name: 'Cloud', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Cloud', exact: true })).toBeVisible()

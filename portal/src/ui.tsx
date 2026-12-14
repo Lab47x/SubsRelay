@@ -21,7 +21,9 @@ function hintAttributes(age: number) {
   )
 }
 export function setSignedIn(handle: string, plan: Plan) {
-  document.cookie = hint + '=' + encodeURIComponent(handle + ':' + plan) + hintAttributes(30 * 86400)
+  // 7 days, the session's own lifetime (session.expiresIn in portal/server/auth.ts). Each /session
+  // load rewrites it, so a signed-in user keeps it.
+  document.cookie = hint + '=' + encodeURIComponent(handle + ':' + plan) + hintAttributes(7 * 86400)
 }
 export function clearSignedIn() {
   document.cookie = hint + '=' + hintAttributes(0)

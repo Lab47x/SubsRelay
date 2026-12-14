@@ -70,6 +70,11 @@ function Header({ path }: { path: string }) {
   )
 }
 function Footer() {
+  // Pages are prerendered with the build's year, and hydration keeps prerendered text even under
+  // suppressHydrationWarning. Changing the key after mount makes React build the line again from the
+  // browser's clock.
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
   return (
     <footer>
       <div className="wrap">
@@ -103,8 +108,7 @@ function Footer() {
             ))}
           </div>
         ))}
-        {/* Prerendered with the build's year; the browser puts in the current one without a warning. */}
-        <div className="copyright" suppressHydrationWarning>
+        <div className="copyright" key={mounted ? 'now' : 'build'} suppressHydrationWarning>
           © {new Date().getFullYear()} SubsRelay
         </div>
       </div>

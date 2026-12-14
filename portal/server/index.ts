@@ -4,8 +4,8 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { auth, mfaAction, socialProviders, startMfa, verified } from './auth'
 import { connect, limit, reject, type Env, type Identity } from './core'
-import { createProfile, device, profile, redeemInvite, sessionState } from './accounts'
-import { processMail, recover, sendNow } from './mail'
+import { createProfile, device, joinWaitlist, profile, redeemInvite, sessionState } from './accounts'
+import { deliver, processMail, recover, sendNow, waitlistMail } from './mail'
 import { billing, webhook } from './billing'
 import { download } from './downloads'
 import { isDoc } from '../src/docs/registry'
@@ -27,6 +27,18 @@ function sendSoon(c: Context<{ Bindings: Env }>, user: string, waitForGo = false
       await sql.end({ timeout: 1 })
     }
   })()
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {
+    // Only Workers give an execution context; elsewhere the work just runs.
+  }
+}
+// Sends a new waitlist address its confirmation once the response is on its way. It goes out once,
+// with no retry: if it fails, the address is still on the waitlist.
+function confirmSoon(c: Context<{ Bindings: Env }>, email: string) {
+  const work = deliver(c.env, email, waitlistMail(c.env)).catch(() =>
+    console.error('Sending a waitlist confirmation failed.'),
+  )
   try {
     c.executionCtx.waitUntil(work)
   } catch {
@@ -129,7 +141,7 @@ app.all('/api/*', async (c) => {
     if (path === '/waitlist') {
       await limit(sql, 'waitlist:' + ip, 8)
       const email = z.email().max(254).parse(data.email).toLowerCase()
-      await sql`insert into waitlist(email) values(${email}) on conflict do nothing`
+      if (await joinWaitlist(sql, email)) confirmSoon(c, email)
       return c.json({ ok: true })
     }
     if (path === '/recover') {

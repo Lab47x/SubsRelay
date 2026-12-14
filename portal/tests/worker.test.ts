@@ -5,7 +5,7 @@ import Stripe from 'stripe'
 import type { Sql } from 'postgres'
 import worker from '../server/index'
 import { subscriptionPlan, webhook } from '../server/billing'
-import { deliver, template } from '../server/mail'
+import { deliver, template, waitlistMail } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
 import { socialProviders } from '../server/auth'
 import { nameError, suffix } from '../src/shared'
@@ -156,6 +156,25 @@ test('transactional HTML escapes names and keeps all security links on the porta
   // Every subject names SubsRelay, like the sender.
   for (const kind of ['verify', 'reset', 'welcome', 'linked', 'moved'] as const)
     assert.match(template(kind, 'https://example.com').subject, /SubsRelay/)
+})
+test('the waitlist confirmation points at free ways to start and carries no security link', () => {
+  const mail = waitlistMail(env)
+  assert.match(mail.subject, /SubsRelay Cloud waitlist/)
+  for (const url of [
+    env.DOCS_ORIGIN + '/quickstart',
+    env.DOCS_ORIGIN + '/install',
+    env.DOCS_ORIGIN + '/providers',
+    env.DOCS_ORIGIN + '/integrations',
+    env.PORTAL_ORIGIN + '/sign-up',
+  ]) {
+    assert.ok(mail.html.includes('href="' + url + '"'), url)
+    assert.ok(mail.text.includes(url), url)
+  }
+  assert.match(mail.text, /personal, non-commercial/)
+  assert.match(mail.text, /support@subsrelay\.com/)
+  assert.ok(!mail.html.includes('/recover') && !mail.text.includes('/recover'))
+  // Apostrophes and other text are escaped once, not twice.
+  assert.ok(mail.html.includes('You’re on the SubsRelay Cloud waitlist') && !mail.html.includes('&amp;amp;'))
 })
 test('email goes through Cloudflare only when Resend is unreachable or refuses to send', async (t) => {
   const sent: unknown[] = []

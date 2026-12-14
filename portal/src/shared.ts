@@ -15,7 +15,11 @@ export const plans = {
     name: 'Business',
     price: 39,
     description: 'For teams and company use.',
-    features: ['Everything in Cloud', '1 Cloud machine per person', 'Free for charities and nonprofits'],
+    features: [
+      'Everything in Cloud',
+      '1 Cloud machine per person',
+      'Free for verified charities and nonprofits',
+    ],
   },
 } as const
 export type Plan = keyof typeof plans

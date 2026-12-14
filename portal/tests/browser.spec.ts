@@ -28,6 +28,9 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await expect(page.getByLabel('Play animation')).toBeVisible()
   await page.getByText('Windows', { exact: true }).click()
   await expect(page.locator('.console')).toContainText('install.ps1')
+  // The key example matches the app: a key gets a profile, whose limit is per hour.
+  await page.getByRole('button', { name: /Create an API key/ }).click()
+  await expect(page.locator('#example')).toContainText('60 per hour')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.pause')).toBeHidden()
 })

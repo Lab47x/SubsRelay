@@ -586,8 +586,8 @@ function Billing({ a }: Props) {
       </div>
       {cloudOpen && (
         <p>
-          Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>
-          .
+          Verified charities and nonprofits can{' '}
+          <a href="mailto:support@subsrelay.com">request free Business access</a>.
         </p>
       )}
     </div>

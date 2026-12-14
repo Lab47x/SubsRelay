@@ -160,7 +160,7 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
           : reset
             ? 'Choose a unique password with at least 12 characters.'
             : signup
-              ? 'Free for personal use, with no run limits.'
+              ? 'Free for personal, non-commercial use, with no run limits.'
               : 'Sign in to your SubsRelay account.'
       }
     >

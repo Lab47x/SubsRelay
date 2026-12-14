@@ -203,6 +203,15 @@ export function AnythingLLM() {
   )
 }
 
+// n8n's service for the Compose file on the n8n page, indented like SubsRelay's own service.
+const n8nService = `  n8n:
+    image: n8nio/n8n
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:5678:5678' # n8n's editor, this computer only
+    volumes:
+      - n8n-data:/home/node/.n8n`
+
 export function N8n() {
   return (
     <>
@@ -255,13 +264,7 @@ export function N8n() {
             lang="yaml"
             title="docker-compose.yml"
             code={composeFile({
-              service: `  n8n:
-      image: n8nio/n8n
-      restart: unless-stopped
-      ports:
-        - '127.0.0.1:5678:5678' # n8n's editor, this computer only
-      volumes:
-        - n8n-data:/home/node/.n8n`,
+              service: n8nService,
               volume: 'n8n-data',
             })}
           />

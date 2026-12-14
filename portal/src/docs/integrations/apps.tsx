@@ -33,7 +33,7 @@ function WhereItRuns({ app, rows }: { app: string; rows: [where: string, url: st
       </table>
       <p>
         On Linux, a container can’t reach SubsRelay on the host’s <code>127.0.0.1</code>; run it with host
-        networking. See <a href="/docs/network#docker">Apps in Docker</a>.
+        networking. See <a href="/network#docker">Apps in Docker</a>.
       </p>
     </>
   )
@@ -272,7 +272,7 @@ export function N8n() {
         {cloudOpen
           ? 'n8n Cloud runs on n8n’s servers, so it needs your SubsRelay Cloud address and a global key instead of the local base URL.'
           : 'n8n Cloud runs on n8n’s servers, which can’t reach your computer. It will work through SubsRelay Cloud, which is coming soon.'}{' '}
-        See <a href="/docs/network#cloud">Reach SubsRelay</a>.
+        See <a href="/network#cloud">Reach SubsRelay</a>.
       </p>
       <Callout kind="warning" title="Workflows read untrusted text">
         <p>

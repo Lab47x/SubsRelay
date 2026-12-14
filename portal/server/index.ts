@@ -8,7 +8,8 @@ import { createProfile, device, profile, redeemInvite, sessionState } from './ac
 import { processMail, recover, sendNow } from './mail'
 import { billing, webhook } from './billing'
 import { download } from './downloads'
-import { accountPaths, isPage, nameError } from '../src/shared'
+import { isDoc } from '../src/docs/registry'
+import { accountPaths, isPage, movedDoc, nameError } from '../src/shared'
 
 const app = new Hono<{ Bindings: Env }>()
 
@@ -68,7 +69,8 @@ app.use('*', async (c, next) => {
   // www.subsrelay.com is only another way to type the site's address.
   if (origin === c.env.SITE_ORIGIN.replace('://', '://www.'))
     return c.redirect(c.env.SITE_ORIGIN + url.pathname + url.search, 301)
-  if (origin !== c.env.SITE_ORIGIN && origin !== c.env.PORTAL_ORIGIN) return c.text('Unknown host', 421)
+  if (![c.env.SITE_ORIGIN, c.env.PORTAL_ORIGIN, c.env.DOCS_ORIGIN].includes(origin))
+    return c.text('Unknown host', 421)
   await next()
   if (url.protocol === 'https:') c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   c.header('X-Content-Type-Options', 'nosniff')
@@ -189,15 +191,21 @@ app.get('*', async (c) => {
     url = new URL(c.req.url),
     both = env.SITE_ORIGIN === env.PORTAL_ORIGIN
   const portal = url.origin === env.PORTAL_ORIGIN && !both
+  const docs = url.origin === env.DOCS_ORIGIN
   const path = url.pathname.replace(/\/+$/, '') || '/'
   const asset = (file: string) => env.ASSETS.fetch(new Request(url.origin + file))
   if (path === '/robots.txt')
     return c.text(
       portal
         ? 'User-agent: *\nDisallow: /'
-        : 'User-agent: *\nAllow: /\nSitemap: ' + env.SITE_ORIGIN + '/sitemap.xml',
+        : 'User-agent: *\nAllow: /\nSitemap: ' + url.origin + '/sitemap.xml',
     )
-  if (shared(path) || (path === '/sitemap.xml' && !portal)) return asset(path)
+  if (shared(path)) return asset(path)
+  if (docs) return docsPage(c, env, path, url, asset)
+  if (path === '/sitemap.xml' && !portal) return asset(path)
+  // The docs moved to their own host; old links, including the welcome email's /install, follow them.
+  const moved = movedDoc(path)
+  if (moved) return c.redirect(env.DOCS_ORIGIN + moved + url.search, 301)
   if (portal && path === '/') return c.redirect('/machines' + url.search)
   // Each address belongs to one host, and the other host sends it there with its query. These stay
   // temporary (302), so a browser doesn't keep an old answer when a page is added to either host.
@@ -212,15 +220,35 @@ app.get('*', async (c) => {
   const page = await asset(found ? (path === '/' ? '/index' : path) + '.html' : '/404.html')
   if (both || !found) {
     let text = await page.text()
-    // In local development one host serves both, so the prerendered links stay on it.
+    // In local development one host serves both, so the prerendered links stay on it, and docs links
+    // go to DOCS_ORIGIN.
     if (both)
       text = text
         .replaceAll('https://portal.subsrelay.com/', '/')
         .replaceAll('href="https://subsrelay.com/', 'href="/')
+        .replaceAll('href="https://docs.subsrelay.com/', 'href="' + env.DOCS_ORIGIN + '/')
     return c.html(text, found ? 200 : 404)
   }
   return page
 })
+// The docs host: its pages, its sitemap, and the site's and portal's addresses sent to their hosts.
+async function docsPage(
+  c: Context<{ Bindings: Env }>,
+  env: Env,
+  path: string,
+  url: URL,
+  asset: (file: string) => Promise<Response>,
+) {
+  if (path === '/sitemap.xml') return asset('/docs-sitemap.xml')
+  // Downloads answer here too, so the install page's installer links and its check of
+  // /download/latest stay on the page's own origin.
+  const file = await download(env.DOWNLOADS, path)
+  if (file) return file
+  if (accountPaths.includes(path)) return c.redirect(env.PORTAL_ORIGIN + path + url.search)
+  if (path !== '/' && isPage(path)) return c.redirect(env.SITE_ORIGIN + path + url.search)
+  if (isDoc(path)) return asset('/docs' + (path === '/' ? '' : path) + '.html')
+  return c.html(await (await asset('/404.html')).text(), 404)
+}
 export default {
   fetch: app.fetch,
   async scheduled(_controller: unknown, env: Env) {

@@ -8,7 +8,7 @@ What runs where:
 
 | Piece | Where | Address |
 | --- | --- | --- |
-| Site and portal (`portal/`) | Cloudflare Workers, one Worker | `subsrelay.com`, `portal.subsrelay.com` (`www.subsrelay.com` redirects to the site) |
+| Site, docs and portal (`portal/`) | Cloudflare Workers, one Worker | `subsrelay.com`, `docs.subsrelay.com`, `portal.subsrelay.com` (`www.subsrelay.com` redirects to the site) |
 | agid downloads | R2 bucket `subsrelay-downloads`, served by the same Worker | `subsrelay.com/install.sh`, `/download/…` |
 | Database (`db/`) | Neon Postgres | none (connection strings only) |
 | Machine service (`cmd/machine-service`) | One small Linux server, behind Cloudflare Tunnel | `machines.subsrelay.com` |
@@ -164,6 +164,7 @@ From `portal/`:
 - `https://subsrelay.com` shows the site, with Cloud and Business as "Coming soon".
 - `https://portal.subsrelay.com/sign-up` creates an account, and the verification email arrives.
 - `https://www.subsrelay.com/pricing` redirects to `https://subsrelay.com/pricing`. Deploying adds the `www` DNS record, since `www.subsrelay.com` is one of the Worker's custom domains; if a `www` record already exists, delete it first.
+- `https://docs.subsrelay.com/quickstart` shows the quickstart, and `https://subsrelay.com/docs/quickstart` redirects there. Deploying adds the `docs` DNS record the same way; if a `docs` record already exists, delete it first.
 - `https://subsrelay.com/install.sh` answers 503 "not published yet" until step 9.
 
 ## 9. First agid release

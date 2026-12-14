@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { Brand, CopyButton, Alert, Modal, web, setSignedIn, clearSignedIn } from './ui'
+import { Brand, CopyButton, Alert, Modal, docUrl, web, setSignedIn, clearSignedIn } from './ui'
 import {
   plans,
   planNames,
@@ -193,7 +193,7 @@ export function Portal({ path }: { path: string }) {
               </a>
             ))}
           </nav>
-          <a className="docs-out" href={web('/docs')}>
+          <a className="docs-out" href={docUrl()}>
             Documentation <ArrowUpRight size={15} />
           </a>
         </aside>
@@ -327,7 +327,7 @@ function Machines({ a, refresh }: Props) {
             <Laptop size={42} />
             <h3>No linked machines</h3>
             <p>Install the SubsRelay app on your computer, then open the approval page from your terminal.</p>
-            <a className="button primary" href={web('/install')}>
+            <a className="button primary" href={docUrl('/install')}>
               Install SubsRelay <ArrowRight size={17} />
             </a>
           </div>
@@ -435,7 +435,7 @@ function Machines({ a, refresh }: Props) {
                 Install SubsRelay and run <code>agid</code> on the new computer. In the browser it opens,
                 confirm the terminal code and approve the link.
               </p>
-              <a className="button dark" href={web('/install')}>
+              <a className="button dark" href={docUrl('/install')}>
                 Install instructions <ArrowRight size={16} />
               </a>
               {preview && (
@@ -716,7 +716,7 @@ function CloudAccess({ a, refresh }: Props) {
         {action.alerts}
       </div>
       <p>
-        <a href={web('/docs#cloud')}>{cloudOpen ? 'Read the Cloud setup guide' : 'About Cloud'}</a>
+        <a href={docUrl('/network#cloud')}>{cloudOpen ? 'Read the Cloud setup guide' : 'About Cloud'}</a>
       </p>
     </div>
   )

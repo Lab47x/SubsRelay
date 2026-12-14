@@ -16,6 +16,7 @@ const db = new PGlite()
 const env = {
   PORTAL_ORIGIN: 'https://portal.subsrelay.com',
   SITE_ORIGIN: 'https://subsrelay.com',
+  DOCS_ORIGIN: 'https://docs.subsrelay.com',
   CLOUD_DOMAIN: 'relay.example',
   BETTER_AUTH_SECRET: crypto.randomUUID(),
   MFA_SECRET: crypto.randomUUID(),
@@ -229,7 +230,7 @@ test('a welcome security link locks the account, and the portal then says so ins
   await createProfile(sql, lena, 'lena')
   await sendNow(sql, env, 'lena')
   const welcome = outbox.find((m) => m.subject === 'Welcome to SubsRelay')!
-  assert.match(welcome.text, /Install the SubsRelay app: https:\/\/subsrelay\.com\/install/)
+  assert.match(welcome.text, /Install the SubsRelay app: https:\/\/docs\.subsrelay\.com\/install/)
   assert.deepEqual(await recover(sql, welcome.text.split('#').at(-1)!), { locked: true })
   assert.deepEqual(await sessionState(sql, env, lena), { stage: 'locked' })
   await assert.rejects(profile(sql, lena), /locked/)

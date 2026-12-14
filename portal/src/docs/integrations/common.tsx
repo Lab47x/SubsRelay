@@ -13,11 +13,11 @@ export function Before({ keyName, children }: { keyName: string; children?: Reac
       <ul>
         <li>
           SubsRelay is running on this computer: <code>agid serve</code>, or the{' '}
-          <a href="/docs/service">background service</a>.
+          <a href="/service">background service</a>.
         </li>
         <li>
           You have a key for this app: <code>agid keys create --name {keyName}</code>. See{' '}
-          <a href="/docs/keys">Keys and profiles</a>.
+          <a href="/keys">Keys and profiles</a>.
         </li>
         {children}
       </ul>
@@ -53,7 +53,7 @@ export function CheckLogs({ app }: { app: string }) {
       <Terminal lines={[{ cmd: 'agid logs --limit 5' }]} />
       <p>
         Each request shows its key, model and status. Nothing there means {app} didn’t reach SubsRelay: check
-        the base URL. For an error status, see <a href="/docs/troubleshooting">Troubleshooting</a>.
+        the base URL. For an error status, see <a href="/troubleshooting">Troubleshooting</a>.
       </p>
     </>
   )
@@ -65,11 +65,11 @@ export function AgentNotes({ app }: { app: string }) {
     <ul>
       <li>
         {app} sends its own tools, so SubsRelay turns off the CLI’s built-in tools for those runs and the
-        model works through {app}’s tools only. See <a href="/docs/tools">Tool calling</a>.
+        model works through {app}’s tools only. See <a href="/tools">Tool calling</a>.
       </li>
       <li>
         Agents send a lot of requests. If you see <code>429 rate_limit_exceeded</code>, give the key a profile
-        with a higher <code>runs_per_hour</code>. See <a href="/docs/keys#profiles">Profiles</a>.
+        with a higher <code>runs_per_hour</code>. See <a href="/keys#profiles">Profiles</a>.
       </li>
       <li>
         Claude Code, Codex and Antigravity receive text only: images {app} attaches reach them as a note that

@@ -22,7 +22,7 @@ export function Providers() {
         <tbody>
           <tr>
             <td>
-              <a href="/docs/providers/claude-code">Claude Code</a>
+              <a href="/providers/claude-code">Claude Code</a>
             </td>
             <td>A Claude plan</td>
             <td>
@@ -32,7 +32,7 @@ export function Providers() {
           </tr>
           <tr>
             <td>
-              <a href="/docs/providers/codex">Codex</a>
+              <a href="/providers/codex">Codex</a>
             </td>
             <td>A ChatGPT plan</td>
             <td>
@@ -42,7 +42,7 @@ export function Providers() {
           </tr>
           <tr>
             <td>
-              <a href="/docs/providers/chatgpt">ChatGPT plan</a>
+              <a href="/providers/chatgpt">ChatGPT plan</a>
             </td>
             <td>ChatGPT Plus or Pro</td>
             <td>
@@ -52,7 +52,7 @@ export function Providers() {
           </tr>
           <tr>
             <td>
-              <a href="/docs/providers/antigravity">Antigravity</a>
+              <a href="/providers/antigravity">Antigravity</a>
             </td>
             <td>A Google account; Linux or Windows</td>
             <td>
@@ -62,7 +62,7 @@ export function Providers() {
           </tr>
           <tr>
             <td>
-              <a href="/docs/providers/openrouter">OpenRouter</a>
+              <a href="/providers/openrouter">OpenRouter</a>
             </td>
             <td>An OpenRouter account</td>
             <td>
@@ -72,7 +72,7 @@ export function Providers() {
           </tr>
           <tr>
             <td>
-              <a href="/docs/providers/local-models">Local models</a>
+              <a href="/providers/local-models">Local models</a>
             </td>
             <td>Ollama, LM Studio or another server</td>
             <td>
@@ -86,7 +86,7 @@ export function Providers() {
         <code>GET /v1/models</code> lists the IDs a key may use. An <strong>agent</strong> model can read
         files and search the web in its run folder, within the limits of the key’s profile; a{' '}
         <strong>chat model</strong> only answers. Both take your app’s own tools. See{' '}
-        <a href="/docs/models">Models and runs</a>.
+        <a href="/models">Models and runs</a>.
       </p>
       <H2 id="add">Add or remove a provider</H2>
       <Terminal lines={[{ cmd: 'agid providers' }]} />
@@ -113,12 +113,12 @@ export function Providers() {
         ]}
       />
       <Cards>
-        <Card href="/docs/providers/claude-code" title="Claude Code" icon={<Claude />} />
-        <Card href="/docs/providers/codex" title="Codex" icon={<OpenAI />} />
-        <Card href="/docs/providers/chatgpt" title="ChatGPT plan" icon={<MessageSquare />} />
-        <Card href="/docs/providers/antigravity" title="Antigravity" icon={<Gemini />} />
-        <Card href="/docs/providers/openrouter" title="OpenRouter" icon={<Globe />} />
-        <Card href="/docs/providers/local-models" title="Local models" icon={<Ollama />} />
+        <Card href="/providers/claude-code" title="Claude Code" icon={<Claude />} />
+        <Card href="/providers/codex" title="Codex" icon={<OpenAI />} />
+        <Card href="/providers/chatgpt" title="ChatGPT plan" icon={<MessageSquare />} />
+        <Card href="/providers/antigravity" title="Antigravity" icon={<Gemini />} />
+        <Card href="/providers/openrouter" title="OpenRouter" icon={<Globe />} />
+        <Card href="/providers/local-models" title="Local models" icon={<Ollama />} />
       </Cards>
     </>
   )
@@ -187,7 +187,7 @@ export function ClaudeCode() {
       </p>
       <p>
         When your app sends its own <code>tools</code>, Claude Code’s built-in tools are switched off for that
-        run and it calls your app’s tools instead. See <a href="/docs/tools">Tool calling</a>.
+        run and it calls your app’s tools instead. See <a href="/tools">Tool calling</a>.
       </p>
       <Callout kind="note" title="Locked down by default">
         <p>
@@ -281,7 +281,7 @@ export function Codex() {
       <p>
         With your app’s own <code>tools</code>, Codex starts a fresh thread for each turn, with the
         conversation folded in, and calls your tools through its app-server. Codex marks that feature
-        experimental. See <a href="/docs/tools">Tool calling</a>.
+        experimental. See <a href="/tools">Tool calling</a>.
       </p>
       <H2 id="usage">Usage</H2>
       <p>Requests count against your ChatGPT plan’s Codex limits.</p>
@@ -544,10 +544,10 @@ export function LocalModels() {
         and <code>AGID_SOURCES=lab=http://10.0.0.5:8000/v1</code> adds any.
       </p>
       <Cards>
-        <Card href="/docs/keys#profiles" title="Profiles" icon={<Cpu />}>
+        <Card href="/keys#profiles" title="Profiles" icon={<Cpu />}>
           Decide which keys may use local models.
         </Card>
-        <Card href="/docs/models" title="Models and runs" icon={<Bot />}>
+        <Card href="/models" title="Models and runs" icon={<Bot />}>
           How chat models and agents differ.
         </Card>
       </Cards>

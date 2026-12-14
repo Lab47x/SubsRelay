@@ -15,31 +15,30 @@ import {
   X,
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
-import { Brand, Start, Alert, CopyButton, Installer, portal, web, useSignedIn } from './ui'
-import { Docs } from './docs/Docs'
-import { isDoc } from './docs/registry'
+import { Brand, Start, Alert, CopyButton, Installer, docUrl, portal, web, useSignedIn } from './ui'
 import { planNames, plans, hasCloud, cloudOpen, type PagePath } from './shared'
 import { request } from './client'
 
-function Header({ path }: { path: string }) {
+// path is the site page shown, or "docs" on any page of the documentation, which has its own host.
+export function Header({ path }: { path: string }) {
   const [open, set] = useState(false)
   const who = useSignedIn()
   const links = [
-    ['How it works', '/#how-it-works'],
-    ['Use cases', '/#use-cases'],
-    ['Pricing', '/pricing'],
-    ['Docs', '/docs'],
+    ['How it works', '/#how-it-works', web('/#how-it-works')],
+    ['Use cases', '/#use-cases', web('/#use-cases')],
+    ['Pricing', '/pricing', web('/pricing')],
+    ['Docs', 'docs', docUrl()],
   ]
   return (
     <header className="topbar">
       <div className="wrap">
         <Brand />
         <nav aria-label="Main" className={open ? 'open' : ''} id="main-nav">
-          {links.map(([label, url]) => (
+          {links.map(([label, page, url]) => (
             <a
               key={url}
-              href={web(url)}
-              aria-current={path === url || (url === '/docs' && isDoc(path)) ? 'page' : undefined}
+              href={url}
+              aria-current={path === page ? 'page' : undefined}
               onClick={() => set(false)}
             >
               {label}
@@ -84,7 +83,7 @@ function Header({ path }: { path: string }) {
     </header>
   )
 }
-function Footer() {
+export function Footer() {
   // Pages are prerendered with the build's year, and hydration keeps prerendered text even under
   // suppressHydrationWarning. Changing the key after mount makes React build the line again from the
   // browser's clock.
@@ -101,19 +100,19 @@ function Footer() {
         {[
           [
             'Product',
-            ['How it works', '/#how-it-works'],
-            ['Use cases', '/#use-cases'],
-            ['Pricing', '/pricing'],
-            [cloudOpen ? 'Cloud beta' : 'Cloud waitlist', '/waitlist'],
+            ['How it works', web('/#how-it-works')],
+            ['Use cases', web('/#use-cases')],
+            ['Pricing', web('/pricing')],
+            [cloudOpen ? 'Cloud beta' : 'Cloud waitlist', web('/waitlist')],
           ],
           [
             'Resources',
-            ['Documentation', '/docs'],
-            ['Install SubsRelay', '/install'],
-            ['FAQ', '/faq'],
+            ['Documentation', docUrl()],
+            ['Install SubsRelay', docUrl('/install')],
+            ['FAQ', web('/faq')],
             who ? ['Your portal', portal('/machines')] : ['Sign in', portal('/sign-in')],
           ],
-          ['Legal', ['Privacy policy', '/privacy'], ['Terms of use', '/terms']],
+          ['Legal', ['Privacy policy', web('/privacy')], ['Terms of use', web('/terms')]],
         ].map(([label, ...links]) => (
           <div key={String(label)}>
             <strong>{label}</strong>
@@ -220,7 +219,7 @@ function How() {
                 </dl>
               </div>
             )}
-            <a href="/docs/quickstart" className="textlink">
+            <a href={docUrl('/quickstart')} className="textlink">
               Open the setup guide <ArrowRight size={16} />
             </a>
           </div>
@@ -236,25 +235,25 @@ const cases = [
     copy: cloudOpen
       ? 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.'
       : 'Use a subscription model in a local n8n workflow. Reaching it from n8n Cloud comes with SubsRelay Cloud.',
-    link: '/docs/integrations/n8n',
+    link: docUrl('/integrations/n8n'),
   },
   {
     name: 'Coding agents',
     logo: <OpenCode />,
     copy: 'Connect OpenCode or Hermes to the same endpoint and keep tool calling on supported models.',
-    link: '/docs/integrations#coding',
+    link: docUrl('/integrations#coding'),
   },
   {
     name: 'Scripts',
     logo: <CodeXml />,
     copy: 'Change the base URL in your OpenAI client and switch models without rewriting your script.',
-    link: '/docs/integrations#sdks',
+    link: docUrl('/integrations#sdks'),
   },
   {
     name: 'Local models',
     logo: <Ollama />,
     copy: 'Run Ollama, LM Studio or another OpenAI-compatible server alongside your subscriptions.',
-    link: '/docs/providers/local-models',
+    link: docUrl('/providers/local-models'),
   },
 ]
 function UseCases() {
@@ -425,7 +424,7 @@ function Home() {
           </p>
           <div className="actions">
             <Start />
-            <a href="/docs" className="button">
+            <a href={docUrl()} className="button">
               <BookOpen size={18} /> Read the docs
             </a>
           </div>
@@ -670,7 +669,7 @@ export function NotFound() {
             <a className="button dark" href={web('/')}>
               Back to SubsRelay
             </a>
-            <a className="button" href={web('/docs')}>
+            <a className="button" href={docUrl()}>
               Read the docs
             </a>
           </div>
@@ -694,8 +693,6 @@ export function Marketing({ path }: { path: PagePath }) {
           <Pricing />
         ) : path === '/waitlist' ? (
           <Waitlist />
-        ) : isDoc(path) ? (
-          <Docs path={path} />
         ) : path === '/faq' ? (
           <FAQ standalone />
         ) : (

@@ -1,6 +1,9 @@
 # Copy to .dev.vars for wrangler dev. Provide a separate test database and test keys.
 SITE_ORIGIN=http://localhost:8788
 PORTAL_ORIGIN=http://localhost:8788
+# Where docs links and /docs addresses go. wrangler dev answers as one host, so read the docs on the
+# Vite dev server (npm run dev), at docs.localhost, which browsers send to this computer.
+DOCS_ORIGIN=http://docs.localhost:5173
 CLOUD_DOMAIN=relay.example
 DATABASE_URL=postgresql://user:password@host.neon.tech/db?sslmode=require
 BETTER_AUTH_SECRET=

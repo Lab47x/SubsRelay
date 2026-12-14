@@ -15,7 +15,7 @@ import {
   SquareTerminal,
   Wrench,
 } from 'lucide-react'
-import { Installer, portal } from '../ui'
+import { Installer, portal, web } from '../ui'
 import { integrations } from './integrationList'
 import { Architecture } from './Diagram'
 import {
@@ -124,16 +124,16 @@ export function Overview() {
       <Architecture />
       <H2 id="start">Start here</H2>
       <Cards>
-        <Card href="/docs/quickstart" title="Quickstart" icon={<Rocket />}>
+        <Card href="/quickstart" title="Quickstart" icon={<Rocket />}>
           Install, connect a model and make your first request.
         </Card>
         <Card href="/install" title="Install SubsRelay" icon={<Download />}>
           macOS, Linux and Windows installers, and Docker.
         </Card>
-        <Card href="/docs/account" title="Link your computer" icon={<Link2 />}>
+        <Card href="/account" title="Link your computer" icon={<Link2 />}>
           Connect the app to your free SubsRelay account.
         </Card>
-        <Card href="/docs/integrations" title="Integrations" icon={<Boxes />}>
+        <Card href="/integrations" title="Integrations" icon={<Boxes />}>
           Guides for {integrations.length} apps and libraries, from n8n and Cline to LangChain.
         </Card>
       </Cards>
@@ -151,44 +151,44 @@ export function Overview() {
       />
       <H2 id="how">How it works</H2>
       <Cards columns={3}>
-        <Card href="/docs/providers" title="Your subscriptions" icon={<Laptop />}>
+        <Card href="/providers" title="Your subscriptions" icon={<Laptop />}>
           SubsRelay runs the official Claude Code, Codex and Antigravity CLIs, signed in with your own
           accounts.
         </Card>
-        <Card href="/docs/keys" title="One key per app" icon={<KeyRound />}>
+        <Card href="/keys" title="One key per app" icon={<KeyRound />}>
           Each key has a profile: which models it may use, what an agent may do, and how many runs an hour.
         </Card>
-        <Card href="/docs/api" title="One API" icon={<Code2 />}>
+        <Card href="/api" title="One API" icon={<Code2 />}>
           OpenAI Chat Completions with streaming and tool calls, so existing clients work unchanged.
         </Card>
       </Cards>
       <H2 id="guides">Guides</H2>
       <Cards columns={3}>
-        <Card href="/docs/providers" title="Providers" icon={<Plug />}>
+        <Card href="/providers" title="Providers" icon={<Plug />}>
           Claude Code, Codex, ChatGPT, Antigravity, OpenRouter and local models.
         </Card>
-        <Card href="/docs/tools" title="Tool calling" icon={<Wrench />}>
+        <Card href="/tools" title="Tool calling" icon={<Wrench />}>
           Give any model your own functions.
         </Card>
-        <Card href="/docs/network" title="Reach SubsRelay" icon={<Network />}>
+        <Card href="/network" title="Reach SubsRelay" icon={<Network />}>
           Base URLs for Docker and other computers.
         </Card>
-        <Card href="/docs/keys" title="Keys and profiles" icon={<KeyRound />}>
+        <Card href="/keys" title="Keys and profiles" icon={<KeyRound />}>
           What each key may use and do, and its limits.
         </Card>
-        <Card href="/docs/api" title="API reference" icon={<Code2 />}>
+        <Card href="/api" title="API reference" icon={<Code2 />}>
           Endpoints, fields, headers and errors.
         </Card>
-        <Card href="/docs/cli" title="Commands" icon={<SquareTerminal />}>
+        <Card href="/cli" title="Commands" icon={<SquareTerminal />}>
           Every agid command in one place.
         </Card>
       </Cards>
       <H2 id="help">Get help</H2>
       <Cards columns={3}>
-        <Card href="/docs/troubleshooting" title="Troubleshooting" icon={<LifeBuoy />}>
+        <Card href="/troubleshooting" title="Troubleshooting" icon={<LifeBuoy />}>
           Errors and what to do about them.
         </Card>
-        <Card href="/faq" title="Frequently asked questions" icon={<BookOpen />}>
+        <Card href={web('/faq')} title="Frequently asked questions" icon={<BookOpen />}>
           Plans, keys, limits and Cloud.
         </Card>
         <Card href="mailto:support@subsrelay.com" title="Contact support" icon={<Mail />}>
@@ -273,13 +273,12 @@ export function Quickstart() {
           <p>
             Setup ends by linking this computer to your account. Approve it in the browser window that opens,
             after checking that the code there matches the one in your terminal. Until a computer is linked,
-            requests get <code>403 account_required</code>. See <a href="/docs/account">Link your computer</a>
-            .
+            requests get <code>403 account_required</code>. See <a href="/account">Link your computer</a>.
           </p>
           <p>
             Run <code>agid providers</code> at any time to add or remove providers, and{' '}
-            <code>agid sources find</code> to add Ollama or LM Studio. See{' '}
-            <a href="/docs/providers">Providers</a> for each one’s details.
+            <code>agid sources find</code> to add Ollama or LM Studio. See <a href="/providers">Providers</a>{' '}
+            for each one’s details.
           </p>
         </Step>
         <Step title="Make your first request" id="request">
@@ -313,7 +312,7 @@ export function Quickstart() {
           />
           <p>
             Add <code>"stream": true</code> to get the reply as server-sent events, as with OpenAI. The{' '}
-            <a href="/docs/api">API reference</a> lists every field, header and error.
+            <a href="/api">API reference</a> lists every field, header and error.
           </p>
         </Step>
         <Step title="Give each app its own key" id="key">
@@ -325,7 +324,7 @@ export function Quickstart() {
           <p>
             A key’s <strong>profile</strong> sets which models it may use, what an agent may do on your
             computer and how many runs it can start an hour (60 by default). See{' '}
-            <a href="/docs/keys">Keys and profiles</a>.
+            <a href="/keys">Keys and profiles</a>.
           </p>
         </Step>
         <Step title="Connect your app" id="app">
@@ -334,13 +333,13 @@ export function Quickstart() {
             Step-by-step guides:
           </p>
           <Cards>
-            <Card href="/docs/integrations/n8n" title="n8n" />
-            <Card href="/docs/integrations/cline" title="Cline" />
-            <Card href="/docs/integrations/open-webui" title="Open WebUI" />
-            <Card href="/docs/integrations/openai-python" title="OpenAI Python" />
+            <Card href="/integrations/n8n" title="n8n" />
+            <Card href="/integrations/cline" title="Cline" />
+            <Card href="/integrations/open-webui" title="Open WebUI" />
+            <Card href="/integrations/openai-python" title="OpenAI Python" />
           </Cards>
           <p>
-            <a href="/docs/integrations">All {integrations.length} integrations</a>
+            <a href="/integrations">All {integrations.length} integrations</a>
           </p>
         </Step>
       </Steps>
@@ -399,7 +398,7 @@ export function Install() {
         <strong>Link this machine</strong>, and return to the terminal. Only approve a computer you recognize.
       </p>
       <p>
-        Setup also offers to run SubsRelay <a href="/docs/service">in the background</a> at login. Afterwards,{' '}
+        Setup also offers to run SubsRelay <a href="/service">in the background</a> at login. Afterwards,{' '}
         <code>agid</code> opens a small menu, and <code>agid setup</code> runs setup again.
       </p>
       <Terminal lines={[{ cmd: 'agid doctor' }]} title="Check everything" />
@@ -457,10 +456,10 @@ export function Install() {
       </Callout>
       <H2 id="next">Next steps</H2>
       <Cards>
-        <Card href="/docs/quickstart#request" title="Make your first request" icon={<Rocket />} />
-        <Card href="/docs/integrations" title="Connect an app" icon={<Boxes />} />
-        <Card href="/docs/providers" title="Add more providers" icon={<Plug />} />
-        <Card href="/docs/troubleshooting" title="Fix a problem" icon={<LifeBuoy />} />
+        <Card href="/quickstart#request" title="Make your first request" icon={<Rocket />} />
+        <Card href="/integrations" title="Connect an app" icon={<Boxes />} />
+        <Card href="/providers" title="Add more providers" icon={<Plug />} />
+        <Card href="/troubleshooting" title="Fix a problem" icon={<LifeBuoy />} />
       </Cards>
     </>
   )

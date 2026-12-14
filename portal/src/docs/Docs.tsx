@@ -7,23 +7,24 @@ import { integrationCategories } from './integrationList'
 import { doc, docGroups, docPaths, heading, navLabel, type DocPath } from './registry'
 import { content } from './pages'
 
-// Older docs linked to sections by hash: the single-page docs at /docs, then one integrations page.
+// Older docs linked to sections by hash: the single-page docs at subsrelay.com/docs (the site now sends
+// it to this host's home, keeping the hash), then one integrations page.
 // Send those links to the page that now holds them.
 const integrationSections: Record<string, string> = {
-  n8n: '/docs/integrations/n8n',
-  agents: '/docs/integrations#coding',
-  scripts: '/docs/integrations#sdks',
-  local: '/docs/providers/local-models',
-  cloud: '/docs/network#cloud',
+  n8n: '/integrations/n8n',
+  agents: '/integrations#coding',
+  scripts: '/integrations#sdks',
+  local: '/providers/local-models',
+  cloud: '/network#cloud',
 }
 const moved: Partial<Record<DocPath, Record<string, string>>> = {
-  '/docs': {
-    connect: '/docs/quickstart#connect',
-    keys: '/docs/quickstart#key',
-    apps: '/docs/quickstart#request',
+  '/': {
+    connect: '/quickstart#connect',
+    keys: '/quickstart#key',
+    apps: '/quickstart#request',
     ...integrationSections,
   },
-  '/docs/integrations': integrationSections,
+  '/integrations': integrationSections,
 }
 const categoryLabel = (id: string) => integrationCategories.find((c) => c.id === id)?.label ?? ''
 
@@ -171,11 +172,11 @@ export function Docs({ path }: { path: DocPath }) {
       <Sidebar path={path} open={open} close={() => setOpen(false)} />
       <article className="docs-article prose">
         <div className="crumbs">
-          <a href="/docs">Docs</a>
+          <a href="/">Docs</a>
           <span aria-hidden="true">/</span>
           {page.category ? (
             <>
-              <a href="/docs/integrations">{page.group}</a>
+              <a href="/integrations">{page.group}</a>
               <span aria-hidden="true">/</span>
               {categoryLabel(page.category)}
             </>

@@ -33,5 +33,24 @@ tar -xzf "$tmp/agid.tar.gz" -C "$tmp"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$tmp/agid" "$BIN_DIR/agid"
 echo "Installed SubsRelay at $BIN_DIR/agid"
-case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Add $BIN_DIR to your PATH, for example: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.profile";; esac
-echo "Run 'agid' to set up and link this machine to your SubsRelay account."
+case ":$PATH:" in
+  *":$BIN_DIR:"*)
+    echo "Run 'agid' to set up and link this machine to your SubsRelay account."
+    ;;
+  *)
+    # This script runs in its own shell, so it can't change the PATH of the terminal that started it.
+    # Say how to add the folder for the person's own shell, and how to start agid until then.
+    case "$(basename "${SHELL:-sh}")" in
+      zsh) add="echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.zshrc" ;;
+      bash) if [ "$os" = darwin ]; then rc='~/.bash_profile'; else rc='~/.bashrc'; fi
+        add="echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> $rc" ;;
+      fish) add="fish_add_path '$BIN_DIR'" ;;
+      *) add="echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.profile" ;;
+    esac
+    echo
+    echo "$BIN_DIR is not on your PATH yet. To add it, run:"
+    echo "  $add"
+    echo "and open a new terminal. Until then, start SubsRelay with its full path:"
+    echo "  $BIN_DIR/agid"
+    ;;
+esac

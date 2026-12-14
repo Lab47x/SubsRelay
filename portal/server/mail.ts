@@ -7,7 +7,7 @@ const color = tokens.light
 
 const subjects = {
   verify: 'Verify your SubsRelay email',
-  reset: 'Reset your password',
+  reset: 'Reset your SubsRelay password',
   welcome: 'Welcome to SubsRelay',
   linked: 'New machine linked',
   moved: 'Cloud address moved',

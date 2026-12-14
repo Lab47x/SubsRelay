@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -127,11 +127,22 @@ function Footer() {
 }
 export function Installer() {
   const [win, set] = useState(false)
+  // Until the first release is uploaded the installers answer 503, so say so instead of offering a
+  // command that fails. /download/latest is a small file the Worker serves from the downloads bucket.
+  const [unpublished, setUnpublished] = useState(false)
+  useEffect(() => {
+    fetch('/download/latest', { cache: 'no-store' })
+      .then((res) => setUnpublished(!res.ok))
+      .catch(() => {})
+  }, [])
   const command = win
     ? 'irm https://subsrelay.com/install.ps1 | iex'
     : 'curl -fsSL https://subsrelay.com/install.sh | sh'
   return (
     <div className="console">
+      {unpublished && (
+        <Alert notice="The installers are not published yet. They go live with the first release." />
+      )}
       <div className="console-top">
         <Terminal size={18} />
         <button type="button" aria-pressed={!win} onClick={() => set(false)}>
@@ -172,7 +183,8 @@ const steps = [
   ],
   [
     'Point your app at SubsRelay',
-    'Set the OpenAI base URL in your app and use the key you just created. Turn on Cloud for remote access.',
+    'Set the OpenAI base URL in your app and use the key you just created.' +
+      (cloudOpen ? ' Turn on Cloud for remote access.' : ' Cloud, for remote access, is coming soon.'),
   ],
 ]
 function How() {
@@ -256,7 +268,9 @@ const cases = [
   {
     name: 'n8n workflows',
     logo: <N8n />,
-    copy: 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.',
+    copy: cloudOpen
+      ? 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.'
+      : 'Use a subscription model in a local n8n workflow. Reaching it from n8n Cloud comes with SubsRelay Cloud.',
     link: 'n8n',
   },
   {
@@ -342,7 +356,7 @@ function Privacy() {
           <div>
             <LockKeyhole />
             <div>
-              <h3>End-to-end encrypted Cloud</h3>
+              <h3>End-to-end encrypted Cloud{cloudOpen ? '' : ' (coming soon)'}</h3>
               <p>
                 Your machine connects out. Reach it over HTTPS without opening ports, managing certificates or
                 setting up dynamic DNS. The relay can’t read the traffic.
@@ -675,8 +689,11 @@ function Docs({ install = false }: { install?: boolean }) {
             <h2 id="n8n">n8n workflows</h2>
             <p>
               Add an OpenAI credential to n8n and set its base URL. For n8n in a container, use a hostname
-              that reaches the host computer. For n8n Cloud, use your SubsRelay Cloud URL. Select the
-              credential and model in the workflow’s chat model node.
+              that reaches the host computer.{' '}
+              {cloudOpen
+                ? 'For n8n Cloud, use your SubsRelay Cloud URL.'
+                : 'n8n Cloud will reach your machine through SubsRelay Cloud, which is coming soon.'}{' '}
+              Select the credential and model in the workflow’s chat model node.
             </p>
             <h2 id="agents">OpenCode and Hermes</h2>
             <p>

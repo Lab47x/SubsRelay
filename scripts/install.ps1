@@ -1,10 +1,10 @@
 # Install SubsRelay's agid on Windows from the latest release.
 #   irm https://subsrelay.com/install.ps1 | iex
-# AGID_VERSION picks a release such as v1.2.3.
+# AGID_BIN_DIR sets where agid goes (default ~\.local\bin); AGID_VERSION picks a release such as v1.2.3.
 $ErrorActionPreference = "Stop"
 $base = if ($env:AGID_DOWNLOAD_BASE) { $env:AGID_DOWNLOAD_BASE } else { "https://subsrelay.com/download" }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
-$dir = Join-Path $env:USERPROFILE ".local\bin"
+$dir = if ($env:AGID_BIN_DIR) { $env:AGID_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
 $file = "agid_windows_$arch.zip"
 # Pick the release first, so the archive and its checksum come from the same one.
 $tag = $env:AGID_VERSION
@@ -40,7 +40,9 @@ Copy-Item "$tmp\agid.exe" "$dir\agid.exe" -Force
 Remove-Item -Recurse -Force $tmp
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
-  [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir", "User")
-  Write-Host "Added $dir to your PATH. Open a new terminal."
+  [Environment]::SetEnvironmentVariable("Path", (($userPath, $dir) | Where-Object { $_ }) -join ";", "User")
+  Write-Host "Added $dir to your PATH for new terminals."
 }
+# `irm ... | iex` runs in this PowerShell session, so agid also works here straight away.
+if (-not ($env:Path -split ";" | Where-Object { $_ -eq $dir })) { $env:Path = "$env:Path;$dir" }
 Write-Host "Installed SubsRelay at $dir\agid.exe. Run 'agid' to set up and link this machine to your SubsRelay account."

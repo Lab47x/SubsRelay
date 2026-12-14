@@ -314,3 +314,62 @@ export function Figure({ children, caption }: { children: ReactNode; caption: Re
     </figure>
   )
 }
+
+// Screenshots in a plain browser frame. The files in src/docs/images are served at /docs/images/
+// and are twice the width and height given here, for sharp screens. Choosing one opens it full size.
+type ShotProps = {
+  name: string
+  alt: string
+  width: number
+  height: number
+  address: string
+  caption: ReactNode
+}
+function Frame({ name, alt, width, height, address }: ShotProps) {
+  const src = '/docs/images/' + name + '.webp'
+  return (
+    <a className="shot-frame" href={src} aria-label={alt + ' (open full size)'}>
+      <span className="shot-bar" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <span>{address}</span>
+      </span>
+      <img src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" />
+    </a>
+  )
+}
+const note = <span className="shot-note">Example data.</span>
+export function Shot({ narrow, ...shot }: ShotProps & { narrow?: boolean }) {
+  return (
+    <figure className={'figure shot' + (narrow ? ' narrow' : '')}>
+      <Frame {...shot} />
+      <figcaption>
+        {shot.caption} {note}
+      </figcaption>
+    </figure>
+  )
+}
+
+// Several screenshots of one app, one at a time, with a tab for each page.
+export function ShotTabs({ label, shots }: { label: string; shots: (ShotProps & { tab: string })[] }) {
+  const [active, set] = useState(0)
+  const shot = shots[active]
+  return (
+    <figure className="figure shot">
+      <div className="shot-tabs" role="tablist" aria-label={label}>
+        {shots.map((s, i) => (
+          <button type="button" role="tab" key={s.tab} aria-selected={i === active} onClick={() => set(i)}>
+            {s.tab}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={shot.tab}>
+        <Frame {...shot} />
+      </div>
+      <figcaption>
+        {shot.caption} {note}
+      </figcaption>
+    </figure>
+  )
+}

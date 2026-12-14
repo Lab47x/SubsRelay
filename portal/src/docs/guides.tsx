@@ -2,7 +2,8 @@
 // from elsewhere, the API reference and errors.
 import { cloudOpen } from '../shared'
 import { base } from './getstarted'
-import { Callout, Code, CodeTabs, H2, Settings, Step, Steps, Terminal } from './kit'
+import { NetworkMap, RequestPath } from './Diagram'
+import { Callout, Code, CodeTabs, H2, Settings, Shot, Step, Steps, Terminal } from './kit'
 
 export function Models() {
   return (
@@ -395,6 +396,14 @@ export function Keys() {
           unexpected use. <strong>Revoke</strong> is final.
         </li>
       </ul>
+      <Shot
+        name="dashboard-keys"
+        alt="The dashboard API keys page: a form to create a key with name, profile, expiry and scope, and a table of keys with Rotate, Disable and Make global buttons"
+        width={1410}
+        height={560}
+        address="127.0.0.1:8787/dashboard/#keys"
+        caption="The same steps in the dashboard: create a key at the top, and rotate, disable or change the scope of a key in its row."
+      />
       <H2 id="profiles">Profiles</H2>
       <table>
         <thead>
@@ -505,6 +514,7 @@ export function Network() {
         SubsRelay listens on <code>127.0.0.1:8787</code>, so at first only apps on the same computer can reach
         it. This page shows the address to use from everywhere else.
       </p>
+      <NetworkMap />
       <table>
         <thead>
           <tr>
@@ -843,6 +853,12 @@ const errors: [status: string, type: string, meaning: string, fix: string][] = [
   ],
   ['503', 'not_installed', 'The CLI is missing or too old.', 'Run agid setup or agid cli update.'],
   ['504', 'timeout', 'The run passed the profile’s time limit.', 'Raise timeout_seconds or ask for less.'],
+  [
+    '499',
+    'client_closed',
+    'Only in logs: your app hung up before the reply finished.',
+    'Raise the app’s own timeout; agent runs can take minutes.',
+  ],
 ]
 
 export function Troubleshooting() {
@@ -853,6 +869,11 @@ export function Troubleshooting() {
         and your plan. Then match the error your app shows below.
       </p>
       <Terminal lines={[{ cmd: 'agid doctor' }, { cmd: 'agid logs --errors' }]} />
+      <H2 id="checks">Where a request can stop</H2>
+      <p>
+        Each request passes these checks in order. The error your app gets tells you which one stopped it.
+      </p>
+      <RequestPath />
       <H2 id="errors">Errors by status</H2>
       <table>
         <thead>

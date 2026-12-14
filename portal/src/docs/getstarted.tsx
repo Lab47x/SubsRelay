@@ -18,7 +18,20 @@ import {
 import { Installer, portal } from '../ui'
 import { integrations } from './integrationList'
 import { Architecture } from './Diagram'
-import { Callout, Card, Cards, Code, CodeTabs, H2, Settings, Step, Steps, Terminal, type Tab } from './kit'
+import {
+  Callout,
+  Card,
+  Cards,
+  Code,
+  CodeTabs,
+  H2,
+  Settings,
+  Shot,
+  Step,
+  Steps,
+  Terminal,
+  type Tab,
+} from './kit'
 
 export const base = 'http://127.0.0.1:8787/v1'
 
@@ -443,7 +456,7 @@ export function Account() {
       </p>
       <Terminal
         lines={[
-          { cmd: 'agid link --name "Work laptop"' },
+          { cmd: 'agid link --name "New laptop"' },
           { out: 'To link this machine to your SubsRelay account, open' },
           { out: '' },
           { out: '  https://portal.subsrelay.com/device?ticket=…' },
@@ -470,6 +483,15 @@ export function Account() {
             Sign in or sign up, and check that the portal shows the same code as your terminal. If it doesn’t,
             close the page: someone else may have sent you the link.
           </p>
+          <Shot
+            narrow
+            name="portal-link"
+            alt="The portal asks Link this machine? and shows the computer's name, platform, account and the code K7QM-3XPD, with Link this machine and Cancel buttons"
+            width={540}
+            height={602}
+            address="portal.subsrelay.com/device"
+            caption="The code matches the terminal above."
+          />
         </Step>
         <Step title="Approve">
           <p>

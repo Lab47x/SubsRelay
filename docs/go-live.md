@@ -159,6 +159,12 @@ From `portal/`:
    ```sh
    npm run deploy
    ```
+4. Turn on automatic deploys. After this, every push to `main` that changes `portal/`, `db/` or `brand/` deploys by itself once the Portal checks pass (about 1 to 2 Linux minutes per deploy). Actions > Portal > **Run workflow** on `main` redeploys without a new commit.
+   - In Cloudflare, go to **Account API tokens** > **Create Token** and pick the **Edit Cloudflare Workers** template. Under Account Resources choose the SubsRelay account only; under Zone Resources choose `subsrelay.com` only. Copy the token once.
+   - In GitHub, go to **Settings** > **Environments** > **New environment** and name it `production`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`.
+   - Add two **environment secrets** to `production`: `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account ID from the dashboard's Workers overview).
+   - The Worker's own secrets (step 2) stay in Cloudflare and are not needed here. The token lives only in `production`, so pull request runs never see it. Keep it separate from the `downloads` environment's R2 token in step 9.
+   - Until the secrets are set, the Portal workflow's deploy job fails on `main` with a message saying so; the checks still run.
 
 **Check:**
 - `https://subsrelay.com` shows the site, with Cloud and Business as "Coming soon".
@@ -207,6 +213,7 @@ On a computer that has never run agid:
 - **Backups:** Neon Launch keeps 7 days of history for point-in-time restore. Copy `/etc/subsrelay/machine-service.env` and the signing key to your password manager. A new server needs only them and the binary.
 - **Watch for:** failed receipts (`select * from relay.receipts where not successful order by finished_at desc`), old unsent email (`select count(*) from mail_queue where sent_at is null and next_attempt < now() - interval '2 hours'`), and the Neon compute hours. Email normally goes out the moment it is created; the hourly cron only retries what failed.
 - **Updates:**
+  - The site and portal: merge to `main`; the Portal workflow deploys after its checks pass (step 8.4).
   - agid: push a new tag.
   - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because a machine keeps working while it cannot reach the service.
 

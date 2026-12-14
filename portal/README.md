@@ -23,7 +23,7 @@ Open [the marketing site](http://localhost:5173/) or [the sign-in page](http://l
 | `npm run worker:check` | Bundle the Worker and assets using Wrangler’s deployment dry run after the build |
 | `npx playwright install chromium` then `npm run test:e2e` | Run desktop and mobile browser tests against a local Vite server |
 | `npm run worker:dev` | Start a Worker using real test integrations at [localhost on port 8788](http://localhost:8788/) |
-| `npm run deploy` | Build and deploy both custom domains on the configured Cloudflare account |
+| `npm run deploy` | Build and deploy the Worker and its custom domains on the configured Cloudflare account. Pushes to `main` deploy automatically through the Portal workflow (docs/go-live.md step 8) |
 
 ## End-to-end development
 

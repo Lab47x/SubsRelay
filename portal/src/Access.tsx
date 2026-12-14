@@ -370,14 +370,20 @@ export function Finish({
 }
 export function Recover() {
   const action = useAction()
-  const [done, setDone] = useState<{ locked: boolean }>()
+  const [done, setDone] = useState<{ locked: boolean } | 'used'>()
   const token = useRef(location.hash.slice(1))
   const started = useRef(false)
   const apply = () =>
     action.run(async () => {
-      const result = await request<{ locked: boolean }>('/recover', { token: token.current })
+      try {
+        setDone(await request<{ locked: boolean }>('/recover', { token: token.current }))
+      } catch (e) {
+        // The service refuses a used or expired link with 400, and trying again can't change that.
+        // Anything else (no connection, too many tries) keeps Try again.
+        if ((e as { status?: number }).status !== 400) throw e
+        setDone('used')
+      }
       history.replaceState(null, '', '/recover')
-      setDone(result)
     })
   useEffect(() => {
     if (!started.current && token.current) {
@@ -390,6 +396,22 @@ export function Recover() {
       <Gate
         title="This security link is incomplete"
         description="Open the “This wasn’t me” link from your SubsRelay email again. If you copied it, copy the whole address."
+      >
+        <div className="stack">
+          <a href="/sign-in" className="button">
+            Sign in
+          </a>
+          <a href="/forgot" className="inline-link">
+            Reset your password
+          </a>
+        </div>
+      </Gate>
+    )
+  if (done === 'used')
+    return (
+      <Gate
+        title="This security link can’t be used"
+        description="Each security link works once and expires after 24 hours. If you opened it before, what it asked for was already done. Sign in to check your account, or reset your password."
       >
         <div className="stack">
           <a href="/sign-in" className="button">
@@ -429,7 +451,14 @@ export function Recover() {
       </Gate>
     )
   return (
-    <Gate title="Securing your account" description="We’re applying the security link from your email.">
+    <Gate
+      title="Securing your account"
+      description={
+        action.error
+          ? 'The security link from your email hasn’t been applied yet.'
+          : 'We’re applying the security link from your email.'
+      }
+    >
       <div className="stack">
         {action.alerts}
         {action.error && (

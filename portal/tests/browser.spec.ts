@@ -36,6 +36,12 @@ test('portal links that cannot work say so, and every screen names itself', asyn
   await expect(page.getByRole('heading', { name: 'This reset link has expired' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Request a new link/ })).toHaveAttribute('href', '/forgot')
   await expect(page.locator('input[type=password]')).toHaveCount(0)
+  // A used or expired link says so, without a Try again that cannot work.
+  await page.goto('/recover#used')
+  await expect(page.getByRole('heading', { name: 'This security link can’t be used' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Reset your password' })).toHaveAttribute('href', '/forgot')
+  await expect(page).toHaveURL(/\/recover$/)
   await page.goto('/recover')
   await expect(page.getByRole('heading', { name: 'This security link is incomplete' })).toBeVisible()
   // Switching between the two forms switches the address too, so a reload shows the same form.

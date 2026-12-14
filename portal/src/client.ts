@@ -16,8 +16,12 @@ export async function request<T = unknown>(path: string, body?: Input): Promise<
     body: body ? JSON.stringify(body) : undefined,
   })
   const data = await response.json().catch(() => null)
+  // The status goes with the error, so a screen can tell a refusal (4xx) from an outage it can retry.
   if (!response.ok || data === null)
-    throw Error(messages[data?.code] || data?.message || 'The service is unavailable. Please try again.')
+    throw Object.assign(
+      Error(messages[data?.code] || data?.message || 'The service is unavailable. Please try again.'),
+      { status: response.status },
+    )
   return data as T
 }
 export const preview = import.meta.env?.DEV && import.meta.env?.VITE_LIVE_API !== 'true'

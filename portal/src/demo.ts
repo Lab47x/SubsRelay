@@ -65,7 +65,12 @@ export async function demo(path: string, body: Input = {}) {
     }
     return {}
   }
-  if (path === '/recover') return { ok: true, locked: false }
+  if (path === '/recover') {
+    // In the local demo, /recover#used stands for a link that was already used or has expired.
+    if (body.token === 'used')
+      throw Object.assign(Error('This link has expired or has already been used.'), { status: 400 })
+    return { ok: true, locked: false }
+  }
   if (path === '/auth/sign-out') return save({ stage: 'guest' })
   if (path === '/auth/sign-in/email' || path === '/auth/sign-in/social' || path === '/demo')
     return save({ stage: 'active', account: example() })

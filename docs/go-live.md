@@ -161,10 +161,10 @@ From `portal/`:
    ```
 4. Turn on automatic deploys. After this, every push to `main` that changes `portal/`, `db/` or `brand/` deploys by itself once the Portal checks pass (about 1 to 2 Linux minutes per deploy). Actions > Portal > **Run workflow** on `main` redeploys without a new commit.
    - In Cloudflare, go to **Account API tokens** > **Create Token** and pick the **Edit Cloudflare Workers** template. Under Account Resources choose the SubsRelay account only; under Zone Resources choose `subsrelay.com` only. Copy the token once.
-   - In GitHub, go to **Settings** > **Environments** > **New environment** and name it `production`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`.
+   - In GitHub, go to **Settings** > **Environments** > **New environment** and name it `production`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. Do this before the automatic-deploy change is merged: a run that names a missing environment creates it with no rules, as step 9.1 says for `downloads`.
    - Add two **environment secrets** to `production`: `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account ID from the dashboard's Workers overview).
    - The Worker's own secrets (step 2) stay in Cloudflare and are not needed here. The token lives only in `production`, so pull request runs never see it. Keep it separate from the `downloads` environment's R2 token in step 9.
-   - Until the secrets are set, the Portal workflow's deploy job fails on `main` with a message saying so; the checks still run.
+   - If `production` already exists because a deploy run created it, open it and add the `main` rule under **Deployment branches and tags** before adding the secrets. Until the secrets are set, the deploy job fails on `main` with a message saying so; the checks still run.
 
 **Check:**
 - `https://subsrelay.com` shows the site, with Cloud and Business as "Coming soon".

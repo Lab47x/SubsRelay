@@ -193,9 +193,12 @@
 .uses,
 .plans {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   margin-top: 42px;
   gap: 16px;
+}
+.plans {
+  grid-template-columns: repeat(3, 1fr);
 }
 .uses > a,
 .plans article {

@@ -40,7 +40,7 @@ async function count(source: string) {
   return (await db.query('select count(*)::int n from ' + source)).rows[0] as { n: number }
 }
 before(async () => {
-  for (const name of ['001-portal', '002-relay-contract', '003-bridge'])
+  for (const name of ['001-portal', '002-relay-contract', '003-bridge', '004-machine-service'])
     await db.exec(await readFile('../db/' + name + '.sql', 'utf8'))
   await db.exec(`insert into "user"(id,email,name) values ('alice','alice@example.com','Alice'),('bob','bob@example.com','Bob');
     insert into "session"(id,"userId",token,"expiresAt") values('s1','alice','x',now()+interval '1 day');

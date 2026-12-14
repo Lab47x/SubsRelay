@@ -15,7 +15,7 @@ This contract separates the account control plane from the machine service, as [
 
 ## Install and permissions
 
-Apply `001-portal.sql` with a migration owner. On a fresh development branch `002-relay-contract.sql` provides empty example projections. In production have the Go team supply the equivalents under its own role. They can be views over private tables. The migration owner needs SELECT on the projections. Apply `003-bridge.sql` last. The Worker’s runtime user should have no other grants via memberships, schema ownership or PUBLIC. For example, provision distinct roles and adapt these grants to the deployed database.
+Apply the files in order with a migration owner: the portal's `npm run db:migrate` does. `002-relay-contract.sql` creates the relay tables the machine service writes, and `004-machine-service.sql` its private `machine` schema, which holds the hashes of machine tokens and link poll secrets. The Go tests apply the same files through `db.go`. The Worker’s runtime user should have no other grants via memberships, schema ownership or PUBLIC. For example, provision distinct roles and adapt these grants to the deployed database.
 
 ```sql
 grant usage on schema public,relay to portal_runtime;
@@ -25,13 +25,19 @@ grant select,update on invitations to portal_runtime;
 grant select on relay.machines,relay.monthly_usage,relay.link_tickets,relay.receipts to portal_runtime;
 grant select on pending_commands,revoked_access,reused_address to portal_runtime;
 
-grant usage on schema public to relay_service;
+grant usage on schema public,relay,machine to relay_service;
 grant select on account_entitlements,ready_commands,revoked_access to relay_service;
+grant select,insert,update,delete on relay.machines,relay.monthly_usage,relay.link_tickets,relay.receipts to relay_service;
+grant select,insert,update,delete on machine.link_secrets,machine.tokens,machine.usage to relay_service;
 ```
+
+The machine service's tests run as a role with exactly these `relay_service` grants.
 
 The Go role owns the relay tables. It has no need for identity emails, auth sessions, billing IDs, OTP ciphertext or portal cookies. Use a separate restricted role for invitation creation. Run the migration CLI with a privileged migration URL only during setup.
 
 ## Link and unlink
+
+`cmd/machine-service` implements the Go side below; `internal/checkin` documents its endpoints (`/v1/link`, `/v1/link/poll`, `/v1/checkin`, `/v1/unlink`) and the signed Plan statement a Check-in returns. Until Cloud launches it refuses `assign` and `move` with a failed receipt.
 
 1. agid obtains a challenge through the Go API. Generate independent high-entropy browser and poll secrets. Store only a SHA-256 hex digest of the browser ticket in the projection. Use at least 32 random bytes encoded as base64url. Include machine name, platform, short display code, expiration and an opaque UUID. Give agid the poll secret. Never put it in a URL.
 2. agid opens `https://portal.subsrelay.com/device?ticket=...`. The user checks the displayed code against the terminal and approves with a fresh authenticator code when enabled. The portal records an `approve` intent containing the ticket ID. A unique constraint permits only one approval. An unapproved ticket expires. The portal never creates a machine or receives its token.

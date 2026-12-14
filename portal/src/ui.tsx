@@ -1,12 +1,48 @@
 import { useState, useRef, useEffect, type ReactNode } from 'react'
 import { ArrowRight, Check, Copy, X } from 'lucide-react'
-import { sites } from './shared'
+import { planNames, sites, type Plan } from './shared'
 
 // Local development serves both hosts on a single origin.
 const local =
   typeof window !== 'undefined' && !['subsrelay.com', 'portal.subsrelay.com'].includes(location.hostname)
 export const portal = (path = '/sign-up') => (local ? '' : sites.portal) + path
 export const web = (path = '/') => (local ? '' : sites.web) + path
+// A hint, shared with the website, that this browser is signed in to the portal, so the site can
+// offer the portal instead of "Sign in". It holds only the username and plan, never the session:
+// the sign-in cookie stays host-only on the portal. The portal sets it when it loads an account and
+// clears it on sign-out or when it finds no session.
+const hint = 'subsrelay_account'
+function hintAttributes(age: number) {
+  const host = location.hostname
+  return (
+    `; Path=/; Max-Age=${age}; SameSite=Lax` +
+    (host.startsWith('portal.') ? '; Domain=' + host.slice('portal.'.length) : '') +
+    (location.protocol === 'https:' ? '; Secure' : '')
+  )
+}
+export function setSignedIn(handle: string, plan: Plan) {
+  // 7 days, the session's own lifetime (session.expiresIn in portal/server/auth.ts). Each /session
+  // load rewrites it, so a signed-in user keeps it.
+  document.cookie = hint + '=' + encodeURIComponent(handle + ':' + plan) + hintAttributes(7 * 86400)
+}
+export function clearSignedIn() {
+  document.cookie = hint + '=' + hintAttributes(0)
+}
+// Read after the first render, so static pages hydrate as built and then switch.
+export function useSignedIn() {
+  const [who, set] = useState<{ handle: string; plan: Plan }>()
+  useEffect(() => {
+    const raw = document.cookie
+      .split('; ')
+      .find((c) => c.startsWith(hint + '='))
+      ?.slice(hint.length + 1)
+    if (!raw) return
+    const [handle, plan] = decodeURIComponent(raw).split(':')
+    if (/^[a-z0-9][a-z0-9-]{2,15}-\d{4}$/.test(handle) && planNames.includes(plan as Plan))
+      set({ handle, plan: plan as Plan })
+  }, [])
+  return who
+}
 export function Brand() {
   return (
     <a className="brand" href={web()}>
@@ -16,6 +52,13 @@ export function Brand() {
   )
 }
 export function Start({ label = 'Get started free', plan = 'free' }: { label?: string; plan?: string }) {
+  const who = useSignedIn()
+  if (who)
+    return (
+      <a className="button primary" href={portal('/machines')}>
+        Open your portal <ArrowRight size={18} />
+      </a>
+    )
   return (
     <a className="button primary" href={portal('/sign-up' + (plan === 'free' ? '' : '?plan=' + plan))}>
       {label} <ArrowRight size={18} />

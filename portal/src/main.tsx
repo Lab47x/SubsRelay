@@ -16,7 +16,7 @@ if (isPage(path)) {
   show(<Marketing path={path} />)
 } else if (accountPaths.includes(path)) {
   document.title = portalTitle
-  import('./Portal').then(({ Portal }) => createRoot(root).render(<Portal path={path} />))
+  import('./Portal').then(({ PortalApp }) => createRoot(root).render(<PortalApp />))
 } else {
   document.title = notFoundTitle
   show(<NotFound />)

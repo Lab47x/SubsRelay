@@ -637,7 +637,7 @@ function Docs({ install = false }: { install?: boolean }) {
         </p>
         <Installer />
         <p>
-          When the browser opens, check the machine name and confirmation code against your terminal. Choose{' '}
+          When the browser opens, check that the code it shows matches the one in your terminal. Choose{' '}
           <strong>Link this machine</strong> and return to your terminal. Only approve a machine you
           recognize.
         </p>

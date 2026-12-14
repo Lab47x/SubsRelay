@@ -161,6 +161,43 @@ test('docs: code tabs remember the choice across the page, and old links still l
   await openDoc(page, '/integrations#local')
   await expect(page).toHaveURL(docs('/providers/local-models'))
 })
+test('docs: the overview diagram lines up, and every line meets a card', async ({ page }) => {
+  await openDoc(page, '/')
+  const figure = page.locator('figure.arch')
+  const layout = await figure.evaluate((f) => {
+    const mid = (e: Element) => {
+      const r = e.getBoundingClientRect()
+      return Math.round(r.top + r.height / 2)
+    }
+    const cards = (i: number) => [...f.querySelectorAll('.dg-col')[i].querySelectorAll('li')].map(mid)
+    const stubs = (side: string) => [...f.querySelectorAll(`.dg-wire.${side} i`)].map(mid)
+    return {
+      wide: getComputedStyle(f.querySelector('.dg-wire i')!).display !== 'none',
+      heads: [...f.querySelectorAll('.overline')]
+        .filter((e) => getComputedStyle(e).display !== 'none')
+        .map((e) => Math.round(e.getBoundingClientRect().top)),
+      // Each card's text stays on its lines and inside the card.
+      spill: [...f.querySelectorAll('.dg-col li, .dg-features li')]
+        .filter(
+          (e) =>
+            e.scrollWidth > e.clientWidth + 1 ||
+            [...e.querySelectorAll('small')].some((s) => s.getClientRects().length > 1),
+        )
+        .map((e) => e.textContent),
+      models: cards(0),
+      apps: cards(1),
+      into: stubs('in'),
+      out: stubs('out'),
+    }
+  })
+  expect(layout.spill).toEqual([])
+  if (layout.wide) {
+    // The three headings share a row, and each stub meets the middle of its card.
+    expect(new Set(layout.heads).size).toBe(1)
+    expect(layout.into).toEqual(layout.models)
+    expect(layout.out).toEqual(layout.apps)
+  }
+})
 test('docs: the integrations gallery filters by category, and a guide lists its neighbours', async ({
   page,
 }) => {

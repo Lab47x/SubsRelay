@@ -11,32 +11,37 @@ import {
   Laptop,
   LayoutDashboard,
   MessagesSquare,
+  PanelsTopLeft,
   ShieldCheck,
+  SquareTerminal,
   Wifi,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Claude, Gemini, N8n, OpenAI, OpenCode, Ollama } from '../Flow'
+import type { CSSProperties, ReactNode } from 'react'
+import { Claude, Gemini, N8n, OpenAI, Ollama } from '../Flow'
 import { cloudOpen } from '../shared'
 
+// Five on each side, so the two columns line up card for card. Keep each second line short enough to
+// fit on one line at the docs' width (the browser test checks).
 const models: [ReactNode, string, string][] = [
   [<Claude />, 'Claude', 'Claude Code'],
-  [<OpenAI />, 'ChatGPT', 'Codex or Sign in with ChatGPT'],
+  [<OpenAI />, 'ChatGPT', 'Codex or sign-in'],
   [<Gemini />, 'Google', 'Antigravity'],
   [<Globe />, 'OpenRouter', 'Any hosted model'],
   [<Ollama />, 'Local models', 'Ollama, LM Studio'],
 ]
 const apps: [ReactNode, string, string][] = [
-  [<N8n />, 'n8n', 'Workflows and AI agents'],
-  [<OpenCode />, 'Coding agents', 'OpenCode, Cline, Continue'],
-  [<CodeXml />, 'Your code', 'OpenAI SDKs, LangChain'],
-  [<MessagesSquare />, 'Chat apps', 'Open WebUI, LibreChat'],
+  [<N8n />, 'n8n', 'Workflows and agents'],
+  [<SquareTerminal />, 'Coding agents', 'Cline, Aider, Goose'],
+  [<PanelsTopLeft />, 'Editors', 'Zed, VS Code'],
+  [<CodeXml />, 'Your code', 'OpenAI SDKs'],
+  [<MessagesSquare />, 'Chat apps', 'Open WebUI'],
 ]
 
 function Column({ title, rows }: { title: string; rows: [ReactNode, string, string][] }) {
   return (
     <div className="dg-col">
       <div className="overline">{title}</div>
-      <ul>
+      <ul style={{ '--n': rows.length } as CSSProperties}>
         {rows.map(([logo, name, via]) => (
           <li key={name}>
             <span className="dg-logo" aria-hidden="true">
@@ -53,12 +58,25 @@ function Column({ title, rows }: { title: string; rows: [ReactNode, string, stri
   )
 }
 
+// The lines between a column and the hub: a stub for each card, a spine joining them, and one line to
+// the hub. Its rows match the column's, so each stub meets the middle of its card.
+function Wire({ n, side }: { n: number; side: 'in' | 'out' }) {
+  return (
+    <div className={'dg-wire ' + side} aria-hidden="true" style={{ '--n': n } as CSSProperties}>
+      {Array.from({ length: n }, (_, i) => (
+        <i key={i} />
+      ))}
+      <b />
+    </div>
+  )
+}
+
 export function Architecture() {
   return (
-    <figure className="diagram">
+    <figure className="diagram arch">
       <div className="dg">
         <Column title="Your models" rows={models} />
-        <div className="dg-wire" aria-hidden="true" />
+        <Wire n={models.length} side="in" />
         <div className="dg-hub">
           <div className="overline">On your computer</div>
           <div className="dg-chip">
@@ -66,23 +84,23 @@ export function Architecture() {
             <strong>SubsRelay</strong>
             <code>127.0.0.1:8787/v1</code>
           </div>
-          <ul>
-            <li>
-              <KeyRound size={15} aria-hidden="true" /> A key for each app
-            </li>
-            <li>
-              <ShieldCheck size={15} aria-hidden="true" /> Profiles limit what it can do
-            </li>
-            <li>
-              <LayoutDashboard size={15} aria-hidden="true" /> Local dashboard
-            </li>
-            <li>
-              <Bot size={15} aria-hidden="true" /> Runs the official CLIs
-            </li>
-          </ul>
         </div>
-        <div className="dg-wire" aria-hidden="true" />
+        <Wire n={apps.length} side="out" />
         <Column title="Your apps" rows={apps} />
+        <ul className="dg-features">
+          <li>
+            <KeyRound size={15} aria-hidden="true" /> A key for each app
+          </li>
+          <li>
+            <ShieldCheck size={15} aria-hidden="true" /> Profiles set limits
+          </li>
+          <li>
+            <LayoutDashboard size={15} aria-hidden="true" /> Local dashboard
+          </li>
+          <li>
+            <Bot size={15} aria-hidden="true" /> Uses the official CLIs
+          </li>
+        </ul>
       </div>
       <figcaption>
         Your apps call one OpenAI-compatible address on your computer. SubsRelay checks the app’s key, then

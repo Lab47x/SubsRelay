@@ -682,11 +682,19 @@ h2:hover .anchor,
   font-size: 14px;
   color: var(--quiet);
 }
+/* The overview diagram. Wide: models | wire | hub | wire | apps, with the three headings on one row
+   (subgrid), the cards in equal rows, and the features in a strip below. Narrow (by the figure's own
+   width): one column, with a short arrow between the parts. */
+.arch {
+  container-type: inline-size;
+}
 .dg {
+  --gap: 8px;
+  --dash: var(--signal) 0 6px, transparent 6px 11px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 0.95fr) 28px minmax(0, 1fr);
-  align-items: center;
-  padding: 22px;
+  grid-template-columns: minmax(0, 1fr) 40px 150px 40px minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  padding: 20px 18px 16px;
   border: 1px solid var(--line);
   border-radius: 18px;
   background:
@@ -700,26 +708,36 @@ h2:hover .anchor,
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--quiet-warm);
+  white-space: nowrap;
 }
 .dg ul {
-  display: grid;
-  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.dg li + li {
+  margin-top: 0;
+}
+.dg-col,
+.dg-hub {
+  display: grid;
+  grid-row: 1 / 3;
+  grid-template-rows: subgrid;
+}
+.dg-col ul {
+  display: grid;
+  grid-template-rows: repeat(var(--n), 1fr);
+  gap: var(--gap);
 }
 .dg-col li {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
-  margin: 0;
-}
-.dg li + li {
-  margin-top: 0;
 }
 .dg-col strong {
   display: block;
@@ -730,6 +748,7 @@ h2:hover .anchor,
   display: block;
   font-size: 12px;
   line-height: 1.3;
+  white-space: nowrap;
 }
 .dg-logo {
   display: grid;
@@ -743,23 +762,73 @@ h2:hover .anchor,
   width: 22px;
   height: 22px;
 }
+.dg-hub .overline {
+  margin-left: 0;
+  text-align: center;
+}
+.dg-hub .dg-chip {
+  align-self: center;
+}
 .dg-wire {
-  height: 2px;
-  background: repeating-linear-gradient(90deg, var(--signal) 0 6px, transparent 6px 11px);
+  position: relative;
+  display: grid;
+  grid-row: 2;
+  grid-template-rows: repeat(var(--n), 1fr);
+  gap: var(--gap);
+}
+/* Each card's stub, at the middle of its row: models' stubs run to the spine, apps' stubs run from it. */
+.dg-wire i {
   position: relative;
 }
+.dg-wire i::before,
 .dg-wire::after {
   content: '';
   position: absolute;
-  right: -2px;
-  top: -4px;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--dash));
+}
+.dg-wire.in i::before {
+  left: 0;
+  right: 50%;
+}
+.dg-wire.out i::before {
+  left: 50%;
+  right: 6px;
+}
+/* The spine joins the first stub to the last. */
+.dg-wire::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1px);
+  width: 2px;
+  top: calc((100% - (var(--n) - 1) * var(--gap)) / (2 * var(--n)));
+  bottom: calc((100% - (var(--n) - 1) * var(--gap)) / (2 * var(--n)));
+  background: repeating-linear-gradient(180deg, var(--dash));
+}
+/* One line between the spine and the hub's chip, which sits at the middle of the row. */
+.dg-wire.in::after {
+  left: 50%;
+  right: 6px;
+}
+.dg-wire.out::after {
+  left: 0;
+  right: 50%;
+}
+/* Arrowheads: into the chip, and into each app's card. */
+.dg-wire.in b,
+.dg-wire.out i::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin-top: -5px;
   border: 5px solid transparent;
   border-left: 7px solid var(--signal);
   border-right: 0;
 }
-.dg-hub {
-  display: grid;
-  gap: 12px;
+.dg-wire.out b {
+  display: none;
 }
 .dg-chip {
   display: grid;
@@ -780,17 +849,92 @@ h2:hover .anchor,
   font: 12px var(--mono);
   color: var(--signal-glow);
 }
-.dg-hub li {
+.dg .dg-features {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 8px 22px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.dg-features li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 13px;
-  color: var(--ink-soft);
   line-height: 1.35;
+  color: var(--ink-soft);
 }
-.dg-hub li svg {
+.dg-features svg {
   flex-shrink: 0;
   color: var(--signal-strong);
+}
+@container (max-width: 640px) {
+  .dg {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    padding: 16px;
+  }
+  .dg-col,
+  .dg-hub {
+    display: block;
+    grid-row: auto;
+  }
+  .dg-col ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+  }
+  .dg-col li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .dg-hub {
+    justify-self: center;
+    width: min(100%, 220px);
+  }
+  /* The address on the chip already says where it runs, and the arrows meet the chip directly. */
+  .dg-hub .overline {
+    display: none;
+  }
+  .dg-wire {
+    display: block;
+    grid-row: auto;
+    justify-self: center;
+    width: 2px;
+    height: 30px;
+    margin: 8px 0 6px;
+    background: repeating-linear-gradient(180deg, var(--dash));
+  }
+  .dg-wire i,
+  .dg-wire::before,
+  .dg-wire::after {
+    display: none;
+  }
+  .dg-wire.in b,
+  .dg-wire.out b {
+    display: block;
+    position: absolute;
+    right: auto;
+    left: -4px;
+    top: auto;
+    bottom: -2px;
+    margin: 0;
+    border: 5px solid transparent;
+    border-top: 7px solid var(--signal);
+    border-bottom: 0;
+  }
+  .dg .dg-features {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    justify-content: start;
+  }
+}
+@container (max-width: 420px) {
+  .dg-col ul,
+  .dg .dg-features {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Network map: where the app runs, the address it uses */
@@ -1056,17 +1200,6 @@ h2:hover .anchor,
   .docs-nav.open {
     display: grid;
   }
-  .dg {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 16px;
-  }
-  .dg-wire {
-    width: 2px;
-    height: 24px;
-    justify-self: center;
-    background: repeating-linear-gradient(180deg, var(--signal) 0 6px, transparent 6px 11px);
-  }
   .nm {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
@@ -1089,14 +1222,6 @@ h2:hover .anchor,
   .rp-fails {
     justify-content: flex-start;
     max-width: none;
-  }
-  .dg-wire::after {
-    right: -4px;
-    top: auto;
-    bottom: -2px;
-    border: 5px solid transparent;
-    border-top: 7px solid var(--signal);
-    border-bottom: 0;
   }
 }
 @media (max-width: 640px) {

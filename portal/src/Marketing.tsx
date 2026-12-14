@@ -12,12 +12,13 @@ import {
   Menu,
   Plus,
   ShieldCheck,
-  Terminal,
   X,
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
-import { Brand, Start, Alert, CopyButton, portal, web, useSignedIn } from './ui'
-import { pages, planNames, plans, hasCloud, cloudOpen } from './shared'
+import { Brand, Start, Alert, CopyButton, Installer, portal, web, useSignedIn } from './ui'
+import { Docs } from './docs/Docs'
+import { isDoc } from './docs/registry'
+import { planNames, plans, hasCloud, cloudOpen, type PagePath } from './shared'
 import { request } from './client'
 
 function Header({ path }: { path: string }) {
@@ -38,7 +39,7 @@ function Header({ path }: { path: string }) {
             <a
               key={url}
               href={web(url)}
-              aria-current={path === url ? 'page' : undefined}
+              aria-current={path === url || (url === '/docs' && isDoc(path)) ? 'page' : undefined}
               onClick={() => set(false)}
             >
               {label}
@@ -130,53 +131,6 @@ function Footer() {
     </footer>
   )
 }
-export function Installer() {
-  const [win, set] = useState(false)
-  // Until the first release is uploaded the installers answer 503, so say so instead of offering a
-  // command that fails. /download/latest is a small file the Worker serves from the downloads bucket.
-  const [unpublished, setUnpublished] = useState(false)
-  useEffect(() => {
-    fetch('/download/latest', { cache: 'no-store' })
-      .then((res) => setUnpublished(!res.ok))
-      .catch(() => {})
-  }, [])
-  const command = win
-    ? 'irm https://subsrelay.com/install.ps1 | iex'
-    : 'curl -fsSL https://subsrelay.com/install.sh | sh'
-  // install.sh runs in its own shell, so it can't put ~/.local/bin on this terminal's PATH. The full
-  // path works straight away; install.ps1 runs in the PowerShell session itself, so plain agid works.
-  const start = win ? 'agid' : '~/.local/bin/agid'
-  return (
-    <div className="console">
-      {unpublished && (
-        <Alert notice="The installers are not published yet. They go live with the first release." />
-      )}
-      <div className="console-top">
-        <Terminal size={18} />
-        <button type="button" aria-pressed={!win} onClick={() => set(false)}>
-          macOS / Linux
-        </button>
-        <button type="button" aria-pressed={win} onClick={() => set(true)}>
-          Windows
-        </button>
-      </div>
-      <div className="codeblock">
-        <code>
-          <span>{win ? 'PS> ' : '$ '}</span>
-          {command}
-        </code>
-        <CopyButton value={command} />
-      </div>
-      <div className="codeblock">
-        <code>
-          <span>{win ? 'PS> ' : '$ '}</span>
-          {start}
-        </code>
-        <CopyButton value={start} />
-      </div>
-    </div>
-  )
-}
 const steps = [
   [
     'Install SubsRelay',
@@ -256,8 +210,8 @@ function How() {
                 <dl>
                   <dt>Base URL</dt>
                   <dd>
-                    <code>http://localhost:8787/v1</code>
-                    <CopyButton label="Copy base URL" value="http://localhost:8787/v1" />
+                    <code>http://127.0.0.1:8787/v1</code>
+                    <CopyButton label="Copy base URL" value="http://127.0.0.1:8787/v1" />
                   </dd>
                   <dt>Authentication</dt>
                   <dd>Your SubsRelay key</dd>
@@ -266,7 +220,7 @@ function How() {
                 </dl>
               </div>
             )}
-            <a href="/docs" className="textlink">
+            <a href="/docs/quickstart" className="textlink">
               Open the setup guide <ArrowRight size={16} />
             </a>
           </div>
@@ -311,7 +265,7 @@ function UseCases() {
         <h2>The tools you already use.</h2>
         <div className="uses">
           {cases.map((item) => (
-            <a key={item.name} href={'/docs#' + item.link}>
+            <a key={item.name} href={'/docs/integrations#' + item.link}>
               <div className="use-icon">{item.logo}</div>
               <h3>{item.name}</h3>
               <p>{item.copy}</p>
@@ -637,131 +591,6 @@ function Waitlist() {
   )
 }
 
-function Docs({ install = false }: { install?: boolean }) {
-  return (
-    <div className="wrap page docs">
-      <nav aria-label="Documentation">
-        <strong>Getting started</strong>
-        <a href="/install">Install SubsRelay</a>
-        <a href="/docs#connect">Connect your models</a>
-        <a href="/docs#keys">Create an API key</a>
-        <a href="/docs#apps">Point your app at SubsRelay</a>
-        <strong>Integrations</strong>
-        {cases.map((item) => (
-          <a href={'/docs#' + item.link} key={item.link}>
-            {item.name}
-          </a>
-        ))}
-        <strong>Remote access</strong>
-        <a href="/docs#cloud">Enable Cloud</a>
-      </nav>
-      <article className="prose">
-        <div className="eyebrow">Documentation</div>
-        <h1>{install ? 'Install SubsRelay' : 'Quickstart'}</h1>
-        <p>
-          Use a SubsRelay account to link your computer, even on Free.{' '}
-          <a href={portal()}>Create an account</a> or <a href={portal('/sign-in')}>sign in</a>.
-        </p>
-        {!install && <h2>1. Install SubsRelay</h2>}
-        <p>
-          Choose your operating system. Review the <a href="/install.sh">shell installer</a> or{' '}
-          <a href="/install.ps1">PowerShell installer</a> before running it. Then start the SubsRelay app with{' '}
-          <code>agid</code>. On macOS and Linux, use its full path, <code>~/.local/bin/agid</code>, until that
-          folder is on your PATH; the installer prints the line that adds it.
-        </p>
-        <Installer />
-        <p>
-          When the browser opens, check that the code it shows matches the one in your terminal. Choose{' '}
-          <strong>Link this machine</strong> and return to your terminal. Only approve a machine you
-          recognize.
-        </p>
-        {install ? (
-          <a href="/docs#connect" className="button dark">
-            Connect your models <ArrowRight size={16} />
-          </a>
-        ) : (
-          <>
-            <h2 id="connect">2. Connect your models</h2>
-            <p>
-              On this computer, run <code>agid providers</code> to connect Claude via Claude Code, ChatGPT via
-              Codex or Sign in with ChatGPT, or Google via Antigravity (on Linux and Windows; not on macOS
-              yet). Run <code>agid dashboard</code> to open the SubsRelay dashboard.
-            </p>
-            <h2 id="keys">3. Create an API key</h2>
-            <p>
-              In the SubsRelay dashboard, create a separate key for each app and pick its profile. A profile
-              sets which models the key may use, what an agent may do on your computer and how many runs the
-              key can start an hour (60 by default). Run <code>agid profiles</code> to see them, and edit them
-              in <code>config.toml</code>. Copy the key to your app’s secure credential storage. Revoke it
-              from the same dashboard if it’s ever exposed.
-            </p>
-            <h2 id="apps">4. Point your app at SubsRelay</h2>
-            <p>
-              Select an OpenAI-compatible connection. Use the key you just created, a model ID from SubsRelay
-              and the base URL below. SubsRelay only accepts connections from its own computer at first. To
-              reach it from other computers on your network, give it a network address and a TLS certificate (
-              <code>listen</code>, <code>tls_cert</code> and <code>tls_key</code> in <code>config.toml</code>
-              ), then use <code>https://</code> and that computer’s name instead of <code>localhost</code>.
-            </p>
-            <div className="inline-code">
-              <code>http://localhost:8787/v1</code>
-              <CopyButton value="http://localhost:8787/v1" label="Copy base URL" />
-            </div>
-            <h2 id="n8n">n8n workflows</h2>
-            <p>
-              Add an OpenAI credential to n8n and set its base URL. For n8n in a container, use a hostname
-              that reaches the host computer.{' '}
-              {cloudOpen
-                ? 'For n8n Cloud, use your SubsRelay Cloud URL.'
-                : 'n8n Cloud will reach your machine through SubsRelay Cloud, which is coming soon.'}{' '}
-              Select the credential and model in the workflow’s chat model node.
-            </p>
-            <h2 id="agents">Coding agents</h2>
-            <p>
-              In OpenCode or Hermes, choose a custom OpenAI-compatible provider. Set the base URL and model
-              ID, then supply the SubsRelay key through your agent’s secure settings. Choose a tool-capable
-              model for agent workflows.
-            </p>
-            <h2 id="scripts">Scripts</h2>
-            <p>
-              Set <code>OPENAI_API_KEY</code> to your SubsRelay key in your local environment. With the OpenAI
-              Python client installed, list available models to test the connection.
-            </p>
-            <pre>
-              {
-                'from openai import OpenAI\n\nclient = OpenAI(base_url="http://localhost:8787/v1")\nfor model in client.models.list():\n    print(model.id)'
-              }
-            </pre>
-            <h2 id="local">Local models</h2>
-            <p>
-              Start Ollama or the LM Studio server and load a model. On the computer running SubsRelay, run{' '}
-              <code>agid sources find</code> to add it, or{' '}
-              <code>agid sources add &lt;name&gt; &lt;url&gt;</code> for any other OpenAI-compatible server.
-              Select the new model when configuring your app. Keep the model server private.
-            </p>
-            <h2 id="cloud">Enable Cloud</h2>
-            {cloudOpen ? (
-              <p>
-                Use your <a href={portal('/cloud')}>invite code</a> and choose Cloud or Business. Assign a
-                linked machine under Machines, then replace the local base URL in your remote app with the
-                HTTPS address shown there. Keep the machine awake. An address can move to another machine once
-                that machine has been linked for an hour.
-              </p>
-            ) : (
-              <p>
-                Cloud is coming soon. It will give a linked machine a public HTTPS address, so a remote app
-                can reach your machine without opening ports. Join the waitlist to hear when it opens.
-              </p>
-            )}
-            <a href="/waitlist" className="button dark">
-              Join the waitlist <ArrowRight size={16} />
-            </a>
-          </>
-        )}
-      </article>
-    </div>
-  )
-}
 const legal = {
   terms: [
     [
@@ -851,7 +680,7 @@ export function NotFound() {
     </>
   )
 }
-export function Marketing({ path }: { path: keyof typeof pages }) {
+export function Marketing({ path }: { path: PagePath }) {
   return (
     <>
       <a className="skip" href="#main">
@@ -865,8 +694,8 @@ export function Marketing({ path }: { path: keyof typeof pages }) {
           <Pricing />
         ) : path === '/waitlist' ? (
           <Waitlist />
-        ) : path === '/docs' || path === '/install' ? (
-          <Docs install={path === '/install'} />
+        ) : isDoc(path) ? (
+          <Docs path={path} />
         ) : path === '/faq' ? (
           <FAQ standalone />
         ) : (

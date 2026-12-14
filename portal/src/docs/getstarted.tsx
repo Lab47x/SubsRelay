@@ -1,0 +1,461 @@
+// Get started: the docs home, the quickstart, installing and linking a computer.
+import { BookOpen, Boxes, Code2, Download, KeyRound, Laptop, Link2, Mail, Rocket } from 'lucide-react'
+import { Installer, portal } from '../ui'
+import { Architecture } from './Diagram'
+import { Callout, Card, Cards, Code, CodeTabs, H2, Settings, Step, Steps, Terminal, type Tab } from './kit'
+
+export const base = 'http://127.0.0.1:8787/v1'
+
+const setKey: Tab[] = [
+  { label: 'macOS / Linux', lang: 'sh', code: 'export SUBSRELAY_API_KEY="agid_sk_..."' },
+  { label: 'Windows', lang: 'powershell', code: '$env:SUBSRELAY_API_KEY = "agid_sk_..."' },
+]
+const listModels: Tab[] = [
+  {
+    label: 'curl',
+    lang: 'sh',
+    code: `curl ${base}/models \\\n  -H "Authorization: Bearer $SUBSRELAY_API_KEY"`,
+  },
+  {
+    label: 'PowerShell',
+    lang: 'powershell',
+    code: `$headers = @{ Authorization = "Bearer $env:SUBSRELAY_API_KEY" }
+(Invoke-RestMethod ${base}/models -Headers $headers).data.id`,
+  },
+]
+export const firstRequest: Tab[] = [
+  {
+    label: 'curl',
+    lang: 'sh',
+    code: `curl ${base}/chat/completions \\
+  -H "Authorization: Bearer $SUBSRELAY_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "claude-code/sonnet",
+    "messages": [{"role": "user", "content": "Say hello in five words."}]
+  }'`,
+  },
+  {
+    label: 'Python',
+    lang: 'python',
+    title: 'hello.py',
+    code: `import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="${base}",
+    api_key=os.environ["SUBSRELAY_API_KEY"],
+)
+
+response = client.chat.completions.create(
+    model="claude-code/sonnet",
+    messages=[{"role": "user", "content": "Say hello in five words."}],
+)
+print(response.choices[0].message.content)`,
+  },
+  {
+    label: 'Node.js',
+    lang: 'js',
+    title: 'hello.mjs',
+    code: `import OpenAI from 'openai'
+
+const client = new OpenAI({
+  baseURL: '${base}',
+  apiKey: process.env.SUBSRELAY_API_KEY,
+})
+
+const response = await client.chat.completions.create({
+  model: 'claude-code/sonnet',
+  messages: [{ role: 'user', content: 'Say hello in five words.' }],
+})
+console.log(response.choices[0].message.content)`,
+  },
+  {
+    label: 'PowerShell',
+    lang: 'powershell',
+    code: `$headers = @{ Authorization = "Bearer $env:SUBSRELAY_API_KEY" }
+$body = @{
+  model    = "claude-code/sonnet"
+  messages = @(@{ role = "user"; content = "Say hello in five words." })
+} | ConvertTo-Json -Depth 5
+$response = Invoke-RestMethod ${base}/chat/completions -Method Post \`
+  -Headers $headers -ContentType "application/json" -Body $body
+$response.choices[0].message.content`,
+  },
+]
+
+export function Overview() {
+  return (
+    <>
+      <p className="lede">
+        SubsRelay runs on your computer and turns the AI subscriptions you already pay for, Claude, ChatGPT
+        and Google, plus your local models, into one OpenAI-compatible API. Any app that lets you set an
+        OpenAI base URL can use them.
+      </p>
+      <Architecture />
+      <H2 id="start">Start here</H2>
+      <Cards>
+        <Card href="/docs/quickstart" title="Quickstart" icon={<Rocket />}>
+          Install, connect a model and make your first request.
+        </Card>
+        <Card href="/install" title="Install SubsRelay" icon={<Download />}>
+          macOS, Linux and Windows installers, Docker and building from source.
+        </Card>
+        <Card href="/docs/account" title="Link your computer" icon={<Link2 />}>
+          Connect the app to your free SubsRelay account.
+        </Card>
+        <Card href="/docs/integrations" title="Integrations" icon={<Boxes />}>
+          Set up n8n, coding agents, scripts and local models.
+        </Card>
+      </Cards>
+      <H2 id="essentials">The essentials</H2>
+      <p>
+        Every app connects the same way. These are the values you’ll paste into its settings once SubsRelay is
+        running.
+      </p>
+      <Settings
+        rows={[
+          ['Base URL', base, 'On the computer running SubsRelay'],
+          ['API key', 'agid_sk_...', 'Create one for each app in the dashboard or with agid keys create'],
+          ['Model', 'claude-code/sonnet', 'Any ID from GET /v1/models'],
+        ]}
+      />
+      <H2 id="how">How it works</H2>
+      <Cards columns={3}>
+        <Card href="/docs/quickstart#connect" title="Your subscriptions" icon={<Laptop />}>
+          SubsRelay runs the official Claude Code, Codex and Antigravity CLIs, signed in with your own
+          accounts.
+        </Card>
+        <Card href="/docs/quickstart#key" title="One key per app" icon={<KeyRound />}>
+          Each key has a profile: which models it may use, what an agent may do, and how many runs an hour.
+        </Card>
+        <Card href="/docs/quickstart#request" title="One API" icon={<Code2 />}>
+          OpenAI Chat Completions with streaming and tool calls, so existing clients work unchanged.
+        </Card>
+      </Cards>
+      <H2 id="help">Get help</H2>
+      <Cards>
+        <Card href="/faq" title="Frequently asked questions" icon={<BookOpen />}>
+          Plans, keys, limits and Cloud.
+        </Card>
+        <Card href="mailto:support@subsrelay.com" title="Contact support" icon={<Mail />}>
+          Write to support@subsrelay.com.
+        </Card>
+      </Cards>
+    </>
+  )
+}
+
+export function Quickstart() {
+  return (
+    <>
+      <p className="lede">
+        Install SubsRelay, connect one of your subscriptions or a local model, and make your first API call.
+        You need a computer running macOS, Linux or Windows.
+      </p>
+      <Callout title="What you need">
+        <p>At least one of these. You can add the others later.</p>
+        <ul>
+          <li>A Claude plan, used through Claude Code</li>
+          <li>A ChatGPT plan, used through Codex or Sign in with ChatGPT</li>
+          <li>A Google account, used through Antigravity (Linux and Windows)</li>
+          <li>An OpenRouter API key, for any hosted model</li>
+          <li>A local model server such as Ollama or LM Studio</li>
+        </ul>
+      </Callout>
+      <Steps>
+        <Step title="Create your free account" id="account">
+          <p>
+            SubsRelay needs an account, even on Free. Free has no limit on runs or computers, for personal,
+            non-commercial use.
+          </p>
+          <div className="actions">
+            <a className="button dark" href={portal()}>
+              Create an account
+            </a>
+            <a className="button" href={portal('/sign-in')}>
+              Sign in
+            </a>
+          </div>
+        </Step>
+        <Step title="Install the SubsRelay app" id="install">
+          <p>
+            Run the installer for your system. Review the <a href="/install.sh">shell installer</a> or{' '}
+            <a href="/install.ps1">PowerShell installer</a> first if you like. The second line starts
+            SubsRelay.
+          </p>
+          <Installer />
+          <p>
+            On macOS and Linux the app goes in <code>~/.local/bin</code>. Use the full path,{' '}
+            <code>~/.local/bin/agid</code>, until that folder is on your PATH; the installer prints the line
+            that adds it. Docker and building from source are on the <a href="/install">install page</a>.
+          </p>
+        </Step>
+        <Step title="Run setup and connect your models" id="connect">
+          <p>
+            The first time you run <code>agid</code> it opens a guided setup in the terminal. It finds Claude
+            Code, Codex and Antigravity, lets you pick providers, and hands you to each one’s own sign-in.
+            SubsRelay signs each CLI in separately from you, so your own settings and history stay out of API
+            runs.
+          </p>
+          <p>Setup then sends a test prompt to each provider and creates your first API key:</p>
+          <Terminal
+            lines={[
+              { cmd: 'agid' },
+              { out: '…' },
+              { out: '✓ API key for my-first-app (shown once; copy it now)' },
+              { out: '' },
+              { out: '  agid_sk_Xb3f…' },
+              { out: '' },
+              { out: `  Base URL   ${base}` },
+              { out: `  Models     GET ${base}/models` },
+            ]}
+          />
+          <Callout kind="warning" title="Copy the key now">
+            <p>
+              SubsRelay keeps only a hash of each key, so it can’t show it again. If you lose it, create a new
+              one.
+            </p>
+          </Callout>
+          <p>
+            Setup ends by linking this computer to your account. Approve it in the browser window that opens,
+            after checking that the code there matches the one in your terminal. Until a computer is linked,
+            requests get <code>403 account_required</code>. See <a href="/docs/account">Link your computer</a>
+            .
+          </p>
+          <p>
+            Run <code>agid providers</code> at any time to add or remove providers, and{' '}
+            <code>agid sources find</code> to add Ollama or LM Studio.
+          </p>
+        </Step>
+        <Step title="Make your first request" id="request">
+          <p>Put the key in an environment variable, so it stays out of your code:</p>
+          <CodeTabs tabs={setKey} />
+          <p>List the models this key can use:</p>
+          <CodeTabs tabs={listModels} />
+          <p>
+            Then send a chat request. This example uses <code>claude-code/sonnet</code>; swap in any model ID
+            from the list.
+          </p>
+          <CodeTabs tabs={firstRequest} />
+          <p>The reply is a standard Chat Completions response:</p>
+          <Code
+            lang="json"
+            title="Response"
+            code={`{
+  "id": "chatcmpl-…",
+  "object": "chat.completion",
+  "model": "claude-code/sonnet",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": { "role": "assistant", "content": "Hello there, nice to meet!" }
+    }
+  ],
+  "usage": { "prompt_tokens": 14, "completion_tokens": 8, "total_tokens": 22 },
+  "agid": { "session_id": "ses_…", "tool_calls": 0 }
+}`}
+          />
+          <p>
+            Add <code>"stream": true</code> to get the reply as server-sent events, as with OpenAI.
+          </p>
+        </Step>
+        <Step title="Give each app its own key" id="key">
+          <p>
+            Create a key for every app that connects, so you can see its usage and revoke it alone. Open the
+            dashboard with <code>agid dashboard</code>, or use the command line:
+          </p>
+          <Terminal lines={[{ cmd: 'agid keys create --name n8n --profile readonly' }]} />
+          <p>
+            A key’s <strong>profile</strong> sets which models it may use, what an agent may do on your
+            computer and how many runs it can start an hour (60 by default). <code>agid profiles</code> lists
+            them.
+          </p>
+        </Step>
+        <Step title="Connect your app" id="app">
+          <p>
+            Paste the base URL, key and a model ID into any app with an OpenAI-compatible setting.
+            Step-by-step guides:
+          </p>
+          <Cards>
+            <Card href="/docs/integrations#n8n" title="n8n" />
+            <Card href="/docs/integrations#agents" title="Coding agents" />
+            <Card href="/docs/integrations#scripts" title="Scripts" />
+            <Card href="/docs/integrations#local" title="Local models" />
+          </Cards>
+        </Step>
+      </Steps>
+    </>
+  )
+}
+
+export function Install() {
+  return (
+    <>
+      <p className="lede">
+        Install the SubsRelay app on the computer where your subscriptions and models should run. The command
+        is <code>agid</code>.
+      </p>
+      <Callout>
+        <p>
+          You need a SubsRelay account to link the computer, even on Free.{' '}
+          <a href={portal()}>Create an account</a> or <a href={portal('/sign-in')}>sign in</a>.
+        </p>
+      </Callout>
+      <H2 id="installer">Run the installer</H2>
+      <p>
+        Choose your system. Review the <a href="/install.sh">shell installer</a> or{' '}
+        <a href="/install.ps1">PowerShell installer</a> before running it if you like. Each one downloads the
+        latest release and checks it against the release’s published checksums.
+      </p>
+      <Installer />
+      <p>
+        On macOS and Linux, <code>agid</code> goes in <code>~/.local/bin</code>. Use its full path,{' '}
+        <code>~/.local/bin/agid</code>, until that folder is on your PATH; the installer prints the line that
+        adds it for your shell. On Windows the installer updates PATH for the open PowerShell window, so{' '}
+        <code>agid</code> works straight away. To install a particular release, set <code>AGID_VERSION</code>,
+        for example <code>AGID_VERSION=v1.2.3</code>.
+      </p>
+      <H2 id="first-run">Start SubsRelay</H2>
+      <p>
+        Run <code>agid</code>. The first run opens a guided setup: pick providers, sign each one in, choose
+        who can reach the API, create your first API key, and link this computer to your account. When the
+        browser opens, check that the code it shows matches the one in your terminal, choose{' '}
+        <strong>Link this machine</strong>, and return to the terminal. Only approve a computer you recognize.
+      </p>
+      <p>
+        Setup also offers to run SubsRelay in the background at login. Afterwards, <code>agid</code> opens a
+        small menu, and <code>agid setup</code> runs setup again.
+      </p>
+      <Terminal lines={[{ cmd: 'agid doctor' }]} title="Check everything" />
+      <p>
+        <code>agid doctor</code> checks the CLI installs, sign-ins, your settings, the server and your plan.
+      </p>
+      <H2 id="requirements">Requirements</H2>
+      <ul>
+        <li>
+          Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old,
+          setup offers to install SubsRelay’s own copy of the official build, kept apart from yours.
+        </li>
+        <li>
+          On Windows, SubsRelay runs only native <code>.exe</code> files. Install Claude Code with its native
+          installer. For Codex installed with npm, SubsRelay finds the native <code>codex.exe</code> inside
+          the package.
+        </li>
+        <li>Antigravity works on Linux and Windows. It isn’t offered on macOS yet.</li>
+      </ul>
+      <H2 id="docker">Docker</H2>
+      <p>
+        The repository includes a <code>docker-compose.yml</code>. Setup inside the container installs the
+        CLIs into the data volume and signs you in.
+      </p>
+      <Terminal
+        lines={[
+          { cmd: 'docker compose up -d' },
+          { cmd: 'docker compose exec -it agenticid agid setup' },
+          { cmd: 'docker compose restart agenticid' },
+        ]}
+      />
+      <ul>
+        <li>
+          The <code>/data</code> volume holds SubsRelay’s settings, keys, usage log, its copies of Claude Code
+          and Codex, and their sign-ins.
+        </li>
+        <li>
+          Mount the folders agents may work in at <code>/workspaces</code>.
+        </li>
+        <li>
+          The port is published on the host’s <code>127.0.0.1</code> only. Other containers in the same
+          Compose project use <code>http://agenticid:8787/v1</code>.
+        </li>
+      </ul>
+      <H2 id="source">Build from source</H2>
+      <p>With Go 1.26 or later:</p>
+      <Code code="go install github.com/lab47x/agenticid/cmd/agid@latest" />
+      <p>A build from source doesn’t need a SubsRelay account; release builds do.</p>
+      <H2 id="next">Next steps</H2>
+      <Cards>
+        <Card href="/docs/quickstart#request" title="Make your first request" icon={<Rocket />} />
+        <Card href="/docs/integrations" title="Connect an app" icon={<Boxes />} />
+      </Cards>
+    </>
+  )
+}
+
+export function Account() {
+  return (
+    <>
+      <p className="lede">
+        Each computer running SubsRelay is linked to your SubsRelay account. Linking is free and takes one
+        approval in your browser.
+      </p>
+      <H2 id="link">Link a computer</H2>
+      <p>
+        Setup offers to link at the end. To link later, or again after unlinking, run <code>agid link</code>:
+      </p>
+      <Terminal
+        lines={[
+          { cmd: 'agid link --name "Work laptop"' },
+          { out: 'To link this machine to your SubsRelay account, open' },
+          { out: '' },
+          { out: '  https://portal.subsrelay.com/device?ticket=…' },
+          { out: '' },
+          { out: 'sign in or sign up (Free is fine), and check that the portal shows this code:' },
+          { out: '' },
+          { out: '  K7QM-3XPD' },
+          { out: '' },
+          { out: 'Opened it in your browser.' },
+          { out: 'Waiting for you to approve it (until 14:05)…' },
+          { out: '✓ Linked. Account sam-4821, plan Free.' },
+          { out: 'A running server picks this up within a minute; no restart is needed.' },
+        ]}
+      />
+      <Steps>
+        <Step title="Open the address">
+          <p>
+            <code>agid link</code> opens the portal in your browser. On a server without a browser, open the
+            printed address on any device.
+          </p>
+        </Step>
+        <Step title="Check the code">
+          <p>
+            Sign in or sign up, and check that the portal shows the same code as your terminal. If it doesn’t,
+            close the page: someone else may have sent you the link.
+          </p>
+        </Step>
+        <Step title="Approve">
+          <p>
+            Choose <strong>Link this machine</strong>. The terminal confirms once you approve, and a running
+            server picks the link up within a minute. We email you whenever a computer is linked.
+          </p>
+        </Step>
+      </Steps>
+      <Callout kind="note">
+        <p>
+          <code>--name</code> sets the name shown in the portal. Without it, SubsRelay uses the computer’s
+          name.
+        </p>
+      </Callout>
+      <H2 id="checkins">What SubsRelay sends</H2>
+      <p>
+        <code>agid serve</code> checks in when it starts and every 6 hours. A check-in sends only the app’s
+        version and your platform, and learns whether you removed the computer in the portal. Your prompts,
+        replies, API keys and provider sign-ins never go to SubsRelay. A computer that can’t reach SubsRelay
+        keeps working.
+      </p>
+      <p>
+        <code>agid doctor</code> and the dashboard show the account, the plan and the last check-in. The
+        computer’s token is kept in <code>account/</code> in the data folder, readable only by you and never
+        by runs.
+      </p>
+      <H2 id="unlink">Remove a computer</H2>
+      <p>
+        Run <code>agid unlink</code> on the computer, or remove it under <strong>Machines</strong> in the{' '}
+        <a href={portal('/machines')}>portal</a>. After that, its requests get{' '}
+        <code>403 account_required</code> until you link it again.
+      </p>
+      <Terminal lines={[{ cmd: 'agid unlink' }]} />
+    </>
+  )
+}

@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
-  ChartNoAxesColumn,
   Check,
   Cloud,
   CreditCard,
@@ -17,14 +16,22 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Brand, CopyButton, Alert, Modal, web } from './ui'
-import { plans, planNames, hasCloud, type Account, type Machine, type State, type Plan } from './shared'
+import {
+  plans,
+  planNames,
+  hasCloud,
+  cloudOpen,
+  type Account,
+  type Machine,
+  type State,
+  type Plan,
+} from './shared'
 import { request, preview } from './client'
 import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
 import './portal.css'
 
 const routes = [
   ['/machines', 'Machines', Monitor],
-  ['/usage', 'Usage', ChartNoAxesColumn],
   ['/cloud', 'Cloud', Cloud],
   ['/billing', 'Billing', CreditCard],
   ['/security', 'Security', ShieldCheck],
@@ -138,8 +145,6 @@ export function Portal({ path }: { path: string }) {
           </div>
           {path === '/machines' ? (
             <Machines {...props} />
-          ) : path === '/usage' ? (
-            <Usage a={a} />
           ) : path === '/billing' ? (
             <Billing {...props} />
           ) : path === '/cloud' ? (
@@ -220,7 +225,6 @@ function Machines({ a, refresh }: Props) {
   function open(kind: 'remove' | 'move' | 'link', machine?: Machine) {
     void dialog.run(async () => setModal({ kind, machine }))
   }
-  const unavailable = a.plan === 'free' && a.machines.length >= 1
   return (
     <div className="stack">
       <div className="row">
@@ -333,10 +337,14 @@ function Machines({ a, refresh }: Props) {
         <div className="row panel">
           <div>
             <h3>Connect from anywhere</h3>
-            <p>Get an encrypted Cloud address without opening ports.</p>
+            <p>
+              {cloudOpen
+                ? 'Get an encrypted Cloud address without opening ports.'
+                : 'Coming soon: an encrypted Cloud address without opening ports.'}
+            </p>
           </div>
           <a className="button small" href="/cloud">
-            Cloud access <ArrowRight size={16} />
+            {cloudOpen ? 'Cloud access' : 'Join the waitlist'} <ArrowRight size={16} />
           </a>
         </div>
       )}
@@ -355,30 +363,17 @@ function Machines({ a, refresh }: Props) {
         >
           {modal.kind === 'link' ? (
             <div className="stack">
-              {unavailable ? (
-                <>
-                  <p>
-                    Free includes one machine. Remove the current one or change your plan to link another.
-                  </p>
-                  <a className="button dark" href="/billing">
-                    Compare plans
-                  </a>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Install and run <code>agid</code> on the new computer. In the browser it opens, confirm
-                    the terminal code and approve the link.
-                  </p>
-                  <a className="button dark" href={web('/install')}>
-                    Install instructions <ArrowRight size={16} />
-                  </a>
-                  {preview && (
-                    <a className="inline-link" href="/device?ticket=demo">
-                      Simulate a device request
-                    </a>
-                  )}
-                </>
+              <p>
+                Install and run <code>agid</code> on the new computer. In the browser it opens, confirm the
+                terminal code and approve the link.
+              </p>
+              <a className="button dark" href={web('/install')}>
+                Install instructions <ArrowRight size={16} />
+              </a>
+              {preview && (
+                <a className="inline-link" href="/device?ticket=demo">
+                  Simulate a device request
+                </a>
               )}
             </div>
           ) : (
@@ -447,47 +442,6 @@ function Machines({ a, refresh }: Props) {
   )
 }
 
-function Usage({ a }: { a: Account }) {
-  const free = a.plan === 'free',
-    now = new Date(),
-    reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
-  return (
-    <div className="stack">
-      <p>Monthly runs across your linked machines.</p>
-      <div className="panel stack">
-        <div className="row">
-          <h3>{now.toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h3>
-          <ChartNoAxesColumn />
-        </div>
-        <div className="usage-number">
-          {a.runs.toLocaleString()}{' '}
-          <span>{free ? ' / ' + a.allowance.toLocaleString() : ' / unlimited'} runs</span>
-        </div>
-        {free && (
-          <progress aria-label="Monthly runs" value={Math.min(a.runs, a.allowance)} max={a.allowance} />
-        )}
-        <p>
-          {free
-            ? Math.max(0, a.allowance - a.runs).toLocaleString() +
-              ' left. Resets ' +
-              reset.toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'long' }) +
-              ' at 00:00 UTC.'
-            : 'Your plan has unlimited SubsRelay runs. Provider limits still apply.'}
-        </p>
-        {free && (
-          <a className="button dark" href="/billing">
-            Get unlimited runs
-          </a>
-        )}
-      </div>
-      <small>
-        Only aggregate run counts are sent to your account. Manage individual key limits in agid on your
-        computer.
-      </small>
-    </div>
-  )
-}
-
 function Billing({ a }: Props) {
   const action = useAction()
   const [seats, setSeats] = useState(a.seats)
@@ -524,12 +478,13 @@ function Billing({ a }: Props) {
         )}
       </div>
       <h2>Change plan</h2>
-      <p>Prices below are placeholders. Confirm the final amount on Stripe before paying.</p>
+      {cloudOpen && <p>Prices below are placeholders. Confirm the final amount on Stripe before paying.</p>}
       {action.alerts}
       <div className="options">
         {planNames.map((id) => {
           const p = plans[id],
             current = a.plan === id,
+            soon = hasCloud(id) && !cloudOpen && !current,
             limited = hasCloud(id) && !a.invited
           return (
             <div key={id} className={'panel stack' + (chosen === id ? ' choice' : '')}>
@@ -537,11 +492,15 @@ function Billing({ a }: Props) {
                 <h3>{p.name}</h3>
                 {current && <span className="badge">Current</span>}
               </div>
-              <strong>
-                {'$'}
-                {p.price}
-                {id === 'business' ? ' / person' : ''} / month
-              </strong>
+              {soon ? (
+                <strong>Coming soon</strong>
+              ) : (
+                <strong>
+                  {'$'}
+                  {p.price}
+                  {id === 'business' ? ' / person' : ''} / month
+                </strong>
+              )}
               <p>{p.description}</p>
               <ul>
                 {p.features.map((f) => (
@@ -551,7 +510,7 @@ function Billing({ a }: Props) {
                   </li>
                 ))}
               </ul>
-              {id === 'business' && !limited && (
+              {id === 'business' && !limited && !soon && (
                 <label>
                   People
                   <input
@@ -563,7 +522,11 @@ function Billing({ a }: Props) {
                   />
                 </label>
               )}
-              {limited && !current ? (
+              {soon ? (
+                <a className="button" href="/cloud">
+                  Join the waitlist
+                </a>
+              ) : limited && !current ? (
                 <a className="button" href="/cloud">
                   Get beta access
                 </a>
@@ -584,9 +547,12 @@ function Billing({ a }: Props) {
           )
         })}
       </div>
-      <p>
-        Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>.
-      </p>
+      {cloudOpen && (
+        <p>
+          Charities and nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>
+          .
+        </p>
+      )}
     </div>
   )
 }
@@ -602,7 +568,9 @@ function CloudAccess({ a, refresh }: Props) {
             ? 'Cloud access is active'
             : a.invited
               ? 'You’re invited'
-              : 'Cloud is in private beta'}
+              : cloudOpen
+                ? 'Cloud is in private beta'
+                : 'Cloud is coming soon'}
         </h2>
         {hasCloud(a.plan) ? (
           <>
@@ -624,7 +592,10 @@ function CloudAccess({ a, refresh }: Props) {
         ) : (
           <>
             {a.waiting ? (
-              <p>You’re on the waiting list. We’ll send your invitation by email.</p>
+              <p>
+                You’re on the waiting list.{' '}
+                {cloudOpen ? 'We’ll send your invitation by email.' : 'We’ll email you when Cloud opens.'}
+              </p>
             ) : (
               <>
                 <p>Join the waiting list with {a.email}.</p>
@@ -642,30 +613,32 @@ function CloudAccess({ a, refresh }: Props) {
                 </button>
               </>
             )}
-            <form
-              className="stack"
-              onSubmit={submit((data) =>
-                action.run(async () => {
-                  await request('/invite', data)
-                  await refresh()
-                }),
-              )}
-            >
-              <label>
-                Have an invitation?
-                <input
-                  name="invite"
-                  placeholder="Enter invite code"
-                  autoComplete="off"
-                  required
-                  maxLength={96}
-                />
-                {preview && <small>Use DEMO-CLOUD in the demo.</small>}
-              </label>
-              <button className="button" disabled={action.busy}>
-                Redeem code
-              </button>
-            </form>
+            {cloudOpen && (
+              <form
+                className="stack"
+                onSubmit={submit((data) =>
+                  action.run(async () => {
+                    await request('/invite', data)
+                    await refresh()
+                  }),
+                )}
+              >
+                <label>
+                  Have an invitation?
+                  <input
+                    name="invite"
+                    placeholder="Enter invite code"
+                    autoComplete="off"
+                    required
+                    maxLength={96}
+                  />
+                  {preview && <small>Use DEMO-CLOUD in the demo.</small>}
+                </label>
+                <button className="button" disabled={action.busy}>
+                  Redeem code
+                </button>
+              </form>
+            )}
           </>
         )}
         {action.alerts}

@@ -1,13 +1,16 @@
 import Stripe from 'stripe'
-import { plans } from '../src/shared'
+import { plans, cloudOpen } from '../src/shared'
 
 const key = process.env.STRIPE_SECRET_KEY
 if (!key) throw Error('Set STRIPE_SECRET_KEY to your Stripe test key.')
 if (!key.startsWith('sk_test_') && !process.argv.includes('--live'))
   throw Error('Use --live only after finalizing the plan amounts.')
+// Free is the only plan until Cloud and Business open (cloudOpen in src/shared.ts), so there is
+// nothing to sell before then.
+if (!cloudOpen) throw Error('Nothing to sell yet: Stripe is set up when Cloud opens.')
 const stripe = new Stripe(key)
 const products = []
-for (const id of ['local', 'cloud', 'business'] as const) {
+for (const id of ['cloud', 'business'] as const) {
   const plan = plans[id],
     slug = 'subsrelay_' + id
   const override = process.env['AMOUNT_' + id.toUpperCase() + '_CENTS']
@@ -39,7 +42,7 @@ for (const id of ['local', 'cloud', 'business'] as const) {
 }
 const configs = await stripe.billingPortal.configurations.list({ limit: 100 })
 for (const beta of [false, true]) {
-  const tag = beta ? 'invited' : 'local'
+  const tag = beta ? 'invited' : 'standard'
   const params: Stripe.BillingPortal.ConfigurationCreateParams = {
     metadata: { subsrelay: tag },
     business_profile: { headline: 'Manage your SubsRelay subscription' },

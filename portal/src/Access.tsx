@@ -78,12 +78,10 @@ const query = () => new URLSearchParams(location.search)
 export function destination(path: string) {
   const p = query().get('plan') as Plan
   if (planNames.includes(p) && p !== 'free') return '/billing?plan=' + p
-  if (['/device', '/machines', '/billing', '/security', '/usage', '/cloud'].includes(path))
+  if (['/device', '/machines', '/billing', '/security', '/cloud'].includes(path))
     return path + location.search
   const next = query().get('next')
-  return next && /^\/(machines|device|billing|security|usage|cloud)(\?[^#]*)?$/.test(next)
-    ? next
-    : '/machines'
+  return next && /^\/(machines|device|billing|security|cloud)(\?[^#]*)?$/.test(next) ? next : '/machines'
 }
 export function Entry({ path }: { path: string }) {
   const [signup, setSignup] = useState(path === '/sign-up')
@@ -162,7 +160,7 @@ export function Entry({ path }: { path: string }) {
           : reset
             ? 'Choose a unique password with at least 12 characters.'
             : signup
-              ? 'Start with one machine on Free.'
+              ? 'Free for personal use, with no run limits.'
               : 'Sign in to your SubsRelay account.'
       }
     >

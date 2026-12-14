@@ -61,9 +61,8 @@ agid link
 
 It opens the portal in your browser and shows a code; sign in or sign up there, check that the portal shows the same code, and approve. On a machine without a browser, open the printed address anywhere. `agid unlink` removes the machine from your account again, and the portal can remove it too.
 
-- **Free** covers one machine and a number of runs a month. A run is a request that passed every check and was handed to a provider; refused requests do not count. Responses carry `X-Agid-Runs-Left`, and from 80% of the allowance `X-Agid-Plan-Warning`. When the runs are used up, requests get `429 insufficient_quota` until the first check-in of the next month. Free keeps working offline until then.
-- **Unlimited Local** has no run limit, on any number of machines, but must check in at least every 30 days: requests warn for the last 7 days and are refused after that until the next check-in.
-- `agid serve` checks in when it starts and every 6 hours, and reports the month's run count. `agid doctor` and the dashboard show the plan, the runs left and the last check-in.
+- **Free** has no limit on runs or machines, for personal, non-commercial use. Until the machine is linked, requests get `403 account_required`.
+- `agid serve` checks in when it starts and every 6 hours. A check-in sends only agid's version and platform, and tells agid if you removed the machine in the portal. A machine that cannot reach SubsRelay keeps working. `agid doctor` and the dashboard show the account, the plan and the last check-in.
 - The machine's token is kept in `account/` in the data folder, readable only by you and never by runs. It is not kept in a system keyring.
 
 ### CLI installs
@@ -321,7 +320,7 @@ Layout:
 - `internal/store`: SQLite
 - `internal/dashboard`: the embedded web UI and its password
 - `internal/service`: the background service
-- `internal/account`: the machine's link to its SubsRelay account, check-ins and the Free run allowance
+- `internal/account`: the machine's link to its SubsRelay account and its check-ins
 - `internal/checkin`: what agid and the machine service send each other, and the signed plan
 - `cmd/machine-service`, `internal/machines`: the machine service, which links machines and answers check-ins
 - `portal/`: the SubsRelay website and customer portal (TypeScript on Cloudflare Workers); see [portal/README.md](portal/README.md)

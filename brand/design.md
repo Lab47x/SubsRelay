@@ -42,6 +42,6 @@ Use locally shipped DM Sans for UI and display (`fonts/`, loaded by `fonts.css`)
 
 ## Copy and review
 
-Use precise verbs like “Install agid”, “Link this machine” and “Move Cloud address”. Explain consequences near the action. Distinguish provider usage limits from the Free run allowance. Avoid unverified speed, savings, security and availability claims. Use technical language where it helps someone configure a tool.
+Use precise verbs like “Install agid”, “Link this machine” and “Move Cloud address”. Explain consequences near the action. Say plainly that SubsRelay has no run limits and that provider usage limits still apply. Avoid unverified speed, savings, security and availability claims. Use technical language where it helps someone configure a tool.
 
 Before merging, check 360px, 768px and 1440px layouts, keyboard operation, reduced motion, browser back, refresh, validation, pending operations, failure recovery and a long machine name. Run the type checks, tests and Worker build from `portal/README.md`.

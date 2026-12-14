@@ -8,9 +8,9 @@
 //
 // Check-ins. agid posts a CheckinRequest to /v1/checkin with its token as a Bearer credential, and
 // gets a Signed statement of its Plan. agid verifies the signature with a public key it ships, so a
-// statement cannot be edited or forged on the Machine. A Free statement carries the Run allowance
-// for one calendar month: agid counts Runs against it and resets its count only when a statement
-// for a later month arrives. A statement for an unlimited Plan expires 30 days after it was issued.
+// statement cannot be edited or forged on the Machine. Check-ins keep the portal's machine list
+// current and tell agid when the Owner removed its Machine. Every Plan runs locally without limit,
+// so a statement does not expire: a Machine that cannot reach the service keeps working.
 package checkin
 
 import (
@@ -60,10 +60,8 @@ type PollResult struct {
 	Plan    *Signed `json:"plan,omitempty"`
 }
 
-// CheckinRequest reports the Runs this Machine counted in Month ("2006-01", UTC).
+// CheckinRequest says which agid version the Machine runs, and on what.
 type CheckinRequest struct {
-	Month    string `json:"month"`
-	Runs     int64  `json:"runs"`
 	Version  string `json:"version"`
 	Platform string `json:"platform"`
 }
@@ -76,29 +74,19 @@ type Error struct {
 // Plans, as the portal names them.
 const (
 	Free     = "free"
-	Local    = "local"
 	Cloud    = "cloud"
 	Business = "business"
 )
 
 // Statement is a Machine's Plan as of a Check-in.
 type Statement struct {
-	Version int    `json:"v"`
-	Machine string `json:"machine"`
-	Account string `json:"account"` // the Account's username, such as abu-4821
-	Plan    string `json:"plan"`
-	// Allowance is how many Runs this Machine may start in Month: the Free allowance less what the
-	// Account's other Machines reported for Month. Zero on unlimited Plans.
-	Allowance int64     `json:"allowance,omitempty"`
-	Used      int64     `json:"used,omitempty"` // Runs this Machine had reported for Month when this was issued
-	Month     string    `json:"month"`          // the month the allowance is for, "2006-01" UTC
+	Version   int       `json:"v"`
+	Machine   string    `json:"machine"`
+	Account   string    `json:"account"` // the Account's username, such as abu-4821
+	Plan      string    `json:"plan"`
 	Issued    time.Time `json:"issued"`
-	Expires   time.Time `json:"expires,omitzero"` // unlimited Plans only; a Free statement never expires
-	CheckinIn int       `json:"checkin_in"`       // seconds until agid should check in again
+	CheckinIn int       `json:"checkin_in"` // seconds until agid should check in again
 }
-
-// Unlimited reports whether the Plan has no Run allowance.
-func (s Statement) Unlimited() bool { return s.Plan != Free }
 
 // Signed is a Statement and the machine service's Ed25519 signature over its exact bytes.
 type Signed struct {
@@ -153,6 +141,3 @@ func (s Signed) Verify(trusted ...ed25519.PublicKey) (Statement, error) {
 	}
 	return Statement{}, ErrSignature
 }
-
-// MonthOf is the calendar month (UTC) of t, as statements and check-ins write it.
-func MonthOf(t time.Time) string { return t.UTC().Format("2006-01") }

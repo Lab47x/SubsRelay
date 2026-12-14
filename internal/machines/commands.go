@@ -104,9 +104,9 @@ func (s *Service) apply(ctx context.Context, c command) (bool, error) {
 	return true, tx.Commit(ctx)
 }
 
-// approve links the Machine that started the ticket, if the link is still valid and the Plan has
-// room for it. It returns the new Machine's id, or nil when the link is refused; agid learns why
-// from its next poll.
+// approve links the Machine that started the ticket, if the link is still valid and the Account
+// is not locked. Every Plan links any number of Machines. It returns the new Machine's id, or nil
+// when the link is refused; agid learns why from its next poll.
 func (s *Service) approve(ctx context.Context, tx pgx.Tx, c command) (*string, error) {
 	refuse := func(reason string) (*string, error) {
 		if c.Ticket != nil {
@@ -138,15 +138,6 @@ func (s *Service) approve(ctx context.Context, tx pgx.Tx, c command) (*string, e
 	}
 	if e.Locked {
 		return refuse("The account is locked. Contact support@subsrelay.com.")
-	}
-	if e.Plan == "free" {
-		var linked int
-		if err := tx.QueryRow(ctx, `select count(*) from relay.machines where user_id=$1`, c.UserID).Scan(&linked); err != nil {
-			return nil, err
-		}
-		if linked > 0 {
-			return refuse("Free includes one machine. Remove the other machine in the portal, or change plans, then link again.")
-		}
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `insert into relay.machines(id, user_id, name, platform, online, last_seen, linked_at)

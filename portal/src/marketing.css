@@ -197,6 +197,9 @@
   margin-top: 42px;
   gap: 16px;
 }
+.plans {
+  grid-template-columns: repeat(3, 1fr);
+}
 .uses > a,
 .plans article {
   display: flex;
@@ -368,6 +371,11 @@ footer a:not(.brand),
   margin-bottom: 20px;
   line-height: 1.1;
 }
+.price.soon {
+  font-size: 28px;
+  line-height: 44px;
+  color: var(--quiet);
+}
 .price small {
   font-weight: 400;
   letter-spacing: -0.015em;
@@ -447,6 +455,10 @@ footer a:not(.brand),
   .uses,
   .plans {
     grid-template-columns: repeat(2, 1fr);
+  }
+  /* An odd last plan takes the whole row rather than sitting alone in one column. */
+  .plans article:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .split,
   .faq {

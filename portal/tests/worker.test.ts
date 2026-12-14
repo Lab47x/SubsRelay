@@ -13,7 +13,6 @@ const env = {
   SITE_ORIGIN: 'https://subsrelay.com',
   PORTAL_ORIGIN: 'https://portal.subsrelay.com',
   CLOUD_DOMAIN: 'relay.example',
-  STRIPE_LOCAL_PRICE: 'price_local',
   STRIPE_BUSINESS_PRICE: 'price_business',
   STRIPE_CLOUD_PRICE: 'price_cloud',
   STRIPE_SECRET_KEY: 'sk_test_dummy',
@@ -24,8 +23,8 @@ const get = (url: string) => worker.fetch(new Request(url), env)
 test('host routing isolates portal paths, API and relay domain', async () => {
   assert.equal(await (await get(env.SITE_ORIGIN + '/pricing')).text(), '/pricing.html')
   assert.equal(
-    (await get(env.SITE_ORIGIN + '/sign-up?plan=local')).headers.get('location'),
-    env.PORTAL_ORIGIN + '/sign-up?plan=local',
+    (await get(env.SITE_ORIGIN + '/sign-up?plan=cloud')).headers.get('location'),
+    env.PORTAL_ORIGIN + '/sign-up?plan=cloud',
   )
   const portal = await get(env.PORTAL_ORIGIN + '/machines')
   assert.equal(await portal.text(), '/app.html')

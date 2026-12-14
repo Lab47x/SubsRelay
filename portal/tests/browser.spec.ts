@@ -10,7 +10,18 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await page.getByLabel('Email address').fill('beta@example.com')
   await page.getByRole('button', { name: 'Join the waitlist' }).click()
   await expect(page.getByRole('status')).toContainText('on the list')
+  // On a wide screen the four use cases and the three plans each sit in one row.
+  const oneRow = (selector: string) =>
+    page
+      .locator(selector)
+      .evaluateAll((cards) => new Set(cards.map((c) => (c as HTMLElement).offsetTop)).size)
+  const wide = (page.viewportSize()?.width ?? 0) > 1040
+  await page.goto('/pricing')
+  await expect(page.locator('.plans article')).toHaveCount(3)
+  if (wide) expect(await oneRow('.plans article')).toBe(1)
   await page.goto('/')
+  await expect(page.locator('.uses > a')).toHaveCount(4)
+  if (wide) expect(await oneRow('.uses > a')).toBe(1)
   await expect(page.locator('.port')).toHaveCount(8)
   expect(await page.locator('.circuit').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
   await page.getByLabel('Pause animation').click()

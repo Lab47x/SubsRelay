@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
 import { Brand, Start, Alert, CopyButton, portal, web } from './ui'
-import { pages, planNames, plans, hasCloud } from './shared'
+import { pages, planNames, plans, hasCloud, cloudOpen } from './shared'
 import { request } from './client'
 
 function Header({ path }: { path: string }) {
@@ -85,7 +85,7 @@ function Footer() {
             ['How it works', '/#how-it-works'],
             ['Use cases', '/#use-cases'],
             ['Pricing', '/pricing'],
-            ['Cloud beta', '/waitlist'],
+            [cloudOpen ? 'Cloud beta' : 'Cloud waitlist', '/waitlist'],
           ],
           [
             'Resources',
@@ -354,15 +354,15 @@ const questions = [
   ],
   [
     'What changes when I enable Cloud?',
-    'Your machine makes an outbound connection and gets a public HTTPS address on a separate domain. The relay cannot read the encrypted content. Your machine must stay online. Cloud is invite-only during beta.',
+    'Your machine makes an outbound connection and gets a public HTTPS address on a separate domain. The relay cannot read the encrypted content. Your machine must stay online. Cloud is coming soon: join the waitlist to hear when it opens.',
   ],
   [
     'Can I use the Free plan for work?',
-    'Free is for personal, non-commercial use only. It includes one machine and a monthly run allowance. Choose Cloud for freelance work and Business for company use. Charities and nonprofits can request free Business access.',
+    'Free is for personal, non-commercial use only. It has no limit on runs or machines. Freelance work needs Cloud and company use needs Business, both coming soon. Charities and nonprofits will be able to request free Business access.',
   ],
   [
-    'Do unlimited runs bypass provider limits?',
-    'No. Unlimited removes SubsRelay’s monthly run cap. Each provider still applies its own limits and rules.',
+    'Does SubsRelay limit how much I can run?',
+    'No. SubsRelay has no run cap on any plan. Each provider still applies its own limits and rules, and SubsRelay does not get around them.',
   ],
   [
     'Why can’t I move a Cloud address to a new machine right away?',
@@ -397,7 +397,7 @@ function CTA() {
     <section className="band cta">
       <div className="wrap">
         <h2>Connect your first app.</h2>
-        <p>Get started locally for free. Join the Cloud beta to connect from anywhere.</p>
+        <p>Get started locally for free. Join the Cloud waitlist to connect from anywhere when it opens.</p>
         <div className="actions">
           <Start />
           <a className="button" href="/waitlist">
@@ -415,7 +415,7 @@ function Home() {
         <div className="wrap">
           <a href="/waitlist" className="beta">
             <span>
-              <Cloud size={15} /> Cloud beta
+              <Cloud size={15} /> {cloudOpen ? 'Cloud beta' : 'Cloud coming soon'}
             </span>
             <span>
               Join the waitlist <ArrowRight size={14} />
@@ -455,29 +455,36 @@ function Pricing() {
           Start local. <em>Connect anywhere.</em>
         </h1>
         <p className="lede">
-          Every plan includes a local API and dashboard. Paid prices are placeholders until launch.
+          Every plan includes a local API and dashboard.{' '}
+          {cloudOpen
+            ? 'Paid prices are placeholders until launch.'
+            : 'Free is available now, with no limit on runs or machines. Cloud and Business are coming soon.'}
         </p>
         <div className="plans">
           {planNames.map((id) => {
             const plan = plans[id]
             return (
-              <article key={id} className={id === 'cloud' ? 'highlight' : ''}>
+              <article key={id} className={id === (cloudOpen ? 'cloud' : 'free') ? 'highlight' : ''}>
                 <h3>
                   {plan.name}
-                  {id === 'cloud' && <span className="badge">Beta</span>}
+                  {cloudOpen && id === 'cloud' && <span className="badge">Beta</span>}
                 </h3>
                 <p>{plan.description}</p>
-                <div className="price">
-                  {'$'}
-                  {plan.price}
-                  <small>{id === 'business' ? ' / person / month' : ' / month'}</small>
-                </div>
+                {hasCloud(id) && !cloudOpen ? (
+                  <div className="price soon">Coming soon</div>
+                ) : (
+                  <div className="price">
+                    {'$'}
+                    {plan.price}
+                    <small>{id === 'business' ? ' / person / month' : ' / month'}</small>
+                  </div>
+                )}
                 {hasCloud(id) ? (
-                  <a href="/waitlist" className={id === 'cloud' ? 'button primary' : 'button'}>
+                  <a href="/waitlist" className={cloudOpen && id === 'cloud' ? 'button primary' : 'button'}>
                     Join waitlist <ArrowRight size={16} />
                   </a>
                 ) : (
-                  <Start label={id === 'free' ? 'Get started free' : 'Choose Local'} plan={id} />
+                  <Start />
                 )}
                 <ul>
                   {plan.features.map((s) => (
@@ -491,10 +498,17 @@ function Pricing() {
             )
           })}
         </div>
-        <p>
-          Have a Cloud invitation? <a href={portal('/cloud')}>Redeem your code</a>. For nonprofit access,{' '}
-          <a href="mailto:support@subsrelay.com">contact support</a>.
-        </p>
+        {cloudOpen ? (
+          <p>
+            Have a Cloud invitation? <a href={portal('/cloud')}>Redeem your code</a>. For nonprofit access,{' '}
+            <a href="mailto:support@subsrelay.com">contact support</a>.
+          </p>
+        ) : (
+          <p>
+            Join the <a href="/waitlist">waitlist</a> to hear first when Cloud and Business open. Questions?{' '}
+            <a href="mailto:support@subsrelay.com">Contact support</a>.
+          </p>
+        )}
       </section>
       <FAQ />
     </>
@@ -522,9 +536,12 @@ function Waitlist() {
       <div className="stamp">
         <Cloud size={32} />
       </div>
-      <h1>Join the Cloud beta.</h1>
+      <h1>{cloudOpen ? 'Join the Cloud beta.' : 'Cloud is coming soon.'}</h1>
       <p className="lede">
-        Reach agid from anywhere with a public HTTPS address. We’re inviting people in batches.
+        Reach agid from anywhere with a public HTTPS address.{' '}
+        {cloudOpen
+          ? 'We’re inviting people in batches.'
+          : 'Join the waitlist and we’ll email you when it opens.'}
       </p>
       {done ? (
         <div className="panel" role="status">
@@ -532,7 +549,9 @@ function Waitlist() {
           <p>
             {import.meta.env?.DEV
               ? 'Saved in this demo only. No email was sent.'
-              : 'We’ll email you when an invitation is available.'}
+              : cloudOpen
+                ? 'We’ll email you when an invitation is available.'
+                : 'We’ll email you when Cloud opens.'}
           </p>
           <a className="button" href="/">
             Back to home
@@ -558,13 +577,15 @@ function Waitlist() {
           <small>
             {import.meta.env?.DEV
               ? 'Local preview. This form only saves to this browser.'
-              : 'We’ll use this address for your beta invitation.'}
+              : 'We’ll use this address only to tell you about Cloud.'}
           </small>
         </form>
       )}
-      <p>
-        Already have a code? <a href={portal('/cloud')}>Redeem invitation</a>
-      </p>
+      {cloudOpen && (
+        <p>
+          Already have a code? <a href={portal('/cloud')}>Redeem invitation</a>
+        </p>
+      )}
     </section>
   )
 }
@@ -658,12 +679,19 @@ function Docs({ install = false }: { install?: boolean }) {
               agid. Select the new model when configuring your app. Keep the model server private.
             </p>
             <h2 id="cloud">Enable Cloud</h2>
-            <p>
-              Use your <a href={portal('/cloud')}>invite code</a> and choose Cloud or Business. Assign a
-              linked machine under Machines, then replace the local base URL in your remote app with the HTTPS
-              address shown there. Keep the machine awake. An address can move to another machine once that
-              machine has been linked for an hour.
-            </p>
+            {cloudOpen ? (
+              <p>
+                Use your <a href={portal('/cloud')}>invite code</a> and choose Cloud or Business. Assign a
+                linked machine under Machines, then replace the local base URL in your remote app with the
+                HTTPS address shown there. Keep the machine awake. An address can move to another machine once
+                that machine has been linked for an hour.
+              </p>
+            ) : (
+              <p>
+                Cloud is coming soon. It will give a linked machine a public HTTPS address, so a remote app
+                can reach agid without opening ports. Join the waitlist to hear when it opens.
+              </p>
+            )}
             <a href="/waitlist" className="button dark">
               Join the waitlist <ArrowRight size={16} />
             </a>
@@ -681,7 +709,7 @@ const legal = {
     ],
     [
       'Personal and commercial use',
-      'Free is limited to personal, non-commercial use, one machine and a monthly run allowance. Unlimited Local removes the machine and run limits for local use. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits may use Business for free.',
+      'Free is limited to personal, non-commercial use. It has no limit on runs or linked machines. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits may use Business for free.',
     ],
     [
       'Model access',
@@ -703,7 +731,7 @@ const legal = {
     ],
     [
       'Machine information',
-      'The machine service tracks linked devices, last check-in times, Cloud assignments and usage counts. We use these records to enforce plan limits, show device status and alert you about changes.',
+      'The machine service tracks linked devices, last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
     ],
     [
       'Your model traffic',

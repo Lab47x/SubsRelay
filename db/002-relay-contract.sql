@@ -9,9 +9,6 @@ create table if not exists relay.machines (
   check (cloud_label ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)?[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$')
 );
 create index if not exists machines_user on relay.machines(user_id);
-create table if not exists relay.monthly_usage (
-  user_id text not null, month_start date not null, runs bigint not null check(runs>=0), primary key(user_id,month_start)
-);
 create table if not exists relay.link_tickets (
   id uuid primary key, ticket_hash text unique not null, display_code text not null,
   name text not null, platform text not null, expires_at timestamptz not null, consumed_at timestamptz

@@ -1,6 +1,6 @@
 import type { Sql } from 'postgres'
 import { z } from 'zod'
-import { type Account, hasCloud, nameError, suffix } from '../src/shared'
+import { type Account, cloudOpen, hasCloud, nameError, suffix } from '../src/shared'
 import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
 import { verifyOtp, verified } from './auth'
 
@@ -38,10 +38,8 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     return { stage: 'setup', proposed: user?.name || '' }
   }
   if (p.mfa_cipher && !(await verified(sql, id))) return { stage: 'challenge' }
-  const [meta] = await sql`select
-    exists(select 1 from waitlist where email=${id.email.toLowerCase()}) as waiting,
-    coalesce((select runs from relay.monthly_usage where user_id=${id.id}
-      and month_start=date_trunc('month',now() at time zone 'UTC')::date),0) as runs`
+  const [meta] =
+    await sql`select exists(select 1 from waitlist where email=${id.email.toLowerCase()}) as waiting`
   // A machine is gone from the moment its removal is requested: the machine service refuses it
   // from then on and deletes it at its next hourly sweep.
   const machines = await sql`select m.id,m.platform,m.name,m.online,m.last_seen,m.linked_at,m.cloud_label
@@ -55,8 +53,6 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     email: id.email,
     plan: p.plan,
     seats: p.seats,
-    runs: Number(meta.runs),
-    allowance: Number(env.FREE_RUNS),
     invited: !!p.cloud_invited_at,
     billed: !!p.stripe_customer,
     mfa: !!p.mfa_cipher,
@@ -75,6 +71,12 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
     moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, requested: m.created_at })),
   }
   return { stage: 'active', account }
+}
+// Redeems a Cloud invitation for the portal's /invite. Refused while Cloud is closed, so no account
+// can collect one before Cloud opens.
+export async function redeemInvite(sql: DB, id: Identity, invite: string) {
+  if (!cloudOpen) reject('Cloud is coming soon. Join the waitlist to hear when it opens.', 403)
+  await redeem(sql, id, invite)
 }
 export async function redeem(sql: DB, id: Identity, invite: string) {
   const [row] = await sql`update invitations set redeemed_at=now(),redeemed_by=${id.id}
@@ -95,13 +97,6 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
     if (!t) reject('Link expired or already approved. Start linking again from agid.', 409)
     if (action === '/device/preview') return { name: t.name, platform: t.platform, code: t.display_code }
     if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
-    if (p.plan === 'free') {
-      const [linked] = await sql`select 1 from relay.machines m where user_id=${id}
-        and not exists(select 1 from revoked_access r where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))
-        union all
-        select 1 from pending_commands c join relay.link_tickets t on c.ticket=t.id where c.user_id=${id} and c.kind='approve' and t.expires_at>now() limit 1`
-      if (linked) reject('Free includes one machine. Remove the existing machine or change plans.', 409)
-    }
     const [approved] = await sql`insert into commands(user_id,kind,ticket) values (${id},'approve',${t.id})
         on conflict(ticket) do nothing returning id`
     if (!approved) reject('This request has already been approved.', 409)

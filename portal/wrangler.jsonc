@@ -15,7 +15,6 @@
     "SITE_ORIGIN": "https://subsrelay.com",
     "PORTAL_ORIGIN": "https://portal.subsrelay.com",
     "CLOUD_DOMAIN": "relay.example",
-    "FREE_RUNS": "500",
     "MAIL_FROM": "SubsRelay <accounts@subsrelay.com>",
   },
   "triggers": { "crons": ["0 * * * *"] },

@@ -20,12 +20,3 @@ create table if not exists machine.tokens (
   created_at timestamptz not null default now()
 );
 create index if not exists tokens_machine on machine.tokens(machine_id);
--- Runs each machine reported for a calendar month (UTC). relay.monthly_usage is their sum per account.
-create table if not exists machine.usage (
-  machine_id uuid not null,
-  user_id text not null,
-  month_start date not null,
-  runs bigint not null check (runs >= 0),
-  primary key (machine_id, month_start)
-);
-create index if not exists usage_account on machine.usage(user_id, month_start);

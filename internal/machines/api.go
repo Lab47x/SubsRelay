@@ -305,8 +305,7 @@ func (s *Service) authenticate(ctx context.Context, tx pgx.Tx, r *http.Request) 
 	return m, nil
 }
 
-// statement signs the Machine's current Plan. A locked Account, or a Machine beyond what Free
-// allows, gets an error instead.
+// statement signs the Machine's current Plan. A locked Account gets an error instead.
 func (s *Service) statement(ctx context.Context, tx pgx.Tx, m authed) (*checkin.Signed, error) {
 	e, err := readEntitlement(ctx, tx, m.UserID)
 	if errors.Is(err, errNoAccount) {
@@ -318,42 +317,14 @@ func (s *Service) statement(ctx context.Context, tx pgx.Tx, m authed) (*checkin.
 	if e.Locked {
 		return nil, fail(http.StatusForbidden, "This account is locked. Contact support@subsrelay.com.")
 	}
-	now := s.now().UTC().Truncate(time.Second)
-	st := checkin.Statement{
+	signed, err := checkin.Sign(s.Key, checkin.Statement{
 		Version:   1,
 		Machine:   m.MachineID,
 		Account:   e.Handle,
 		Plan:      e.Plan,
-		Month:     checkin.MonthOf(now),
-		Issued:    now,
+		Issued:    s.now().UTC().Truncate(time.Second),
 		CheckinIn: int(CheckinEvery / time.Second),
-	}
-	// What this Machine reported for the month, so agid counts on from there even if its own count
-	// was lost, and what the Account's other Machines reported, so that removing a Machine and
-	// linking anew does not start a fresh allowance.
-	var others int64
-	if err := tx.QueryRow(ctx, `select coalesce(sum(runs) filter (where machine_id <> $2), 0)::bigint,
-		coalesce(sum(runs) filter (where machine_id = $2), 0)::bigint
-		from machine.usage where user_id=$1 and month_start=$3`,
-		m.UserID, m.MachineID, monthStart(now)).Scan(&others, &st.Used); err != nil {
-		return nil, err
-	}
-	if e.Plan == checkin.Free {
-		// Free covers one Machine: the one linked first, after a downgrade from a paid Plan.
-		var first string
-		if err := tx.QueryRow(ctx, `select id::text from relay.machines where user_id=$1 order by linked_at, id limit 1`,
-			m.UserID).Scan(&first); err != nil {
-			return nil, err
-		}
-		if first != m.MachineID {
-			return nil, fail(http.StatusPaymentRequired,
-				"Free includes one machine. Remove the other machines in the portal, or choose Unlimited Local.")
-		}
-		st.Allowance = max(0, s.FreeRuns-others)
-	} else {
-		st.Expires = now.Add(StatementTTL)
-	}
-	signed, err := checkin.Sign(s.Key, st)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -370,19 +341,10 @@ func (s *Service) checkin(r *http.Request) (*checkin.Signed, error) {
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	month, err := time.Parse("2006-01", req.Month)
 	now := s.now().UTC()
-	this := monthStart(now)
-	// A Machine offline across the turn of a month still reports the month it counted in, which
-	// comes from its last statement, never its own clock. A count for the future is an error.
-	if err != nil || month.After(this) || req.Runs < 0 || req.Runs > 1e9 {
-		return nil, fail(http.StatusBadRequest, "Report runs for a month up to this one, as YYYY-MM.")
-	}
-	// A count more than a year old is accepted and dropped, so a Machine offline that long still
-	// gets its new statement.
-	record := !month.Before(this.AddDate(-1, 0, 0))
 	platform := ""
 	if req.Platform != "" {
+		var err error
 		if platform, err = cleanLabel(req.Platform, "platform"); err != nil {
 			return nil, err
 		}
@@ -399,19 +361,6 @@ func (s *Service) checkin(r *http.Request) (*checkin.Signed, error) {
 	}
 	if err := lockAccount(ctx, tx, m.UserID); err != nil {
 		return nil, err
-	}
-	// Counts only grow within a month, so a repeated or reordered Check-in cannot lower them.
-	if record {
-		if _, err := tx.Exec(ctx, `insert into machine.usage(machine_id, user_id, month_start, runs) values ($1, $2, $3, $4)
-			on conflict (machine_id, month_start) do update set runs=greatest(machine.usage.runs, excluded.runs)`,
-			m.MachineID, m.UserID, month, req.Runs); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `insert into relay.monthly_usage(user_id, month_start, runs)
-			select $1, $2, coalesce(sum(runs), 0) from machine.usage where user_id=$1 and month_start=$2
-			on conflict (user_id, month_start) do update set runs=excluded.runs`, m.UserID, month); err != nil {
-			return nil, err
-		}
 	}
 	signed, err := s.statement(ctx, tx, m)
 	if err != nil {
@@ -452,10 +401,4 @@ func (s *Service) unlink(r *http.Request) error {
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-// monthStart is the first instant of t's calendar month, UTC.
-func monthStart(t time.Time) time.Time {
-	t = t.UTC()
-	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }

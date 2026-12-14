@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { auth, mfaAction, startMfa, verified } from './auth'
 import { connect, limit, reject, type Env, type Identity } from './core'
-import { createProfile, device, profile, redeem, sessionState } from './accounts'
+import { createProfile, device, profile, redeemInvite, sessionState } from './accounts'
 import { processMail, recover, sendNow } from './mail'
 import { billing, webhook } from './billing'
 import { download } from './downloads'
@@ -149,7 +149,7 @@ app.all('/api/*', async (c) => {
       if (p.mfa_cipher && path !== '/mfa/challenge' && !(await verified(tx, id)))
         reject('Verify your sign-in first.', 403)
       if (path === '/invite') {
-        await redeem(tx, id, z.string().min(8).max(96).parse(data.invite))
+        await redeemInvite(tx, id, z.string().min(8).max(96).parse(data.invite))
         return { ok: true }
       }
       if (path === '/mfa/setup') return startMfa(tx, env, id)

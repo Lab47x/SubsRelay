@@ -13,13 +13,15 @@ async function openDoc(page: Page, path: string) {
   await expect(page.locator('.docs-article h1')).toBeVisible()
 }
 
-test('marketing navigation, copy choices and waitlist', async ({ page }) => {
+test('every site page has a heading and fits the screen', async ({ page }) => {
   for (const path of Object.keys(pages)) {
     await page.goto(path)
     await expect(page.locator('h1')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBeTruthy()
   }
+})
+test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await page.goto('/waitlist')
   await page.getByLabel('Email address').fill('beta@example.com')
   await page.getByRole('button', { name: 'Join the waitlist' }).click()
@@ -63,6 +65,8 @@ test('unknown pages look like the site', async ({ page }) => {
 test('docs: every page renders on the docs host, and the site’s old addresses move there', async ({
   page,
 }) => {
+  // One visit per docs page, on a dev server that builds each page on first request.
+  test.setTimeout(120_000)
   for (const path of docPaths) {
     await openDoc(page, path)
     await expect(page.locator('h1')).toBeVisible()

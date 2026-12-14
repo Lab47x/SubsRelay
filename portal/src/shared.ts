@@ -61,8 +61,11 @@ export type Account = {
   machines: Machine[]
   moves: Move[]
 }
+export type Provider = 'google' | 'github'
 export type State =
-  | { stage: 'guest' | 'setup' | 'challenge'; proposed?: string }
+  // providers: the social sign-ins the portal has credentials for; only those get a button.
+  | { stage: 'guest'; providers?: Provider[] }
+  | { stage: 'setup' | 'challenge'; proposed?: string }
   | { stage: 'locked' }
   | { stage: 'active'; account: Account }
 // The SubsRelay app reports its system as Go's GOOS/GOARCH, such as darwin/arm64.

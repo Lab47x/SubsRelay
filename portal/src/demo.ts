@@ -49,7 +49,10 @@ function example(): Account {
   }
 }
 export async function demo(path: string, body: Input = {}) {
-  let state: State = JSON.parse(localStorage.getItem(store) || '{"stage":"guest"}')
+  // The demo shows every sign-in button, as a portal with all of them set up would.
+  const guest: State = { stage: 'guest', providers: ['google', 'github'] }
+  let state: State = JSON.parse(localStorage.getItem(store) || JSON.stringify(guest))
+  if (state.stage === 'guest') state = guest
   const save = (s: State) => {
     localStorage.setItem(store, JSON.stringify(s))
     return s
@@ -71,7 +74,7 @@ export async function demo(path: string, body: Input = {}) {
       throw Object.assign(Error('This link has expired or has already been used.'), { status: 400 })
     return { ok: true, locked: false }
   }
-  if (path === '/auth/sign-out') return save({ stage: 'guest' })
+  if (path === '/auth/sign-out') return save(guest)
   if (path === '/auth/sign-in/email' || path === '/auth/sign-in/social' || path === '/demo')
     return save({ stage: 'active', account: example() })
   if (path === '/auth/sign-up/email') return save({ stage: 'setup' })

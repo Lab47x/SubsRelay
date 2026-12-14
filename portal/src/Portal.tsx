@@ -113,7 +113,8 @@ export function Portal({ path }: { path: string }) {
       location.assign('/sign-in')
     })
   if (path === '/recover') return <Recover />
-  if (path === '/reset' || path === '/forgot' || state?.stage === 'guest') return <Entry path={path} />
+  if (path === '/reset' || path === '/forgot' || state?.stage === 'guest')
+    return <Entry path={path} providers={(state?.stage === 'guest' && state.providers) || []} />
   if (state?.stage === 'locked')
     return (
       <Gate

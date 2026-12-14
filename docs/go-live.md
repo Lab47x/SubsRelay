@@ -174,11 +174,11 @@ From `portal/`:
    4. **Settings > Secrets and variables > Actions > Variables**: add the repository variable `AGID_ACCOUNT_KEYS`, from step 3. It is public, so a variable is right.
 
    Environment secrets, tag rules and rulesets in a private repository need a paid GitHub plan for the organization (Team or Enterprise). Keep that plan once any trial ends, or the release job loses the token.
-2. Tag and push from `main`:
+2. First run the macOS and Windows tests on `main`: **Actions > Platforms > Run workflow**, branch `main`, and wait for it to pass. The release runs them again and stops if they fail, but by then the tag is used up. Then tag and push from `main`:
    ```sh
    git tag v1.0.0 && git push origin v1.0.0
    ```
-   The workflow refuses to run without the key, builds every platform with it, uploads the downloads, and attaches the machine service archives to the GitHub release. To try the pipeline first, push `v1.0.0-rc.1`: a pre-release uploads its files but does not become `latest`.
+   The workflow runs the macOS and Windows tests, refuses to run without the key, builds every platform with it, uploads the downloads, and attaches the machine service archives to the GitHub release. To try the pipeline first, push `v1.0.0-rc.1`: a pre-release uploads its files but does not become `latest`.
 
 **Check:**
 - **Settings > Secrets and variables > Actions** lists no `CLOUDFLARE_*` repository secret; both are under the `downloads` environment.

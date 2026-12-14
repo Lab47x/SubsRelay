@@ -1,6 +1,6 @@
 # Go live: the local launch
 
-This runbook puts SubsRelay's local product in front of real users: the site and portal on Cloudflare, the database on Neon, email through Resend, the machine service on one small server, and agid downloads on subsrelay.com. Free is the only plan: no limit on runs or machines, with an account. Cloud and Business stay "coming soon" (`cloudOpen = false` in `portal/src/shared.ts`), so nothing is sold yet and Stripe waits until Cloud opens.
+This runbook puts SubsRelay's local product in front of real users: the site and portal on Cloudflare, the database on Neon, email through Resend, the machine service on one small server, and agid downloads on subsrelay.com. The second domain, subsrelay.app, is kept for Cloud addresses and stays parked until Cloud opens. Free is the only plan: no limit on runs or machines, with an account. Cloud and Business stay "coming soon" (`cloudOpen = false` in `portal/src/shared.ts`), so nothing is sold yet and Stripe waits until Cloud opens.
 
 Work through it in order. Each step ends with a check. Steps marked **(owner)** need the owner's own accounts, cards or decisions. Everything else is commands.
 
@@ -14,6 +14,7 @@ What runs where:
 | Machine service (`cmd/machine-service`) | One small Linux server, behind Cloudflare Tunnel | `machines.subsrelay.com` |
 | Email | Resend, with Cloudflare Email Service as failover | from `accounts@subsrelay.com` |
 | Payments | Stripe hosted Checkout and Customer Portal, once Cloud opens | |
+| Cloud addresses | Parked on Cloudflare until Cloud opens (see "Before Cloud opens") | `subsrelay.app`, such as `abu-4821.subsrelay.app` |
 
 Expected running cost at launch is about $19 a month: Workers Paid $5, the server about $12 and Neon about $2, with Resend on its free plan. The database sleeps whenever nobody is using it, because the portal and the machine service only wake it for real work and once an hour (see step 2). Resend Pro adds $20 once signups pass about 30 a day (step 5).
 
@@ -21,13 +22,22 @@ Expected running cost at launch is about $19 a month: Workers Paid $5, the serve
 
 These change what gets deployed, so settle them before step 1:
 
-- [ ] **Work use on Free** while Cloud and Business are "coming soon". The terms say freelancers need Cloud and companies need Business. Update the terms pages if that changes.
+- [x] **Work use on Free:** decided 2026-12-13. Free is for personal, non-commercial use only, even while Cloud and Business are "coming soon". The pricing page, FAQ and terms already say so.
 - [ ] **Terms and privacy pages** reviewed by a lawyer.
 - [ ] **Support address** `support@subsrelay.com` receives mail.
 
 ## 1. Cloudflare account and domain (owner)
 
-1. Add `subsrelay.com` to Cloudflare, or confirm it is there, with Cloudflare's nameservers active.
+1. Confirm both domains are on this Cloudflare account with Cloudflare's nameservers active: `subsrelay.com` for everything in this runbook, and `subsrelay.app` for Cloud later.
+   - Park `subsrelay.app` so nobody can send email in its name. Add these DNS records to it and nothing else:
+
+     | Type | Name | Content |
+     | --- | --- | --- |
+     | `MX` | `@` | `.`, priority `0` (a null MX: this domain receives no mail) |
+     | `TXT` | `@` | `v=spf1 -all` |
+     | `TXT` | `_dmarc` | `v=DMARC1; p=reject;` |
+
+   - Never point `subsrelay.app` or any name under it at the Worker or the tunnel. The portal refuses requests for the cloud domain, and Cloud addresses must never share a site with the portal's sign-in.
 2. Buy **Workers Paid** ($5 a month). Email Service needs it to send to any address, and password sign-in needs more CPU time than the free plan allows.
 3. Create the downloads bucket. From `portal/`:
    ```sh
@@ -39,7 +49,7 @@ These change what gets deployed, so settle them before step 1:
    npx wrangler email sending enable subsrelay.com
    ```
 
-**Check:** `npx wrangler r2 bucket list` shows `subsrelay-downloads`, and `npx wrangler email sending list` shows `subsrelay.com`.
+**Check:** `npx wrangler r2 bucket list` shows `subsrelay-downloads`, `npx wrangler email sending list` shows `subsrelay.com`, and `dig +short TXT _dmarc.subsrelay.app` prints the reject policy.
 
 ## 2. Neon database (owner, then commands)
 
@@ -136,7 +146,7 @@ From `portal/`:
 
 1. Check the non-secret settings in `wrangler.jsonc`:
    - `MAIL_FROM` is the verified sender.
-   - `CLOUD_DOMAIN` can stay `relay.example` while Cloud is closed.
+   - `CLOUD_DOMAIN` stays `relay.example` while Cloud is closed. It becomes `subsrelay.app` when Cloud opens; the portal refuses any name under `subsrelay.com`.
 2. Set the secrets, one prompt each:
    ```sh
    for name in DATABASE_URL BETTER_AUTH_SECRET MFA_SECRET RESEND_API_KEY; do npx wrangler secret put "$name"; done
@@ -198,3 +208,12 @@ On a computer that has never run agid:
 - **Updates:**
   - agid: push a new tag.
   - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because a machine keeps working while it cannot reach the service.
+
+## Before Cloud opens: the cloud domain
+
+None of this is needed for the local launch. It is here because some of it takes weeks.
+
+- **Nameservers.** Cloud addresses need our own DNS server for `subsrelay.app` ([ADR 0004](adr/0004-the-cloud-domain-has-its-own-dns-server.md)). A domain registered with Cloudflare Registrar must use Cloudflare's nameservers ([Registrar FAQ](https://developers.cloudflare.com/registrar/faq/)). If `subsrelay.app` is registered there, either move it to a registrar that allows other nameservers (a domain cannot change registrar within 60 days of being registered or of a change of owner), or delegate one subdomain to our DNS servers, which makes addresses one label longer, such as `abu-4821.on.subsrelay.app`.
+- **Certificate limits.** Ask Let's Encrypt for a higher limit for the cloud domain, or add it to the Public Suffix List ([ADR 0003](adr/0003-cloud-is-a-relay-that-cannot-decrypt.md)). Both take weeks.
+- **HTTPS only.** Every `.app` name is on the browsers' HSTS preload list, so browsers only reach Cloud addresses over HTTPS. That already holds, because every address has its own certificate.
+- Set `CLOUD_DOMAIN` to `subsrelay.app` (or the delegated subdomain) in `portal/wrangler.jsonc`.

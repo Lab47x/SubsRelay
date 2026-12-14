@@ -129,6 +129,14 @@ svg {
 .skip:focus {
   top: 16px;
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .wrap {
   width: min(var(--wrap), 100% - 96px);
   margin-inline: auto;

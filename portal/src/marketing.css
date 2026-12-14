@@ -323,6 +323,13 @@ footer a:not(.brand),
   padding-block: 84px 104px;
   min-height: 68vh;
 }
+.page .panel h2 {
+  font-size: 22px;
+  letter-spacing: -0.035em;
+}
+.not-found .actions {
+  justify-content: center;
+}
 .page .lede {
   margin: 20px auto 36px;
   max-width: 630px;
@@ -447,8 +454,8 @@ footer a:not(.brand),
   padding: 6px 12px 6px 18px;
 }
 .prose pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  /* Code scrolls sideways on a narrow screen instead of breaking inside a word or number. */
+  white-space: pre;
   line-height: 1.8;
 }
 @media (max-width: 1040px) {
@@ -498,12 +505,16 @@ footer a:not(.brand),
     grid-template-columns: 1fr;
     gap: 32px;
   }
+  /* Wide code scrolls inside its box instead of widening the page. */
+  .docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* On a narrow screen every docs link stays in view: the links wrap onto more lines. */
   .docs nav {
     position: static;
     display: flex;
-    overflow: auto;
-    white-space: nowrap;
-    gap: 18px;
+    flex-wrap: wrap;
+    gap: 10px 18px;
     padding: 4px 0 12px;
   }
   .docs nav strong {

@@ -43,6 +43,39 @@ test('host routing isolates portal paths, API and relay domain', async () => {
   )
   assert.equal(attack.status, 403)
 })
+test('www redirects to the site, redirects keep the query, and the site has its own 404 page', async () => {
+  const www = await get('https://www.subsrelay.com/pricing?plan=free')
+  assert.equal(www.status, 301)
+  assert.equal(www.headers.get('location'), env.SITE_ORIGIN + '/pricing?plan=free')
+  assert.equal(
+    (await get(env.PORTAL_ORIGIN + '/pricing?plan=cloud')).headers.get('location'),
+    env.SITE_ORIGIN + '/pricing?plan=cloud',
+  )
+  assert.equal(
+    (await get(env.PORTAL_ORIGIN + '/?plan=cloud')).headers.get('location'),
+    '/machines?plan=cloud',
+  )
+  const page = await get(env.SITE_ORIGIN + '/pricing')
+  assert.match(page.headers.get('strict-transport-security')!, /max-age=31536000/)
+  const missing = await get(env.SITE_ORIGIN + '/no-such-page')
+  assert.equal(missing.status, 404)
+  assert.equal(await missing.text(), '/404.html')
+  // /download itself is not a file, so it gets the same page, not a bare "Not found."
+  assert.equal(await (await get(env.SITE_ORIGIN + '/download')).text(), '/404.html')
+})
+test('built files are cached for good on both hosts; portal pages are never cached', async () => {
+  for (const origin of [env.SITE_ORIGIN, env.PORTAL_ORIGIN])
+    assert.equal(
+      (await get(origin + '/assets/index-abc123.js')).headers.get('cache-control'),
+      'public, max-age=31536000, immutable',
+    )
+  for (const path of ['/favicon.ico', '/apple-touch-icon.png', '/brand/social.png']) {
+    const icon = await get(env.PORTAL_ORIGIN + path)
+    assert.equal(await icon.text(), path)
+    assert.doesNotMatch(icon.headers.get('cache-control') ?? '', /no-store/)
+  }
+  assert.equal((await get(env.PORTAL_ORIGIN + '/sign-in')).headers.get('cache-control'), 'private, no-store')
+})
 test('only social sign-ins with both a client ID and secret are offered', () => {
   assert.deepEqual(socialProviders(env), [])
   assert.deepEqual(socialProviders({ ...env, GITHUB_CLIENT_ID: 'id' }), [])
@@ -194,6 +227,8 @@ test('agid downloads come from the release bucket, with the latest tag resolved 
     '/download/releases/v1.2.3/checksums.txt',
   ])
     assert.equal((await site(path)).status, 404, path)
+  // A well-formed release file that isn't there answers in plain text, for curl.
+  assert.equal(await (await site('/download/v9.9.9/checksums.txt')).text(), 'Not found.\n')
   // On the portal host these are not served, and without the bucket they say so.
   assert.equal((await get(env.PORTAL_ORIGIN + '/install.sh')).status, 302)
   assert.equal((await site('/install.sh', null)).status, 503)

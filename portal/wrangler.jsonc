@@ -10,6 +10,8 @@
   "routes": [
     { "pattern": "subsrelay.com", "custom_domain": true },
     { "pattern": "portal.subsrelay.com", "custom_domain": true },
+    // Redirects to subsrelay.com (server/index.ts).
+    { "pattern": "www.subsrelay.com", "custom_domain": true },
   ],
   "vars": {
     "SITE_ORIGIN": "https://subsrelay.com",

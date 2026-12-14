@@ -89,10 +89,28 @@ export const pages = {
   '/pricing': 'Pricing',
   '/terms': 'Terms of use',
   '/privacy': 'Privacy policy',
-  '/install': 'Install SubsRelay',
+  '/install': 'Install',
   '/waitlist': 'Cloud waitlist',
   '/faq': 'Frequently asked questions',
 }
+// What search results and link previews say about each page.
+export const descriptions: Record<keyof typeof pages, string> = {
+  '/': 'Connect Claude, ChatGPT, Google and local models to your apps with one OpenAI-compatible endpoint on your machine.',
+  '/docs':
+    'Install SubsRelay, connect your models, create an API key and point n8n, coding agents or scripts at it.',
+  '/pricing':
+    'Free for personal, non-commercial use, with no limit on runs or machines. Cloud and Business are coming soon.',
+  '/terms': 'The terms for using SubsRelay, its portal and the SubsRelay app.',
+  '/privacy':
+    'What SubsRelay stores about your account and machines, who processes it, and what never leaves your computer.',
+  '/install': 'Install the SubsRelay app on macOS, Linux or Windows and link it to your account.',
+  '/waitlist': 'Join the waitlist to hear when SubsRelay Cloud and Business open.',
+  '/faq': 'Answers about subscriptions, API keys, Cloud, the Free plan and limits.',
+}
+export const pageTitle = (path: keyof typeof pages) =>
+  path === '/' ? 'SubsRelay — ' + pages[path] : pages[path] + ' · SubsRelay'
+export const notFoundTitle = 'Page not found · SubsRelay'
+export const portalTitle = 'Customer portal · SubsRelay'
 export const accountPaths = [
   '/sign-up',
   '/sign-in',

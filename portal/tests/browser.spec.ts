@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
 
 test('marketing navigation, copy choices and waitlist', async ({ page }) => {
@@ -36,6 +38,41 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await expect(page.locator('#example')).toContainText('60 per hour')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.pause')).toBeHidden()
+})
+test('unknown pages look like the site, and every docs link fits on screen', async ({ page }) => {
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page).toHaveTitle('Page not found · SubsRelay')
+  await expect(page.locator('footer')).toBeVisible()
+  // The button keeps its own size instead of stretching to fill the page.
+  const back = await page.getByRole('link', { name: 'Back to SubsRelay' }).boundingBox()
+  expect(back!.height).toBeLessThan(80)
+  await page.goto('/docs')
+  for (const link of await page.locator('.docs nav a').all()) await expect(link).toBeInViewport()
+  // Wide code scrolls inside its box; the article never runs off the screen.
+  const right = await page.locator('.prose').evaluate((el) => el.getBoundingClientRect().right)
+  expect(right).toBeLessThanOrEqual(page.viewportSize()!.width)
+})
+test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
+  // The dev server renders pages from scratch, so serve the built home page and its bundles, as the
+  // Worker does. `npm run build` runs before this in CI.
+  const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+  expect(existsSync(dist + 'index.html'), 'run npm run build first').toBeTruthy()
+  await page.route(
+    (url) => url.pathname === '/' || url.pathname.startsWith('/assets/'),
+    (route) => {
+      const path = new URL(route.request().url()).pathname
+      return route.fulfill({ path: dist + (path === '/' ? 'index.html' : path.slice(1)) })
+    },
+  )
+  const errors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /hydrat|Minified React error/i.test(msg.text())) errors.push(msg.text())
+  })
+  await page.clock.setFixedTime(new Date('2031-01-02T12:00:00'))
+  await page.goto('/')
+  await expect(page.locator('footer .copyright')).toHaveText('© 2031 SubsRelay')
+  expect(errors).toEqual([])
 })
 test('portal links that cannot work say so, and every screen names itself', async ({ page }) => {
   await page.goto('/reset?error=INVALID_TOKEN')

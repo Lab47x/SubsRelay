@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Claude, Gemini, N8n, OpenAI, Ollama } from '../Flow'
-import { cloudOpen } from '../shared'
+import { cloudOpen, dockerImage } from '../shared'
 
 // Five on each side, so the two columns line up card for card. Keep each second line short enough to
 // fit on one line at the docs' width (the browser test checks).
@@ -177,9 +177,14 @@ export function NetworkMap() {
         </div>
       </div>
       <figcaption>
-        Each app uses the address for where it runs, followed by <code>/v1</code>. On Linux, an app in
-        SubsRelay’s own Compose project can use <code>agenticid:8787</code> instead. Other computers need TLS
-        and SubsRelay listening on the network; cloud services need SubsRelay Cloud.
+        Each app uses the address for where it runs, followed by <code>/v1</code>.{' '}
+        {dockerImage && (
+          <>
+            On Linux, an app in SubsRelay’s own Compose project can use <code>agenticid:8787</code>{' '}
+            instead.{' '}
+          </>
+        )}
+        Other computers need TLS and SubsRelay listening on the network; cloud services need SubsRelay Cloud.
       </figcaption>
     </figure>
   )

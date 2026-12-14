@@ -15,6 +15,7 @@ import {
   SquareTerminal,
   Wrench,
 } from 'lucide-react'
+import { dockerImage } from '../shared'
 import { Installer, portal, web } from '../ui'
 import { integrations } from './integrationList'
 import { Architecture } from './Diagram'
@@ -128,7 +129,7 @@ export function Overview() {
           Install, connect a model and make your first request.
         </Card>
         <Card href="/install" title="Install SubsRelay" icon={<Download />}>
-          macOS, Linux and Windows installers, and Docker.
+          macOS, Linux and Windows installers{dockerImage ? ', and Docker' : ''}.
         </Card>
         <Card href="/account" title="Link your computer" icon={<Link2 />}>
           Connect the app to your free SubsRelay account.
@@ -241,7 +242,13 @@ export function Quickstart() {
           <p>
             On macOS and Linux the app goes in <code>~/.local/bin</code>. Use the full path,{' '}
             <code>~/.local/bin/agid</code>, until that folder is on your PATH; the installer prints the line
-            that adds it. Docker is on the <a href="/install">install page</a>.
+            that adds it.
+            {dockerImage && (
+              <>
+                {' '}
+                Docker is on the <a href="/install">install page</a>.
+              </>
+            )}
           </p>
         </Step>
         <Step title="Run setup and connect your models" id="connect">
@@ -419,41 +426,49 @@ export function Install() {
         <li>Antigravity works on Linux and Windows. It isn’t offered on macOS yet.</li>
       </ul>
       <H2 id="docker">Docker</H2>
-      <p>
-        Save this as <code>docker-compose.yml</code> in a new folder. It runs SubsRelay’s image and keeps
-        everything it needs in a volume:
-      </p>
-      <Code lang="yaml" title="docker-compose.yml" code={composeFile()} />
-      <p>
-        Start it, then run setup inside the container. Setup installs Claude Code and Codex into the volume,
-        signs them in and links the container to your account. Restart once it’s done:
-      </p>
-      <Terminal
-        lines={[
-          { cmd: 'docker compose up -d' },
-          { cmd: 'docker compose exec -it agenticid agid setup' },
-          { cmd: 'docker compose restart agenticid' },
-        ]}
-      />
-      <ul>
-        <li>
-          The <code>/data</code> volume holds SubsRelay’s settings, keys, usage log, its copies of Claude Code
-          and Codex, and their sign-ins.
-        </li>
-        <li>
-          Mount the folders agents may work in at <code>/workspaces</code>.
-        </li>
-        <li>
-          The port is published on the host’s <code>127.0.0.1</code> only. Other containers in the same
-          Compose project use <code>http://agenticid:8787/v1</code>.
-        </li>
-        <li>
-          <code>extra_hosts</code> lets SubsRelay reach Ollama or LM Studio on the host, on Linux too.
-        </li>
-      </ul>
-      <Callout kind="note" title="Available from the first release">
-        <p>The image is published with the first release, like the installers above.</p>
-      </Callout>
+      {dockerImage ? (
+        <>
+          <p>
+            Save this as <code>docker-compose.yml</code> in a new folder. It runs SubsRelay’s image and keeps
+            everything it needs in a volume:
+          </p>
+          <Code lang="yaml" title="docker-compose.yml" code={composeFile()} />
+          <p>
+            Start it, then run setup inside the container. Setup installs Claude Code and Codex into the
+            volume, signs them in and links the container to your account. Restart once it’s done:
+          </p>
+          <Terminal
+            lines={[
+              { cmd: 'docker compose up -d' },
+              { cmd: 'docker compose exec -it agenticid agid setup' },
+              { cmd: 'docker compose restart agenticid' },
+            ]}
+          />
+          <ul>
+            <li>
+              The <code>/data</code> volume holds SubsRelay’s settings, keys, usage log, its copies of Claude
+              Code and Codex, and their sign-ins.
+            </li>
+            <li>
+              Mount the folders agents may work in at <code>/workspaces</code>.
+            </li>
+            <li>
+              The port is published on the host’s <code>127.0.0.1</code> only. Other containers in the same
+              Compose project use <code>http://agenticid:8787/v1</code>.
+            </li>
+            <li>
+              <code>extra_hosts</code> lets SubsRelay reach Ollama or LM Studio on the host, on Linux too.
+            </li>
+          </ul>
+        </>
+      ) : (
+        <Callout kind="note" title="Coming soon">
+          <p>
+            SubsRelay’s Docker image isn’t published yet. Install SubsRelay with the installer above; apps
+            that run in Docker can still use it. See <a href="/network#docker">Apps in Docker</a>.
+          </p>
+        </Callout>
+      )}
       <H2 id="next">Next steps</H2>
       <Cards>
         <Card href="/quickstart#request" title="Make your first request" icon={<Rocket />} />

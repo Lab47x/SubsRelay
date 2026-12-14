@@ -594,12 +594,12 @@ function CloudAccess({ a, refresh }: Props) {
           <>
             {a.waiting ? (
               <p>
-                You’re on the waiting list.{' '}
+                You’re on the waitlist.{' '}
                 {cloudOpen ? 'We’ll send your invitation by email.' : 'We’ll email you when Cloud opens.'}
               </p>
             ) : (
               <>
-                <p>Join the waiting list with {a.email}.</p>
+                <p>Join the waitlist with {a.email}.</p>
                 <button
                   className="button dark"
                   disabled={action.busy}

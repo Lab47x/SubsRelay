@@ -54,3 +54,13 @@ test('approval, Cloud move and MFA challenge', async ({ page }) => {
   await page.getByRole('button', { name: 'Link this machine' }).click()
   await expect(page.getByRole('alert')).toBeVisible()
 })
+test('the installer says when downloads are not published yet', async ({ page }) => {
+  await page.route('**/download/latest', (route) => route.fulfill({ status: 503, body: 'not yet' }))
+  await page.goto('/install')
+  await expect(page.locator('.console')).toContainText('not published yet')
+  await page.unroute('**/download/latest')
+  await page.route('**/download/latest', (route) => route.fulfill({ status: 200, body: 'v1.0.0\n' }))
+  await page.reload()
+  await expect(page.locator('.console .codeblock').first()).toBeVisible()
+  await expect(page.locator('.console')).not.toContainText('not published yet')
+})

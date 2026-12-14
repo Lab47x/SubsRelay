@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lab47x/agenticid/internal/account"
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/limits"
@@ -38,6 +39,8 @@ type Server struct {
 	Policy    *policy.Policy
 	Providers *provider.Registry
 	Log       *slog.Logger
+	// Account holds Runs to the Machine's Plan; nil holds them to nothing.
+	Account *account.Account
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -55,11 +58,13 @@ type Options struct {
 	Policy    *policy.Policy     // what agent runs may touch
 	Providers *provider.Registry // the providers and their model ids
 	Log       *slog.Logger
+	Account   *account.Account // the Machine's Plan; nil for none
 }
 
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
+		Account:  o.Account,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }
@@ -282,12 +287,33 @@ func globalRefusal(a *authed, model provider.Model, clientTools bool) string {
 	return ""
 }
 
-// startRun counts a run against the key's limits, once the request has
-// passed every other check. When a limit is reached it writes the 429 and
-// returns false.
+// startRun counts a run against the Machine's Plan and the key's limits,
+// once the request has passed every other check. When the Plan or a limit
+// refuses it, it writes the error and returns false.
 func (s *Server) startRun(w http.ResponseWriter, cl *callLog, a *authed) (release func(), ok bool) {
+	giveBack := func() {}
+	if s.Account != nil {
+		notice, undo, err := s.Account.Start()
+		if err != nil {
+			var r *account.Refusal
+			if errors.As(err, &r) {
+				s.fail(w, cl, r.Status, r.Type, r.Message)
+			} else {
+				s.fail(w, cl, 500, "server_error", err.Error())
+			}
+			return nil, false
+		}
+		giveBack = undo
+		if notice.RunsLeft >= 0 {
+			w.Header().Set("X-Agid-Runs-Left", strconv.FormatInt(notice.RunsLeft, 10))
+		}
+		if notice.Warning != "" {
+			w.Header().Set("X-Agid-Plan-Warning", notice.Warning)
+		}
+	}
 	release, err := s.limits.Start(a.Key.ID, limits.Limits{MaxConcurrent: a.Profile.MaxConcurrent, RunsPerHour: a.Profile.RunsPerHour})
 	if err != nil {
+		giveBack() // a refused request is not a Run
 		var ex *limits.Exceeded
 		if errors.As(err, &ex) && ex.RetryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(ex.RetryAfter.Seconds()))))

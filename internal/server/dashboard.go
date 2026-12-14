@@ -197,7 +197,13 @@ func (s *Server) apiOverview(w http.ResponseWriter, r *http.Request) {
 	if ts == nil {
 		ts = []store.Point{}
 	}
-	writeJSON(w, 200, map[string]any{"since": since.Format("2006-01-02"), "summary": sum, "series": ts})
+	out := map[string]any{"since": since.Format("2006-01-02"), "summary": sum, "series": ts}
+	if s.Account != nil {
+		st := s.Account.Status()
+		st.Service, st.Machine = "", "" // the dashboard has no use for them
+		out["account"] = st
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) apiUsage(w http.ResponseWriter, r *http.Request) {

@@ -49,6 +49,7 @@
   $("logout").addEventListener("click", async () => { await api("logout", { method: "POST" }).catch(() => {}); location.reload(); });
 
   // ---- navigation ----
+  const PLANS = { free: "Free", local: "Unlimited Local", cloud: "Cloud", business: "Business" };
   const TITLES = { overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
   function go(page) {
     if (!TITLES[page]) page = "overview";
@@ -87,6 +88,18 @@
       ["Latency", ms(s.p50_latency_ms), "p95 " + ms(s.p95_latency_ms)],
       ["First token", ms(s.p50_ttft_ms), "median, streamed requests"],
     ];
+    const a = d.account;
+    if (a && a.linked) {
+      const plan = PLANS[a.plan] || "No plan";
+      const sub = a.plan === "free" ? `${num(a.runs_left)} of ${num(a.allowance)} runs left this month` : a.expires ? "checks in with your account" : "";
+      tiles.unshift(["Plan", plan, a.account ? `${sub} · ${a.account}` : sub]);
+    }
+    const notice = a && (a.problem || a.warning);
+    $("plan-notice").classList.toggle("hidden", !notice);
+    $("plan-notice").innerHTML = notice
+      ? `<strong>${esc(a.problem ? "Requests are refused." : "Heads up.")}</strong> ${esc(notice)}` +
+        (a.checkin_error ? `<div class="muted small">Last check-in failed: ${esc(a.checkin_error)}</div>` : "")
+      : "";
     $("tiles").innerHTML = tiles.map(([l, v, sub]) => `<div class="tile"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="sub">${esc(sub)}</div></div>`).join("");
     const days = dayRange(d.since, state.days);
     const present = PROVIDERS.filter((p) => d.series.some((x) => x.provider === p)).concat(d.series.some((x) => !PROVIDERS.includes(x.provider)) ? ["unknown"] : []);

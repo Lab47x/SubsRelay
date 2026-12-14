@@ -51,6 +51,21 @@ To sign a CLI in again, or for the first time in a container, run `agid login cl
 
 For scripts and containers, `agid setup --yes` runs without prompts (`AGID_INSTALL=1` installs SubsRelay's own copy of a missing CLI) and reads `AGID_PROVIDERS`, `AGID_INSTALL=1`, `AGID_OPENROUTER_KEY`, `AGID_OPENROUTER_MODELS`, `AGID_SOURCES`, `AGID_LISTEN`, `AGID_WORKSPACE`, `AGID_DASHBOARD_PASSWORD`, `AGID_FIRST_KEY_NAME` and `AGID_FIRST_KEY_PROFILE`. It never starts a sign-in for Antigravity: with `AGID_PROVIDERS=antigravity`, or by default when agy is found, it turns Antigravity on only if it is already signed in for SubsRelay (`agid login antigravity`).
 
+### Your SubsRelay account
+
+SubsRelay needs a free account. Link the machine once:
+
+```sh
+agid link
+```
+
+It opens the portal in your browser and shows a code; sign in or sign up there, check that the portal shows the same code, and approve. On a machine without a browser, open the printed address anywhere. `agid unlink` removes the machine from your account again, and the portal can remove it too.
+
+- **Free** covers one machine and a number of runs a month. A run is a request that passed every check and was handed to a provider; refused requests do not count. Responses carry `X-Agid-Runs-Left`, and from 80% of the allowance `X-Agid-Plan-Warning`. When the runs are used up, requests get `429 insufficient_quota` until the first check-in of the next month. Free keeps working offline until then.
+- **Unlimited Local** has no run limit, on any number of machines, but must check in at least every 30 days: requests warn for the last 7 days and are refused after that until the next check-in.
+- `agid serve` checks in when it starts and every 6 hours, and reports the month's run count. `agid doctor` and the dashboard show the plan, the runs left and the last check-in.
+- The machine's token is kept in `account/` in the data folder, readable only by you and never by runs. It is not kept in a system keyring.
+
 ### CLI installs
 
 When you already have Claude Code or Codex, SubsRelay runs yours. When one is missing or too old, setup offers to install SubsRelay's own copy instead, and leaves any install of yours as it is:
@@ -263,7 +278,9 @@ agid setup [--yes]        setup wizard
 agid login <cli>          sign claude-code or codex in for SubsRelay
 agid login antigravity    sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
 agid login chatgpt        Sign in with ChatGPT; agid logout chatgpt to sign out
-agid doctor               check installs, sign-ins and the server
+agid link [--name N]      link this machine to your SubsRelay account
+agid unlink               remove this machine from your account
+agid doctor               check installs, sign-ins, your plan and the server
 agid serve                run the API server
 agid dashboard            one-time dashboard sign-in link
 agid keys ...             create, list, disable, enable, scope, rotate, revoke keys
@@ -294,6 +311,9 @@ Layout:
 - `internal/store`: SQLite
 - `internal/dashboard`: the embedded web UI and its password
 - `internal/service`: the background service
+- `internal/account`: the machine's link to its SubsRelay account, check-ins and the Free run allowance
+- `internal/checkin`: what agid and the machine service send each other, and the signed plan
+- `cmd/machine-service`, `internal/machines`: the machine service, which links machines and answers check-ins
 - `portal/`: the SubsRelay website and customer portal (TypeScript on Cloudflare Workers); see [portal/README.md](portal/README.md)
 - `db/`: the Postgres schema the portal and the machine service share; see [db/README.md](db/README.md)
 - `brand/`: SubsRelay design tokens, marks, fonts and the design guide, shared by the portal and the agid dashboard; see [brand/design.md](brand/design.md)

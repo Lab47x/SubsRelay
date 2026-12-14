@@ -47,7 +47,9 @@ Usage:
   agid login antigravity       Sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
   agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
   agid logout chatgpt          Sign out of ChatGPT and turn it off
-  agid doctor                  Check installs, sign-ins and settings
+  agid link [--name N]         Link this machine to your SubsRelay account (opens the browser)
+  agid unlink                  Remove this machine from your account
+  agid doctor                  Check installs, sign-ins, settings and your plan
   agid serve [flags]           Start the API server
   agid dashboard               Print a one-time sign-in link for the dashboard
   agid keys create --name N [--profile P] [--expires 90d] [--global]
@@ -83,10 +85,17 @@ func main() {
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
 		fs.Parse(args)
 		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
+		if err == nil {
+			err = offerLink(ctx, !*yes)
+		}
 	case "login":
 		err = loginCmd(ctx, args)
 	case "logout":
 		err = logoutCmd(ctx, args)
+	case "link":
+		err = linkCmd(ctx, args)
+	case "unlink":
+		err = unlinkCmd(ctx)
 	case "doctor":
 		err = doctor(ctx)
 	case "serve":
@@ -136,23 +145,31 @@ func serviceInstaller() func() error {
 // home is `agid` with no arguments: setup on first run, then a small menu.
 func home(ctx context.Context) error {
 	if !config.Exists() {
-		return setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()})
+		if err := setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()}); err != nil {
+			return err
+		}
+		return offerLink(ctx, true)
 	}
 	for {
 		choice := ""
-		err := huh.NewSelect[string]().Title("SubsRelay").Options(
-			huh.NewOption("Check status (doctor)", "doctor"),
+		opts := []huh.Option[string]{huh.NewOption("Check status (doctor)", "doctor")}
+		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
+			opts = []huh.Option[string]{huh.NewOption("Link this machine to your SubsRelay account", "link"), opts[0]}
+		}
+		err := huh.NewSelect[string]().Title("SubsRelay").Options(append(opts,
 			huh.NewOption("Open the dashboard", "dashboard"),
 			huh.NewOption("Create an API key", "key"),
 			huh.NewOption("List API keys", "keys"),
 			huh.NewOption("Change providers or settings", "setup"),
 			huh.NewOption("Start the server here", "serve"),
 			huh.NewOption("Quit", "quit"),
-		).Value(&choice).Run()
+		)...).Value(&choice).Run()
 		if err != nil {
 			return err
 		}
 		switch choice {
+		case "link":
+			err = linkCmd(ctx, nil)
 		case "doctor":
 			err = doctor(ctx)
 		case "dashboard":
@@ -253,8 +270,16 @@ func serve(ctx context.Context, args []string) error {
 	reg := provider.NewRegistry(cfg, sec)
 	go warnNotReady(ctx, log, reg)
 	go keepCLIsUpdated(ctx, log, cfg)
+	acct, err := openAccount()
+	if err != nil {
+		return err
+	}
+	if s := acct.Status(); s.Problem != "" {
+		log.Warn(s.Problem)
+	}
+	go acct.Run(ctx, log, time.Minute)
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: reg, Log: log})
+		Providers: reg, Log: log, Account: acct})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
@@ -357,6 +382,7 @@ func doctor(ctx context.Context) error {
 			fmt.Printf("      not signed in for SubsRelay: run `agid login %s`\n", s.Name)
 		}
 	}
+	accountDoctor(ok, bad)
 	fmt.Println("  listen    ", cfg.Listen, "→", setup.BaseURL(cfg))
 	fmt.Println("  workspace ", cfg.Workspace)
 	pol := policy.New(cfg, config.Home())

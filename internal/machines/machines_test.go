@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lab47x/agenticid/db"
+	"github.com/lab47x/agenticid/internal/account"
 	"github.com/lab47x/agenticid/internal/checkin"
 )
 
@@ -261,7 +264,7 @@ func TestLinkCheckinAndRemove(t *testing.T) {
 	token := res.Token
 
 	// Check-ins record runs; a lower or repeated count never lowers the month's total.
-	if code, st, msg := e.checkin(token, 42); code != 200 || st.Allowance != 500 {
+	if code, st, msg := e.checkin(token, 42); code != 200 || st.Allowance != 500 || st.Used != 42 {
 		t.Fatalf("checkin: %d %+v %s", code, st, msg)
 	}
 	e.checkin(token, 10)
@@ -322,7 +325,8 @@ func TestUnlimitedPlansDowngradesAndLocks(t *testing.T) {
 	if code, _, msg := e.checkin(second.Token, 8); code != 402 || !strings.Contains(msg, "Free includes one machine") {
 		t.Fatalf("second machine on free: %d %s", code, msg)
 	}
-	if code, st, _ := e.checkin(first.Token, 6); code != 200 || st.Allowance != 500 {
+	// Free's allowance is for the Account's month, so the other machine's 7 runs count against it.
+	if code, st, _ := e.checkin(first.Token, 6); code != 200 || st.Allowance != 493 || st.Used != 6 {
 		t.Fatalf("first machine on free: %d %+v", code, st)
 	}
 
@@ -422,6 +426,87 @@ func TestDisplayCodes(t *testing.T) {
 	}
 	if len(seen) < 199 {
 		t.Fatalf("codes repeat: %d distinct of 200", len(seen))
+	}
+}
+
+func TestFreeAllowanceSurvivesRelinking(t *testing.T) {
+	e := newEnv(t)
+	_, first, _ := e.link("alice", "Desk")
+	e.checkin(first.Token, 120)
+	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, first.Machine)
+	e.apply()
+
+	// The new machine starts with what is left of the Account's month, not a fresh allowance.
+	code, second, _ := e.link("alice", "Desk again")
+	if code != 200 {
+		t.Fatalf("link after removal: %d", code)
+	}
+	st, err := second.Plan.Verify(e.pub)
+	if err != nil || st.Allowance != 380 || st.Used != 0 {
+		t.Fatalf("plan after relinking: %+v %v", st, err)
+	}
+	if _, st, _ := e.checkin(second.Token, 3); st.Allowance != 380 || st.Used != 3 {
+		t.Fatalf("check-in after relinking: %+v", st)
+	}
+
+	// A machine that was offline across the turn of the month reports last month's runs and gets this month's statement.
+	var raw checkin.Signed
+	if code := e.post("/v1/checkin", second.Token, checkin.CheckinRequest{Month: "2026-11", Runs: 9}, &raw); code != 200 {
+		t.Fatalf("last month's report: %d", code)
+	}
+	if st, _ := raw.Verify(e.pub); st.Month != "2026-12" || st.Used != 3 {
+		t.Fatalf("statement after last month's report: %+v", st)
+	}
+	if n := e.count(`select runs from relay.monthly_usage where user_id='alice' and month_start='2026-11-01'`); n != 9 {
+		t.Fatalf("last month's runs %d", n)
+	}
+	// One offline for over a year is still answered; its count is dropped.
+	if code := e.post("/v1/checkin", second.Token, checkin.CheckinRequest{Month: "2025-10", Runs: 9}, nil); code != 200 {
+		t.Fatalf("report from over a year ago: %d", code)
+	}
+	if n := e.count(`select count(*) from machine.usage where month_start < '2025-12-01'`); n != 0 {
+		t.Fatalf("kept %d counts from over a year ago", n)
+	}
+}
+
+// TestAgidAgainstTheService runs agid's own account client against the service: link through the
+// portal, count runs, check in, and get unlinked by a removal in the portal.
+func TestAgidAgainstTheService(t *testing.T) {
+	e := newEnv(t)
+	t.Setenv("AGID_ACCOUNT_KEYS", base64.StdEncoding.EncodeToString(e.pub))
+	dir := t.TempDir()
+	acct, err := account.Open(dir, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s, err := acct.Link(ctx, e.ts.URL, "Studio", func(l checkin.Link) {
+		e.approve("alice", l)
+		e.apply()
+	})
+	if err != nil || s.Plan != checkin.Free || s.Account != "alice-1111" || s.RunsLeft != 500 {
+		t.Fatalf("link: %+v %v", s, err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := acct.Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := acct.Checkin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(`select runs from relay.monthly_usage where user_id='alice'`); n != 3 {
+		t.Fatalf("monthly runs %d", n)
+	}
+	if e.count(`select count(*) from relay.machines where user_id='alice' and name='Studio'`) != 1 {
+		t.Fatal("machine not listed under its name")
+	}
+	e.sql(`insert into commands(user_id, kind, machine_id) values ('alice', 'remove', $1)`, s.Machine)
+	if err := acct.Checkin(ctx); !errors.Is(err, account.ErrNotLinked) {
+		t.Fatalf("check-in after removal: %v", err)
+	}
+	if _, _, err := acct.Start(); err == nil {
+		t.Fatal("a removed machine still runs")
 	}
 }
 

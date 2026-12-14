@@ -1,27 +1,23 @@
+import type { ReactNode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
-import { Marketing } from './Marketing'
-import { accountPaths, isPage, pages } from './shared'
+import { Marketing, NotFound } from './Marketing'
+import { accountPaths, isPage, notFoundTitle, pageTitle, portalTitle } from './shared'
 import './base.css'
 import './marketing.css'
 import './flow.css'
 
 const path = location.pathname.replace(/\/+$/, '') || '/'
 const root = document.getElementById('root')!
+// Site pages and the not-found page are prerendered (scripts/prerender.tsx), so they hydrate.
+const show = (page: ReactNode) =>
+  root.hasChildNodes() ? hydrateRoot(root, page) : createRoot(root).render(page)
 if (isPage(path)) {
-  document.title = path === '/' ? 'SubsRelay — ' + pages[path] : pages[path] + ' · SubsRelay'
-  const page = <Marketing path={path} />
-  if (root.hasChildNodes()) hydrateRoot(root, page)
-  else createRoot(root).render(page)
+  document.title = pageTitle(path)
+  show(<Marketing path={path} />)
 } else if (accountPaths.includes(path)) {
-  document.title = 'Customer portal · SubsRelay'
+  document.title = portalTitle
   import('./Portal').then(({ Portal }) => createRoot(root).render(<Portal path={path} />))
 } else {
-  createRoot(root).render(
-    <main className="narrow centered page stack">
-      <h1>Page not found</h1>
-      <a className="button" href="/">
-        Back to SubsRelay
-      </a>
-    </main>,
-  )
+  document.title = notFoundTitle
+  show(<NotFound />)
 }

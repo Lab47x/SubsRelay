@@ -34,6 +34,20 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.pause')).toBeHidden()
 })
+test('unknown pages look like the site, and every docs link fits on screen', async ({ page }) => {
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page).toHaveTitle('Page not found · SubsRelay')
+  await expect(page.locator('footer')).toBeVisible()
+  // The button keeps its own size instead of stretching to fill the page.
+  const back = await page.getByRole('link', { name: 'Back to SubsRelay' }).boundingBox()
+  expect(back!.height).toBeLessThan(80)
+  await page.goto('/docs')
+  for (const link of await page.locator('.docs nav a').all()) await expect(link).toBeInViewport()
+  // Wide code scrolls inside its box; the article never runs off the screen.
+  const right = await page.locator('.prose').evaluate((el) => el.getBoundingClientRect().right)
+  expect(right).toBeLessThanOrEqual(page.viewportSize()!.width)
+})
 test('approval, Cloud move and MFA challenge', async ({ page }) => {
   await page.goto('/sign-in')
   await page.getByText('Explore demo').click()

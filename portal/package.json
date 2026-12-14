@@ -19,7 +19,8 @@
     "stripe:setup": "node --import tsx scripts/stripe.ts",
     "invite": "node --import tsx scripts/invite.ts",
     "preview:file": "npm run build && node --import tsx scripts/preview.ts",
-    "brand": "node --import tsx scripts/brand.ts"
+    "brand": "node --import tsx scripts/brand.ts",
+    "brand:images": "node --import tsx scripts/brand-images.ts"
   },
   "dependencies": {
     "@better-auth/utils": "0.5.1",

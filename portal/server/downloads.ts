@@ -43,7 +43,13 @@ async function latest(bucket: Bucket) {
 // download answers a downloads path, or returns null for any other path.
 export async function download(bucket: Bucket | undefined, path: string): Promise<Response | null> {
   const installer = path === '/install.sh' || path === '/install.ps1'
-  if (!installer && path !== '/download' && !path.startsWith('/download/')) return null
+  const parts = path.startsWith('/download/') ? path.split('/').slice(2) : [] // after "/download"
+  const wanted =
+    installer ||
+    (parts[0] === 'latest' && (parts.length === 1 || (parts.length === 2 && file.test(parts[1])))) ||
+    (parts.length === 2 && tag.test(parts[0]) && file.test(parts[1]))
+  // Anything else, /download itself included, gets the site's own "Page not found".
+  if (!wanted) return null
   if (!bucket) return unpublished()
   if (installer) {
     const object = await bucket.get(path.slice(1))
@@ -57,18 +63,16 @@ export async function download(bucket: Bucket | undefined, path: string): Promis
       },
     })
   }
-  const parts = path.split('/').slice(2) // after "/download"
-  if (parts[0] === 'latest' && parts.length <= 2) {
+  if (parts[0] === 'latest') {
     const current = await latest(bucket)
     if (!current) return unpublished()
     if (parts.length === 1) return plain(current + '\n', 200, 'public, max-age=60')
-    if (!file.test(parts[1])) return plain('Not found.\n', 404)
     return new Response(null, {
       status: 302,
       headers: { location: `/download/${current}/${parts[1]}`, 'cache-control': 'public, max-age=60' },
     })
   }
-  if (parts.length !== 2 || !tag.test(parts[0]) || !file.test(parts[1])) return plain('Not found.\n', 404)
+  // A release file by its exact name that the bucket doesn't have: plain text, for curl.
   const object = await bucket.get(`releases/${parts[0]}/${parts[1]}`)
   if (!object) return plain('Not found.\n', 404)
   const headers: Record<string, string> = {

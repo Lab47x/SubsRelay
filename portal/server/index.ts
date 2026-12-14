@@ -56,10 +56,20 @@ app.onError((error, c) => {
   console.error('Request failed', error.name)
   return c.json({ message: 'Could not complete this request. Please try again.' }, 500)
 })
+// Files that are the same for everyone, so the portal's no-store rule doesn't apply to them.
+const shared = (path: string) =>
+  path.startsWith('/assets/') ||
+  path.startsWith('/brand/') ||
+  ['/font-licenses.txt', '/favicon.ico', '/apple-touch-icon.png'].includes(path)
 app.use('*', async (c, next) => {
-  const { origin } = new URL(c.req.url)
+  const url = new URL(c.req.url),
+    { origin } = url
+  // www.subsrelay.com is only another way to type the site's address.
+  if (origin === c.env.SITE_ORIGIN.replace('://', '://www.'))
+    return c.redirect(c.env.SITE_ORIGIN + url.pathname + url.search, 301)
   if (origin !== c.env.SITE_ORIGIN && origin !== c.env.PORTAL_ORIGIN) return c.text('Unknown host', 421)
   await next()
+  if (url.protocol === 'https:') c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('X-Frame-Options', 'DENY')
   c.header('Referrer-Policy', 'no-referrer')
@@ -68,7 +78,10 @@ app.use('*', async (c, next) => {
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
   )
-  if (origin === c.env.PORTAL_ORIGIN || c.req.path.startsWith('/api/'))
+  // Built files have a content hash in their name, so they never change.
+  if (c.req.path.startsWith('/assets/') && c.res.ok)
+    c.header('Cache-Control', 'public, max-age=31536000, immutable')
+  else if ((origin === c.env.PORTAL_ORIGIN && !shared(c.req.path)) || c.req.path.startsWith('/api/'))
     c.header('Cache-Control', 'private, no-store')
 })
 app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }))
@@ -181,29 +194,28 @@ app.get('*', async (c) => {
         ? 'User-agent: *\nDisallow: /'
         : 'User-agent: *\nAllow: /\nSitemap: ' + env.SITE_ORIGIN + '/sitemap.xml',
     )
-  if (
-    path === '/font-licenses.txt' ||
-    path.startsWith('/assets/') ||
-    path.startsWith('/brand/') ||
-    (path === '/sitemap.xml' && !portal)
-  )
-    return asset(path)
-  if (portal && path === '/') return c.redirect('/machines')
+  if (shared(path) || (path === '/sitemap.xml' && !portal)) return asset(path)
+  if (portal && path === '/') return c.redirect('/machines' + url.search)
+  // Each address belongs to one host, and the other host sends it there with its query. These stay
+  // temporary (302), so a browser doesn't keep an old answer when a page is added to either host.
   if (accountPaths.includes(path)) {
     if (!portal && !both) return c.redirect(env.PORTAL_ORIGIN + path + url.search)
     return asset('/app.html')
   }
-  if (portal) return c.redirect(env.SITE_ORIGIN + path)
+  if (portal) return c.redirect(env.SITE_ORIGIN + path + url.search)
   const file = await download(env.DOWNLOADS, path)
   if (file) return file
-  if (!isPage(path)) return c.html(await (await asset('/app.html')).text(), 404)
-  const page = await asset((path === '/' ? '/index' : path) + '.html')
-  if (both)
-    return c.html(
-      (await page.text())
+  const found = isPage(path)
+  const page = await asset(found ? (path === '/' ? '/index' : path) + '.html' : '/404.html')
+  if (both || !found) {
+    let text = await page.text()
+    // In local development one host serves both, so the prerendered links stay on it.
+    if (both)
+      text = text
         .replaceAll('https://portal.subsrelay.com/', '/')
-        .replaceAll('href="https://subsrelay.com/', 'href="/'),
-    )
+        .replaceAll('href="https://subsrelay.com/', 'href="/')
+    return c.html(text, found ? 200 : 404)
+  }
   return page
 })
 export default {

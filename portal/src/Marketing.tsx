@@ -103,7 +103,10 @@ function Footer() {
             ))}
           </div>
         ))}
-        <div className="copyright">© {new Date().getFullYear()} SubsRelay</div>
+        {/* Prerendered with the build's year; the browser puts in the current one without a warning. */}
+        <div className="copyright" suppressHydrationWarning>
+          © {new Date().getFullYear()} SubsRelay
+        </div>
       </div>
     </footer>
   )
@@ -474,6 +477,7 @@ function Pricing() {
             ? 'Paid prices are placeholders until launch.'
             : 'Free is available now, with no limit on runs or machines. Cloud and Business are coming soon.'}
         </p>
+        <h2 className="visually-hidden">Plans</h2>
         <div className="plans">
           {planNames.map((id) => {
             const plan = plans[id]
@@ -531,7 +535,11 @@ function Pricing() {
 function Waitlist() {
   const [done, setDone] = useState(false),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    [ready, setReady] = useState(false)
+  // The prerendered form can't send anything until the script has loaded: until then the button is
+  // off, so pressing Enter early can't put the address in the URL.
+  useEffect(() => setReady(true), [])
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setBusy(true)
@@ -559,7 +567,7 @@ function Waitlist() {
       </p>
       {done ? (
         <div className="panel" role="status">
-          <h3>You’re on the list.</h3>
+          <h2>You’re on the list.</h2>
           <p>
             {import.meta.env?.DEV
               ? 'Saved in this demo only. No email was sent.'
@@ -572,7 +580,7 @@ function Waitlist() {
           </a>
         </div>
       ) : (
-        <form className="panel stack" onSubmit={submit}>
+        <form className="panel stack" method="post" onSubmit={submit}>
           <label>
             Email address
             <input
@@ -585,7 +593,7 @@ function Waitlist() {
             />
           </label>
           <Alert error={error} />
-          <button className="button primary" disabled={busy}>
+          <button className="button primary" disabled={busy || !ready}>
             {busy ? 'Joining…' : 'Join the waitlist'} <ArrowRight size={16} />
           </button>
           <small>
@@ -790,6 +798,31 @@ function Legal({ terms }: { terms: boolean }) {
         Write to <a href="mailto:support@subsrelay.com">support@subsrelay.com</a>.
       </p>
     </article>
+  )
+}
+export function NotFound() {
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <Header path="" />
+      <main id="main">
+        <section className="page narrow centered not-found">
+          <h1>Page not found</h1>
+          <p className="lede">The page you asked for isn’t here. It may have moved.</p>
+          <div className="actions">
+            <a className="button dark" href={web('/')}>
+              Back to SubsRelay
+            </a>
+            <a className="button" href={web('/docs')}>
+              Read the docs
+            </a>
+          </div>
+        </section>
+      </main>
+      <Footer />
+    </>
   )
 }
 export function Marketing({ path }: { path: keyof typeof pages }) {

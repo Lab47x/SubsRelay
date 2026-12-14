@@ -586,3 +586,7 @@ footer a:not(.brand),
     font-size: 38px;
   }
 }
+
+.console > .alert {
+  margin: 12px 12px 0;
+}

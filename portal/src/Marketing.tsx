@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
   Check,
   ChevronRight,
@@ -43,7 +42,6 @@ function Header({ path }: { path: string }) {
               onClick={() => set(false)}
             >
               {label}
-              {url === '/docs' && <ArrowUpRight size={14} />}
             </a>
           ))}
           <a className="mobile-signin" href={portal(who ? '/machines' : '/sign-in')}>
@@ -127,11 +125,25 @@ function Footer() {
 }
 export function Installer() {
   const [win, set] = useState(false)
+  // Until the first release is uploaded the installers answer 503, so say so instead of offering a
+  // command that fails. /download/latest is a small file the Worker serves from the downloads bucket.
+  const [unpublished, setUnpublished] = useState(false)
+  useEffect(() => {
+    fetch('/download/latest', { cache: 'no-store' })
+      .then((res) => setUnpublished(!res.ok))
+      .catch(() => {})
+  }, [])
   const command = win
     ? 'irm https://subsrelay.com/install.ps1 | iex'
     : 'curl -fsSL https://subsrelay.com/install.sh | sh'
+  // install.sh runs in its own shell, so it can't put ~/.local/bin on this terminal's PATH. The full
+  // path works straight away; install.ps1 runs in the PowerShell session itself, so plain agid works.
+  const start = win ? 'agid' : '~/.local/bin/agid'
   return (
     <div className="console">
+      {unpublished && (
+        <Alert notice="The installers are not published yet. They go live with the first release." />
+      )}
       <div className="console-top">
         <Terminal size={18} />
         <button type="button" aria-pressed={!win} onClick={() => set(false)}>
@@ -150,9 +162,10 @@ export function Installer() {
       </div>
       <div className="codeblock">
         <code>
-          <span>{win ? 'PS> ' : '$ '}</span>agid
+          <span>{win ? 'PS> ' : '$ '}</span>
+          {start}
         </code>
-        <CopyButton value="agid" />
+        <CopyButton value={start} />
       </div>
     </div>
   )
@@ -168,11 +181,12 @@ const steps = [
   ],
   [
     'Create an API key',
-    'Create a key in the SubsRelay dashboard. Choose which models it can access and set a run limit for that app.',
+    'Create a key for that app in the SubsRelay dashboard and pick its profile: the models it can use, what an agent may do and how many runs it can start an hour.',
   ],
   [
     'Point your app at SubsRelay',
-    'Set the OpenAI base URL in your app and use the key you just created. Turn on Cloud for remote access.',
+    'Set the OpenAI base URL in your app and use the key you just created.' +
+      (cloudOpen ? ' Turn on Cloud for remote access.' : ' Cloud, for remote access, is coming soon.'),
   ],
 ]
 function How() {
@@ -207,7 +221,7 @@ function How() {
                   <dt>ChatGPT</dt>
                   <dd>Codex or Sign in with ChatGPT</dd>
                   <dt>Google</dt>
-                  <dd>Antigravity</dd>
+                  <dd>Antigravity, on Linux and Windows</dd>
                   <dt>Local</dt>
                   <dd>Ollama or LM Studio</dd>
                 </dl>
@@ -220,10 +234,12 @@ function How() {
                 <dl>
                   <dt>App</dt>
                   <dd>n8n</dd>
+                  <dt>Profile</dt>
+                  <dd>readonly</dd>
                   <dt>Models</dt>
-                  <dd>Claude, local</dd>
-                  <dt>Run limit</dt>
-                  <dd>100 per month</dd>
+                  <dd>All connected</dd>
+                  <dt>Runs</dt>
+                  <dd>60 per hour</dd>
                 </dl>
                 <small>Example settings in the SubsRelay dashboard</small>
               </div>
@@ -256,7 +272,9 @@ const cases = [
   {
     name: 'n8n workflows',
     logo: <N8n />,
-    copy: 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.',
+    copy: cloudOpen
+      ? 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.'
+      : 'Use a subscription model in a local n8n workflow. Reaching it from n8n Cloud comes with SubsRelay Cloud.',
     link: 'n8n',
   },
   {
@@ -291,7 +309,7 @@ function UseCases() {
               <h3>{item.name}</h3>
               <p>{item.copy}</p>
               <span className="textlink">
-                View setup <ArrowUpRight size={16} />
+                View setup <ArrowRight size={16} />
               </span>
             </a>
           ))}
@@ -324,8 +342,8 @@ function Privacy() {
             <div>
               <h3>Local by default</h3>
               <p>
-                Apps on your machine or home network call SubsRelay directly. Keys, sign-ins and prompt
-                history stay out of the portal.
+                Apps on your machine call SubsRelay directly, and so can your home network once you turn on
+                TLS. Keys, sign-ins and prompt history stay out of the portal.
               </p>
             </div>
           </div>
@@ -342,7 +360,7 @@ function Privacy() {
           <div>
             <LockKeyhole />
             <div>
-              <h3>End-to-end encrypted Cloud</h3>
+              <h3>End-to-end encrypted Cloud{cloudOpen ? '' : ' (coming soon)'}</h3>
               <p>
                 Your machine connects out. Reach it over HTTPS without opening ports, managing certificates or
                 setting up dynamic DNS. The relay can’t read the traffic.
@@ -373,11 +391,11 @@ const questions = [
   ],
   [
     'Can I use the Free plan for work?',
-    'Free is for personal, non-commercial use only. It has no limit on runs or machines. Freelance work needs Cloud and company use needs Business, both coming soon. Charities and nonprofits will be able to request free Business access.',
+    'Free is for personal, non-commercial use only. It has no limit on runs or machines. Freelance work needs Cloud and company use needs Business, both coming soon. Verified charities and nonprofits will be able to request free Business access.',
   ],
   [
     'Does SubsRelay limit how much I can run?',
-    'No. SubsRelay has no run cap on any plan. Each provider still applies its own limits and rules, and SubsRelay does not get around them.',
+    'No. SubsRelay has no run cap on any plan. You choose a per-hour limit for each key in its profile, to protect your subscription. Each provider still applies its own limits and rules, and SubsRelay does not get around them.',
   ],
   [
     'Why can’t I move a Cloud address to a new machine right away?',
@@ -390,7 +408,7 @@ function FAQ({ standalone = false }: { standalone?: boolean }) {
       <div className="wrap faq">
         <div>
           <div className="eyebrow">FAQ</div>
-          {standalone ? <h1>Common questions</h1> : <h2>Common questions</h2>}
+          {standalone ? <h1>Frequently asked questions</h1> : <h2>Frequently asked questions</h2>}
         </div>
         <div>
           {questions.map(([q, a]) => (
@@ -412,11 +430,11 @@ function CTA() {
     <section className="band cta">
       <div className="wrap">
         <h2>Connect your first app.</h2>
-        <p>Get started locally for free. Join the Cloud waitlist to connect from anywhere when it opens.</p>
+        <p>Get started locally for free. Join the waitlist to connect from anywhere when Cloud opens.</p>
         <div className="actions">
           <Start />
           <a className="button" href="/waitlist">
-            Join the Cloud waitlist
+            Join the waitlist
           </a>
         </div>
       </div>
@@ -498,7 +516,7 @@ function Pricing() {
                 )}
                 {hasCloud(id) ? (
                   <a href="/waitlist" className={cloudOpen && id === 'cloud' ? 'button primary' : 'button'}>
-                    Join waitlist <ArrowRight size={16} />
+                    Join the waitlist <ArrowRight size={16} />
                   </a>
                 ) : (
                   <Start />
@@ -517,8 +535,8 @@ function Pricing() {
         </div>
         {cloudOpen ? (
           <p>
-            Have a Cloud invitation? <a href={portal('/cloud')}>Redeem your code</a>. For nonprofit access,{' '}
-            <a href="mailto:support@subsrelay.com">contact support</a>.
+            Have a Cloud invitation? <a href={portal('/cloud')}>Redeem your code</a>. Verified charities and
+            nonprofits can <a href="mailto:support@subsrelay.com">request free Business access</a>.
           </p>
         ) : (
           <p>
@@ -553,12 +571,12 @@ function Waitlist() {
       <div className="stamp">
         <Cloud size={32} />
       </div>
-      <h1>{cloudOpen ? 'Join the Cloud beta.' : 'Cloud is coming soon.'}</h1>
+      <h1>{cloudOpen ? 'Join the Cloud beta.' : 'Cloud and Business are coming soon.'}</h1>
       <p className="lede">
         Reach your SubsRelay machine from anywhere with a public HTTPS address.{' '}
         {cloudOpen
           ? 'We’re inviting people in batches.'
-          : 'Join the waitlist and we’ll email you when it opens.'}
+          : 'Business adds company use. Join the waitlist and we’ll email you when they open.'}
       </p>
       {done ? (
         <div className="panel" role="status">
@@ -568,7 +586,7 @@ function Waitlist() {
               ? 'Saved in this demo only. No email was sent.'
               : cloudOpen
                 ? 'We’ll email you when an invitation is available.'
-                : 'We’ll email you when Cloud opens.'}
+                : 'We’ll email you when Cloud and Business open.'}
           </p>
           <a className="button" href="/">
             Back to home
@@ -594,7 +612,7 @@ function Waitlist() {
           <small>
             {import.meta.env?.DEV
               ? 'Local preview. This form only saves to this browser.'
-              : 'We’ll use this address only to tell you about Cloud.'}
+              : 'We’ll use this address only to tell you about Cloud and Business.'}
           </small>
         </form>
       )}
@@ -613,9 +631,9 @@ function Docs({ install = false }: { install?: boolean }) {
       <nav aria-label="Documentation">
         <strong>Getting started</strong>
         <a href="/install">Install SubsRelay</a>
-        <a href="/docs#connect">Connect models</a>
-        <a href="/docs#keys">Create a key</a>
-        <a href="/docs#apps">Configure an app</a>
+        <a href="/docs#connect">Connect your models</a>
+        <a href="/docs#keys">Create an API key</a>
+        <a href="/docs#apps">Point your app at SubsRelay</a>
         <strong>Integrations</strong>
         {cases.map((item) => (
           <a href={'/docs#' + item.link} key={item.link}>
@@ -636,11 +654,12 @@ function Docs({ install = false }: { install?: boolean }) {
         <p>
           Choose your operating system. Review the <a href="/install.sh">shell installer</a> or{' '}
           <a href="/install.ps1">PowerShell installer</a> before running it. Then start the SubsRelay app with{' '}
-          <code>agid</code>.
+          <code>agid</code>. On macOS and Linux, use its full path, <code>~/.local/bin/agid</code>, until that
+          folder is on your PATH; the installer prints the line that adds it.
         </p>
         <Installer />
         <p>
-          When the browser opens, check the machine name and confirmation code against your terminal. Choose{' '}
+          When the browser opens, check that the code it shows matches the one in your terminal. Choose{' '}
           <strong>Link this machine</strong> and return to your terminal. Only approve a machine you
           recognize.
         </p>
@@ -650,23 +669,27 @@ function Docs({ install = false }: { install?: boolean }) {
           </a>
         ) : (
           <>
-            <h2 id="connect">2. Connect models</h2>
+            <h2 id="connect">2. Connect your models</h2>
             <p>
               On this computer, run <code>agid providers</code> to connect Claude via Claude Code, ChatGPT via
-              Codex or Sign in with ChatGPT, or Google via Antigravity. Run <code>agid dashboard</code> to
-              open the SubsRelay dashboard.
+              Codex or Sign in with ChatGPT, or Google via Antigravity (on Linux and Windows; not on macOS
+              yet). Run <code>agid dashboard</code> to open the SubsRelay dashboard.
             </p>
-            <h2 id="keys">3. Create a key</h2>
+            <h2 id="keys">3. Create an API key</h2>
             <p>
-              In the SubsRelay dashboard, create a separate key for each app. Select the models it may use and
-              set a limit. Copy the key to your app’s secure credential storage. Revoke it from the same
-              dashboard if it’s ever exposed.
+              In the SubsRelay dashboard, create a separate key for each app and pick its profile. A profile
+              sets which models the key may use, what an agent may do on your computer and how many runs the
+              key can start an hour (60 by default). Run <code>agid profiles</code> to see them, and edit them
+              in <code>config.toml</code>. Copy the key to your app’s secure credential storage. Revoke it
+              from the same dashboard if it’s ever exposed.
             </p>
-            <h2 id="apps">4. Configure an app</h2>
+            <h2 id="apps">4. Point your app at SubsRelay</h2>
             <p>
               Select an OpenAI-compatible connection. Use the key you just created, a model ID from SubsRelay
-              and the base URL below. On your private network, replace <code>localhost</code> with the
-              hostname of the computer running SubsRelay.
+              and the base URL below. SubsRelay only accepts connections from its own computer at first. To
+              reach it from other computers on your network, give it a network address and a TLS certificate (
+              <code>listen</code>, <code>tls_cert</code> and <code>tls_key</code> in <code>config.toml</code>
+              ), then use <code>https://</code> and that computer’s name instead of <code>localhost</code>.
             </p>
             <div className="inline-code">
               <code>http://localhost:8787/v1</code>
@@ -675,14 +698,17 @@ function Docs({ install = false }: { install?: boolean }) {
             <h2 id="n8n">n8n workflows</h2>
             <p>
               Add an OpenAI credential to n8n and set its base URL. For n8n in a container, use a hostname
-              that reaches the host computer. For n8n Cloud, use your SubsRelay Cloud URL. Select the
-              credential and model in the workflow’s chat model node.
+              that reaches the host computer.{' '}
+              {cloudOpen
+                ? 'For n8n Cloud, use your SubsRelay Cloud URL.'
+                : 'n8n Cloud will reach your machine through SubsRelay Cloud, which is coming soon.'}{' '}
+              Select the credential and model in the workflow’s chat model node.
             </p>
-            <h2 id="agents">OpenCode and Hermes</h2>
+            <h2 id="agents">Coding agents</h2>
             <p>
-              Choose a custom OpenAI-compatible provider. Set the base URL and model ID, then supply the
-              SubsRelay key through your agent’s secure settings. Choose a tool-capable model for agent
-              workflows.
+              In OpenCode or Hermes, choose a custom OpenAI-compatible provider. Set the base URL and model
+              ID, then supply the SubsRelay key through your agent’s secure settings. Choose a tool-capable
+              model for agent workflows.
             </p>
             <h2 id="scripts">Scripts</h2>
             <p>
@@ -732,7 +758,7 @@ const legal = {
     ],
     [
       'Personal and commercial use',
-      'Free is limited to personal, non-commercial use. It has no limit on runs or linked machines. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits may use Business for free.',
+      'Free is limited to personal, non-commercial use. It has no limit on runs or linked machines. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits can request free Business access.',
     ],
     [
       'Model access',
@@ -750,19 +776,19 @@ const legal = {
   privacy: [
     [
       'Account information',
-      'We process your email address, assigned username, authentication records, plan and billing references to provide the service and secure your account. Google and GitHub can authenticate you to the portal. These logins are independent of model provider sign-ins.',
+      'We process your email address, assigned username, authentication records (including the IP address and browser of each sign-in), plan and billing references to provide the service and secure your account. Google and GitHub can authenticate you to the portal. These logins are independent of model provider sign-ins.',
     ],
     [
       'Machine information',
-      'The machine service tracks linked devices, last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
+      'The machine service tracks linked devices (each one’s name and operating system), last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
     ],
     [
       'Your model traffic',
-      'API keys and provider credentials stay under the SubsRelay app’s control on your computer. The portal never receives your prompts, model responses or API keys. Requests to a hosted model are sent to your selected provider under its own terms. Cloud traffic is encrypted end to end. The relay domain receives no portal cookie or account email.',
+      'API keys and provider credentials stay under the SubsRelay app’s control on your computer. The portal never receives your prompts, model responses or API keys. Requests to a hosted model are sent to your selected provider under its own terms. When Cloud opens, its traffic is encrypted end to end. The relay domain receives no portal cookie or account email.',
     ],
     [
       'Service providers and cookies',
-      'Cloudflare serves the website, Neon stores account records, Stripe processes payments and Resend delivers transactional emails. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist emails for beta access. We do not sell personal information.',
+      'Cloudflare serves the website, Neon stores account records, Stripe processes payments, and Resend delivers transactional emails with Cloudflare as a backup sender. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist addresses only to tell you when Cloud and Business open. We do not sell personal information.',
     ],
     [
       'Retention and choices',

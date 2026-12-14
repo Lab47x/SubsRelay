@@ -113,7 +113,7 @@ export function GithubMark() {
 const sources: [string, ReactNode][] = [
   ['Claude', <Claude />],
   ['ChatGPT', <OpenAI />],
-  ['Gemini', <Gemini />],
+  ['Google', <Gemini />],
   ['Local models', <Ollama />],
 ]
 const apps: [string, ReactNode][] = [
@@ -178,7 +178,7 @@ export function Flow() {
   return (
     <figure
       className={'flow' + (paused ? ' paused' : '')}
-      aria-label="Claude, ChatGPT, Gemini and local models flow through SubsRelay to n8n, OpenCode, scripts and your own apps."
+      aria-label="Claude, ChatGPT, Google and local models flow through SubsRelay to n8n, OpenCode, scripts and your own apps."
     >
       <div className="circuit">
         <Endpoints />

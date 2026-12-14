@@ -109,8 +109,8 @@ export function Models() {
           ignore them, and ChatGPT plans don’t take them.
         </li>
         <li>
-          <code>response_format</code> with a <code>json_schema</code> asks Claude Code, Antigravity and
-          ChatGPT for output that matches the schema. OpenRouter and local sources get it as sent.
+          <code>response_format</code> with a <code>json_schema</code> asks Claude Code, Codex, Antigravity
+          and ChatGPT for output that matches the schema. OpenRouter and local sources get it as sent.
         </li>
         <li>
           Images and files reach ChatGPT, OpenRouter and local sources. Claude Code, Codex and Antigravity

@@ -103,9 +103,15 @@ const routes: { icon: ReactNode; where: string; examples: string; address: strin
   },
   {
     icon: <Container />,
-    where: 'Docker on this computer',
+    where: 'Docker Desktop',
     examples: 'n8n, Open WebUI, LibreChat',
     address: 'host.docker.internal:8787',
+  },
+  {
+    icon: <Container />,
+    where: 'Docker on Linux',
+    examples: 'With host networking',
+    address: '127.0.0.1:8787',
   },
   {
     icon: <Wifi />,
@@ -153,7 +159,8 @@ export function NetworkMap() {
         </div>
       </div>
       <figcaption>
-        Each app uses the address for where it runs, followed by <code>/v1</code>. Other computers need TLS
+        Each app uses the address for where it runs, followed by <code>/v1</code>. On Linux, an app in
+        SubsRelay’s own Compose project can use <code>agenticid:8787</code> instead. Other computers need TLS
         and SubsRelay listening on the network; cloud services need SubsRelay Cloud.
       </figcaption>
     </figure>

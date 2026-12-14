@@ -1,15 +1,23 @@
-# Install AgenticID (agid) on Windows from the latest GitHub release.
-#   irm https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.ps1 | iex
+# Install SubsRelay's agid on Windows from the latest release.
+#   irm https://subsrelay.com/install.ps1 | iex
+# AGID_VERSION picks a release such as v1.2.3.
 $ErrorActionPreference = "Stop"
-$repo = "Lab47x/AgenticID"
+$base = if ($env:AGID_DOWNLOAD_BASE) { $env:AGID_DOWNLOAD_BASE } else { "https://subsrelay.com/download" }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
 $dir = Join-Path $env:USERPROFILE ".local\bin"
 $file = "agid_windows_$arch.zip"
-$url = "https://github.com/$repo/releases/latest/download/$file"
-$sums = "https://github.com/$repo/releases/latest/download/checksums.txt"
+# Pick the release first, so the archive and its checksum come from the same one.
+$tag = $env:AGID_VERSION
+if (-not $tag) {
+  try { $tag = ([string](Invoke-RestMethod -Uri "$base/latest" -UseBasicParsing)).Trim() }
+  catch { throw "Could not find the latest agid release at $base" }
+}
+if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') { throw "Unexpected release name: $tag" }
+$url = "$base/$tag/$file"
+$sums = "$base/$tag/checksums.txt"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("agid-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $tmp, $dir | Out-Null
-Write-Host "Downloading $url"
+Write-Host "Downloading agid $tag for windows/$arch"
 Invoke-WebRequest -Uri $url -OutFile "$tmp\agid.zip" -UseBasicParsing
 try {
   Invoke-WebRequest -Uri $sums -OutFile "$tmp\checksums.txt" -UseBasicParsing
@@ -35,4 +43,4 @@ if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
   [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir", "User")
   Write-Host "Added $dir to your PATH. Open a new terminal."
 }
-Write-Host "Installed $dir\agid.exe. Run 'agid' to set up."
+Write-Host "Installed $dir\agid.exe. Run 'agid' to set up and link this machine to your SubsRelay account."

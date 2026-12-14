@@ -6,7 +6,12 @@ builds:
     binary: agid
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
-    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    # Release builds hold Runs to a Plan: they trust the machine service's public key (see internal/account).
+    # The release workflow refuses to run without AGID_ACCOUNT_KEYS; a local snapshot build has none and enforces nothing.
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+      - -X github.com/lab47x/agenticid/internal/account.publicKeys={{ envOrDefault "AGID_ACCOUNT_KEYS" "" }}
+      - -X github.com/lab47x/agenticid/internal/account.serviceURL={{ envOrDefault "AGID_ACCOUNT_SERVICE" "https://machines.subsrelay.com" }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 archives:

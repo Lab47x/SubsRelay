@@ -1,6 +1,7 @@
 import postgres, { type Sql, type TransactionSql } from 'postgres'
 import { HTTPException } from 'hono/http-exception'
 import type { Plan } from '../src/shared'
+import type { Bucket } from './downloads'
 
 export type Env = {
   ASSETS: { fetch: (request: Request) => Promise<Response> }
@@ -25,8 +26,8 @@ export type Env = {
   MAIL_FROM: string
   RESEND_API_KEY: string
   EMAIL?: SendEmail
-  INSTALL_SH_URL?: string
-  INSTALL_PS1_URL?: string
+  // The R2 bucket the release workflow publishes agid to; downloads answer 503 without it.
+  DOWNLOADS?: Bucket
 }
 // The Cloudflare Email Service binding, used when Resend cannot send.
 export type SendEmail = {

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Install AgenticID (agid) on macOS or Linux from the latest GitHub release.
-#   curl -fsSL https://raw.githubusercontent.com/Lab47x/AgenticID/main/scripts/install.sh | sh
+# Install SubsRelay's agid on macOS or Linux from the latest release.
+#   curl -fsSL https://subsrelay.com/install.sh | sh
+# AGID_BIN_DIR sets where agid goes (default ~/.local/bin); AGID_VERSION picks a release such as v1.2.3.
 set -eu
-REPO="Lab47x/AgenticID"
+BASE="${AGID_DOWNLOAD_BASE:-https://subsrelay.com/download}"
 BIN_DIR="${AGID_BIN_DIR:-$HOME/.local/bin}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -10,21 +11,27 @@ case "$os" in linux|darwin) ;; *) echo "Unsupported OS: $os (use install.ps1 on 
 arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=amd64;; arm64|aarch64) arch=arm64;; *) echo "Unsupported CPU: $arch"; exit 1;; esac
 
-url="https://github.com/$REPO/releases/latest/download/agid_${os}_${arch}.tar.gz"
-sums="https://github.com/$REPO/releases/latest/download/checksums.txt"
+# Pick the release first, so the archive and its checksum come from the same one.
+tag="${AGID_VERSION:-}"
+if [ -z "$tag" ]; then
+  tag=$(curl -fsSL "$BASE/latest") || { echo "Could not find the latest agid release at $BASE"; exit 1; }
+fi
+printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "Unexpected release name: $tag"; exit 1; }
+
+file="agid_${os}_${arch}.tar.gz"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading $url"
-curl -fsSL "$url" -o "$tmp/agid.tar.gz"
-curl -fsSL "$sums" -o "$tmp/checksums.txt" || { echo "Could not download checksums.txt; not installing an unverified file"; exit 1; }
-want=$(awk -v f="agid_${os}_${arch}.tar.gz" '$2 == f {print $1}' "$tmp/checksums.txt")
-[ -n "$want" ] || { echo "checksums.txt has no entry for agid_${os}_${arch}.tar.gz"; exit 1; }
+echo "Downloading agid $tag for $os/$arch"
+curl -fsSL "$BASE/$tag/$file" -o "$tmp/agid.tar.gz"
+curl -fsSL "$BASE/$tag/checksums.txt" -o "$tmp/checksums.txt" || { echo "Could not download checksums.txt; not installing an unverified file"; exit 1; }
+want=$(awk -v f="$file" '$2 == f {print $1}' "$tmp/checksums.txt")
+[ -n "$want" ] || { echo "checksums.txt has no entry for $file"; exit 1; }
 if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/agid.tar.gz" | awk '{print $1}'); else got=$(shasum -a 256 "$tmp/agid.tar.gz" | awk '{print $1}'); fi
-[ "$want" = "$got" ] || { echo "Checksum mismatch for agid_${os}_${arch}.tar.gz"; exit 1; }
+[ "$want" = "$got" ] || { echo "Checksum mismatch for $file"; exit 1; }
 tar -xzf "$tmp/agid.tar.gz" -C "$tmp"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$tmp/agid" "$BIN_DIR/agid"
 echo "Installed $BIN_DIR/agid"
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Add $BIN_DIR to your PATH, for example: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.profile";; esac
-echo "Run 'agid' to set up."
+echo "Run 'agid' to set up and link this machine to your SubsRelay account."

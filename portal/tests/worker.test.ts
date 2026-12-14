@@ -125,3 +125,59 @@ test('webhook verifies the raw payload before trusting events', async () => {
   await webhook({} as Sql, env, payload, signature)
   await assert.rejects(webhook({} as Sql, env, payload + ' ', signature), /signature/)
 })
+test('agid downloads come from the release bucket, with the latest tag resolved first', async () => {
+  const files: Record<string, string> = {
+    'install.sh': '#!/bin/sh\necho install\n',
+    latest: 'v1.2.3\n',
+    'releases/v1.2.3/agid_linux_amd64.tar.gz': 'archive',
+    'releases/v1.2.3/checksums.txt': 'abc  agid_linux_amd64.tar.gz\n',
+  }
+  const DOWNLOADS = {
+    get: async (key: string) => {
+      if (!(key in files)) return null
+      return {
+        body: new Response(files[key]).body!,
+        size: files[key].length,
+        httpEtag: '"etag"',
+        text: async () => files[key],
+      }
+    },
+  }
+  const site = (path: string, bucket: unknown = DOWNLOADS) =>
+    worker.fetch(new Request(env.SITE_ORIGIN + path), { ...env, DOWNLOADS: bucket } as Env)
+
+  const script = await site('/install.sh')
+  assert.equal(script.status, 200)
+  assert.match(script.headers.get('content-type')!, /^text\/plain/)
+  assert.equal(await script.text(), files['install.sh'])
+  assert.equal((await site('/install.ps1')).status, 503) // not uploaded yet
+  assert.equal(await (await site('/download/latest')).text(), 'v1.2.3\n')
+  const moved = await site('/download/latest/agid_linux_amd64.tar.gz')
+  assert.equal(moved.status, 302)
+  assert.equal(moved.headers.get('location'), '/download/v1.2.3/agid_linux_amd64.tar.gz')
+  const archive = await site('/download/v1.2.3/agid_linux_amd64.tar.gz')
+  assert.equal(archive.status, 200)
+  assert.equal(archive.headers.get('content-type'), 'application/gzip')
+  assert.match(archive.headers.get('cache-control')!, /immutable/)
+  assert.match(archive.headers.get('content-disposition')!, /attachment/)
+  assert.equal(await archive.text(), 'archive')
+  assert.equal(
+    await (await site('/download/v1.2.3/checksums.txt')).text(),
+    files['releases/v1.2.3/checksums.txt'],
+  )
+
+  // Only release files by their exact names: no other keys in the bucket, no path tricks.
+  for (const path of [
+    '/download/v1.2.3/agid_linux_amd64.zip',
+    '/download/v1.2.3/%2E%2E%2Flatest',
+    '/download/latest/latest',
+    '/download/v1.2/checksums.txt',
+    '/download/v9.9.9/checksums.txt',
+    '/download/releases/v1.2.3/checksums.txt',
+  ])
+    assert.equal((await site(path)).status, 404, path)
+  // On the portal host these are not served, and without the bucket they say so.
+  assert.equal((await get(env.PORTAL_ORIGIN + '/install.sh')).status, 302)
+  assert.equal((await site('/install.sh', null)).status, 503)
+  assert.equal((await site('/download/latest', null)).status, 503)
+})

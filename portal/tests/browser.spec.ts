@@ -179,13 +179,17 @@ test('docs: the overview diagram lines up, and every line meets a card', async (
       heads: [...f.querySelectorAll('.overline')]
         .filter((e) => getComputedStyle(e).display !== 'none')
         .map((e) => Math.round(e.getBoundingClientRect().top)),
-      // Each card's text stays on its lines and inside the card.
+      // Each card's text stays on its lines and inside the card, and each card stays inside its column.
       spill: [...f.querySelectorAll('.dg-col li, .dg-features li')]
-        .filter(
-          (e) =>
+        .filter((e) => {
+          const r = e.getBoundingClientRect()
+          const col = e.closest('.dg-col')?.getBoundingClientRect()
+          return (
             e.scrollWidth > e.clientWidth + 1 ||
-            [...e.querySelectorAll('small')].some((s) => s.getClientRects().length > 1),
-        )
+            [...e.querySelectorAll('small')].some((s) => s.getClientRects().length > 1) ||
+            (col !== undefined && (r.left < col.left - 1 || r.right > col.right + 1))
+          )
+        })
         .map((e) => e.textContent),
       models: cards(0),
       apps: cards(1),

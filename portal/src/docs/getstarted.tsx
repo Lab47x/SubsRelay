@@ -336,9 +336,8 @@ export function Quickstart() {
 }
 
 // The Compose file for Docker readers: the image release.yml publishes, with the same settings as the
-// repository's docker-compose.yml.
-export const compose = `services:
-  agenticid:
+// repository's docker-compose.yml. A guide can add its app's service and that service's volume.
+const agidService = `  agenticid:
     image: ghcr.io/lab47x/agenticid:latest
     restart: unless-stopped
     ports:
@@ -347,10 +346,10 @@ export const compose = `services:
       - agid-data:/data # settings, keys, usage log, CLI installs and sign-ins
       - ./projects:/workspaces # folders the agents may work in
     extra_hosts:
-      - 'host.docker.internal:host-gateway' # Ollama or LM Studio on the host
-
-volumes:
-  agid-data:`
+      - 'host.docker.internal:host-gateway' # Ollama or LM Studio on the host`
+export const composeFile = (app?: { service: string; volume: string }) =>
+  `services:\n${agidService}${app ? '\n' + app.service : ''}\n\nvolumes:\n  agid-data:` +
+  (app ? `\n  ${app.volume}:` : '')
 
 export function Install() {
   return (
@@ -412,7 +411,7 @@ export function Install() {
         Save this as <code>docker-compose.yml</code> in a new folder. It runs SubsRelay’s image and keeps
         everything it needs in a volume:
       </p>
-      <Code lang="yaml" title="docker-compose.yml" code={compose} />
+      <Code lang="yaml" title="docker-compose.yml" code={composeFile()} />
       <p>
         Start it, then run setup inside the container. Setup installs Claude Code and Codex into the volume,
         signs them in and links the container to your account. Restart once it’s done:

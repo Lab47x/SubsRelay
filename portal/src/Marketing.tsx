@@ -358,11 +358,11 @@ const questions = [
   ],
   [
     'Can I use the Free plan for work?',
-    'Free is for personal, non-commercial use only. It includes one machine and a monthly run allowance. Choose Cloud for freelance work and Business for company use. Charities and nonprofits can request free Business access.',
+    'Free is for personal, non-commercial use only. It has no limit on runs or machines. Freelance work needs Cloud and company use needs Business, both coming soon. Charities and nonprofits will be able to request free Business access.',
   ],
   [
-    'Do unlimited runs bypass provider limits?',
-    'No. Unlimited removes SubsRelay’s monthly run cap. Each provider still applies its own limits and rules.',
+    'Does SubsRelay limit how much I can run?',
+    'No. SubsRelay has no run cap on any plan. Each provider still applies its own limits and rules, and SubsRelay does not get around them.',
   ],
   [
     'Why can’t I move a Cloud address to a new machine right away?',
@@ -458,13 +458,13 @@ function Pricing() {
           Every plan includes a local API and dashboard.{' '}
           {cloudOpen
             ? 'Paid prices are placeholders until launch.'
-            : 'Free and Unlimited Local are available now. Cloud and Business are coming soon.'}
+            : 'Free is available now, with no limit on runs or machines. Cloud and Business are coming soon.'}
         </p>
         <div className="plans">
           {planNames.map((id) => {
             const plan = plans[id]
             return (
-              <article key={id} className={id === (cloudOpen ? 'cloud' : 'local') ? 'highlight' : ''}>
+              <article key={id} className={id === (cloudOpen ? 'cloud' : 'free') ? 'highlight' : ''}>
                 <h3>
                   {plan.name}
                   {cloudOpen && id === 'cloud' && <span className="badge">Beta</span>}
@@ -484,7 +484,7 @@ function Pricing() {
                     Join waitlist <ArrowRight size={16} />
                   </a>
                 ) : (
-                  <Start label={id === 'free' ? 'Get started free' : 'Choose Local'} plan={id} />
+                  <Start />
                 )}
                 <ul>
                   {plan.features.map((s) => (
@@ -709,7 +709,7 @@ const legal = {
     ],
     [
       'Personal and commercial use',
-      'Free is limited to personal, non-commercial use, one machine and a monthly run allowance. Unlimited Local removes the machine and run limits for local use. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits may use Business for free.',
+      'Free is limited to personal, non-commercial use. It has no limit on runs or linked machines. Cloud includes individual work such as freelancing and one Cloud machine. Company use requires Business, billed per person with one Cloud machine per person. Verified charities and nonprofits may use Business for free.',
     ],
     [
       'Model access',
@@ -731,7 +731,7 @@ const legal = {
     ],
     [
       'Machine information',
-      'The machine service tracks linked devices, last check-in times, Cloud assignments and usage counts. We use these records to enforce plan limits, show device status and alert you about changes.',
+      'The machine service tracks linked devices, last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
     ],
     [
       'Your model traffic',

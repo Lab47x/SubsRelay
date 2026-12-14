@@ -1,6 +1,6 @@
 # The Portal and the machine service meet only in Postgres
 
-The **Portal** (TypeScript on Cloudflare Workers) and the machine service (Go, beside the **Relay**) never call each other. The Portal records what an **Owner** asked for as commands (approve a link, remove a **Machine**, assign or move an **Address**, revoke everything) next to its own tables for **Accounts** and **Plans**. The machine service reads the commands that are ready, applies them, and writes a receipt plus its own summaries of Machines, link tickets and monthly **Run** counts, which the Portal only reads. Each side has a database role that can write only its own tables, so the Portal never holds a Machine token and the machine service never holds a password, an email address or a billing id. The schema and grants live in `db/`.
+The **Portal** (TypeScript on Cloudflare Workers) and the machine service (Go, beside the **Relay**) never call each other. The Portal records what an **Owner** asked for as commands (approve a link, remove a **Machine**, assign or move an **Address**, revoke everything) next to its own tables for **Accounts** and **Plans**. The machine service reads the commands that are ready, applies them, and writes a receipt plus its own summaries of Machines and link tickets, which the Portal only reads. Each side has a database role that can write only its own tables, so the Portal never holds a Machine token and the machine service never holds a password, an email address or a billing id. The schema and grants live in `db/`.
 
 ## Considered Options
 

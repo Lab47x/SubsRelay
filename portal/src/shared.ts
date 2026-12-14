@@ -3,19 +3,13 @@ export const plans = {
     name: 'Free',
     price: 0,
     description: 'For personal, non-commercial projects.',
-    features: ['1 linked machine', 'Monthly run allowance', 'Local dashboard and API keys'],
-  },
-  local: {
-    name: 'Unlimited Local',
-    price: 9,
-    description: 'For individuals running more locally.',
-    features: ['Everything in Free', 'Unlimited runs', 'Unlimited linked machines'],
+    features: ['Unlimited local runs', 'Any number of machines', 'Local dashboard and API keys'],
   },
   cloud: {
     name: 'Cloud',
-    price: 19,
+    price: 20,
     description: 'For individuals and freelance work.',
-    features: ['Everything in Unlimited Local', '1 public HTTPS address', 'End-to-end encrypted relay'],
+    features: ['Everything in Free', '1 public HTTPS address', 'End-to-end encrypted relay'],
   },
   business: {
     name: 'Business',
@@ -59,8 +53,6 @@ export type Account = {
   email: string
   plan: Plan
   seats: number
-  runs: number
-  allowance: number
   mfa: boolean
   invited: boolean
   waiting: boolean
@@ -88,7 +80,6 @@ export const accountPaths = [
   '/forgot',
   '/reset',
   '/machines',
-  '/usage',
   '/billing',
   '/security',
   '/cloud',

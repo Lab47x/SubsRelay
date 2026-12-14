@@ -13,7 +13,7 @@ function stripeClient(env: Env) {
   })
 }
 function priceMap(env: Env) {
-  return { local: env.STRIPE_LOCAL_PRICE, cloud: env.STRIPE_CLOUD_PRICE, business: env.STRIPE_BUSINESS_PRICE }
+  return { cloud: env.STRIPE_CLOUD_PRICE, business: env.STRIPE_BUSINESS_PRICE }
 }
 export function subscriptionPlan(env: Env, sub: Stripe.Subscription, invited: boolean) {
   const item = sub.items.data[0]
@@ -38,7 +38,7 @@ export async function billing(
   const stripe = stripeClient(env)
   const back = env.PORTAL_ORIGIN + '/billing'
   const configuration = p.cloud_invited_at ? env.STRIPE_BETA_PORTAL_CONFIG : env.STRIPE_PORTAL_CONFIG
-  const plan = manage ? null : z.enum(['free', 'local', 'cloud', 'business']).parse(input.plan)
+  const plan = manage ? null : z.enum(['free', 'cloud', 'business']).parse(input.plan)
   const seats = plan === 'business' ? z.number().int().min(1).max(500).parse(input.seats) : 1
   if (plan && hasCloud(plan) && !cloudOpen) reject('Cloud and Business are coming soon.', 403)
   if (plan && hasCloud(plan) && !p.cloud_invited_at) reject('Redeem your Cloud invitation first.', 403)

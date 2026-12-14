@@ -1,6 +1,6 @@
 # Go live: the local launch
 
-This runbook puts SubsRelay's local product in front of real users: the site and portal on Cloudflare, the database on Neon, email through Resend, payments through Stripe, the machine service on one small server, and agid downloads on subsrelay.com. Cloud and Business stay "coming soon" (`cloudOpen = false` in `portal/src/shared.ts`).
+This runbook puts SubsRelay's local product in front of real users: the site and portal on Cloudflare, the database on Neon, email through Resend, the machine service on one small server, and agid downloads on subsrelay.com. Free is the only plan: no limit on runs or machines, with an account. Cloud and Business stay "coming soon" (`cloudOpen = false` in `portal/src/shared.ts`), so nothing is sold yet and Stripe waits until Cloud opens.
 
 Work through it in order. Each step ends with a check. Steps marked **(owner)** need the owner's own accounts, cards or decisions. Everything else is commands.
 
@@ -13,17 +13,15 @@ What runs where:
 | Database (`db/`) | Neon Postgres | none (connection strings only) |
 | Machine service (`cmd/machine-service`) | One small Linux server, behind Cloudflare Tunnel | `machines.subsrelay.com` |
 | Email | Resend, with Cloudflare Email Service as failover | from `accounts@subsrelay.com` |
-| Payments | Stripe hosted Checkout and Customer Portal | |
+| Payments | Stripe hosted Checkout and Customer Portal, once Cloud opens | |
 
-Expected running cost at launch is about $19 a month: Workers Paid $5, the server about $12 and Neon about $2, with Resend on its free plan. The database sleeps whenever nobody is using it, because the portal and the machine service only wake it for real work and once an hour (see step 2). Resend Pro adds $20 once signups pass about 30 a day (step 5). Stripe takes about 7% of each payment.
+Expected running cost at launch is about $19 a month: Workers Paid $5, the server about $12 and Neon about $2, with Resend on its free plan. The database sleeps whenever nobody is using it, because the portal and the machine service only wake it for real work and once an hour (see step 2). Resend Pro adds $20 once signups pass about 30 a day (step 5).
 
 ## 0. Decisions first (owner)
 
 These change what gets deployed, so settle them before step 1:
 
-- [ ] **Price of Unlimited Local.** Placeholder: $9 a month. Set in `portal/src/shared.ts` and in Stripe (step 7).
-- [ ] **Free run allowance.** Placeholder: 500 runs a month. The same number goes in `FREE_RUNS` in `portal/wrangler.jsonc` and in the machine service's env file (step 4). They must match.
-- [ ] **Work use on Free and Unlimited Local** while Cloud and Business are "coming soon". The terms say freelancers need Cloud and companies need Business. Update the terms pages if that changes.
+- [ ] **Work use on Free** while Cloud and Business are "coming soon". The terms say freelancers need Cloud and companies need Business. Update the terms pages if that changes.
 - [ ] **Terms and privacy pages** reviewed by a lawyer.
 - [ ] **Support address** `support@subsrelay.com` receives mail.
 
@@ -95,7 +93,7 @@ To rotate the key later:
    sudo install -m 0755 machine-service /usr/local/bin/machine-service
    sudo install -d -m 0700 /etc/subsrelay
    sudo install -m 0600 machine-service.env.example /etc/subsrelay/machine-service.env
-   sudoedit /etc/subsrelay/machine-service.env     # DATABASE_URL (relay_service, direct), SIGNING_KEY, FREE_RUNS
+   sudoedit /etc/subsrelay/machine-service.env     # DATABASE_URL (relay_service, direct), SIGNING_KEY
    sudo install -m 0644 machine-service.service /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now machine-service
    curl -s http://127.0.0.1:8080/healthz
@@ -128,39 +126,25 @@ Email and password works without these. To offer them, create an OAuth app at Go
 
 Keep each client ID and secret for step 8.
 
-## 7. Stripe (owner, then commands)
+## 7. Stripe: skip until Cloud opens
 
-1. **(owner)** Finish Stripe's business verification and turn on live mode. Decide whether Stripe Tax collects VAT or sales tax for you.
-2. Create the live product and price. While Cloud is closed, the script makes only Unlimited Local. From `portal/`, with a live secret key:
-   ```sh
-   export STRIPE_SECRET_KEY='sk_live_…'
-   AMOUNT_LOCAL_CENTS=900 npm run stripe:setup -- --live
-   ```
-   Review the price it prints. Keep the price ID and both billing portal configuration IDs.
-3. After the portal is deployed (step 8), add the webhook and keep its signing secret:
-   ```sh
-   npm run stripe:setup -- --live --webhook
-   ```
+Nothing is sold at the local launch, so Stripe is not needed yet. `npm run stripe:setup` refuses to run while `cloudOpen` is false. When Cloud opens: finish Stripe's business verification **(owner)**, run `AMOUNT_CLOUD_CENTS=2000 AMOUNT_BUSINESS_CENTS=… npm run stripe:setup -- --live` from `portal/`, then `npm run stripe:setup -- --live --webhook` once the portal is deployed, and set the `STRIPE_*` secrets that `portal/README.md` lists.
 
 ## 8. Deploy the site and portal
 
 From `portal/`:
 
 1. Check the non-secret settings in `wrangler.jsonc`:
-   - `FREE_RUNS` matches the machine service's.
    - `MAIL_FROM` is the verified sender.
    - `CLOUD_DOMAIN` can stay `relay.example` while Cloud is closed.
 2. Set the secrets, one prompt each:
    ```sh
-   for name in DATABASE_URL BETTER_AUTH_SECRET MFA_SECRET RESEND_API_KEY \
-       STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_LOCAL_PRICE STRIPE_CLOUD_PRICE STRIPE_BUSINESS_PRICE \
-       STRIPE_PORTAL_CONFIG STRIPE_BETA_PORTAL_CONFIG; do npx wrangler secret put "$name"; done
+   for name in DATABASE_URL BETTER_AUTH_SECRET MFA_SECRET RESEND_API_KEY; do npx wrangler secret put "$name"; done
    # Optional: GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET
    ```
    - `DATABASE_URL` is the `portal_runtime` **pooled** string.
    - Generate `BETTER_AUTH_SECRET` and `MFA_SECRET` with `openssl rand -base64 48` each, and keep them stable.
-   - The Cloud and Business price IDs can be any placeholder while Cloud is closed; checkout refuses those plans.
-   - Set `STRIPE_WEBHOOK_SECRET` again after step 7.3.
+   - Leave the `STRIPE_*` secrets unset until Cloud opens (step 7). Free needs no billing.
 3. Deploy:
    ```sh
    npm run deploy
@@ -198,10 +182,10 @@ On a computer that has never run agid:
 
 1. Sign up on the portal (Free).
 2. Install agid with the one-line command. Run `agid`: setup, then **Link this machine**. Check that the code matches in the browser and approve it.
-3. `agid doctor` shows `Account <name>, plan Free: 500 of 500 runs left`. The portal's machines page lists the computer.
-4. Send one request through the API. The response has `X-Agid-Runs-Left: 499`. Within 6 hours, or straight after restarting `agid serve`, the portal's usage shows 1 run.
-5. Upgrade to Unlimited Local with a real card. After the next check-in (restart `agid serve` to check in now), `agid doctor` shows Unlimited Local. Refund the payment in Stripe.
-6. Remove the machine in the portal. The next check-in unlinks it, and requests get 403 `account_required`.
+3. `agid doctor` shows `Account <name>, plan Free.` The portal's machines page lists the computer.
+4. Send one request through the API. It succeeds, with no run count in the response.
+5. Link a second computer to the same account: Free has no machine limit.
+6. Remove the first machine in the portal. The next check-in unlinks it, and requests get 403 `account_required`.
 
 ## 11. Keep it running
 
@@ -213,4 +197,4 @@ On a computer that has never run agid:
 - **Watch for:** failed receipts (`select * from relay.receipts where not successful order by finished_at desc`), old unsent email (`select count(*) from mail_queue where sent_at is null and next_attempt < now() - interval '2 hours'`), and the Neon compute hours. Email normally goes out the moment it is created; the hourly cron only retries what failed.
 - **Updates:**
   - agid: push a new tag.
-  - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because Free runs offline and unlimited plans have 30 days.
+  - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because a machine keeps working while it cannot reach the service.

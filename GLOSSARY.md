@@ -65,15 +65,11 @@ An **Owner**'s sign-in with the **Operator**, free or paid, which carries their 
 _Avoid_: user, profile, login
 
 **Plan**:
-What an **Account** may do: Free, Unlimited Local, Cloud or Business. Each includes the one before it.
+What an **Account** may do: Free, Cloud or Business. Each includes the one before it. Every Plan runs **Runs** locally without limit.
 _Avoid_: tier, subscription (that word is for a **Provider**'s own plans), license
 
-**Run allowance**:
-How many **Runs** a Free **Plan** may start in a calendar month, counted on the **Machine**.
-_Avoid_: quota, credits, limit (**Limits** belong to a **Key**)
-
 **Check-in**:
-A **Machine**'s regular contact with the **Operator**, which refreshes its **Plan**, resets its **Run allowance** and offers updates.
+A **Machine**'s regular contact with the **Operator**, which refreshes its **Plan**, learns whether the **Owner** removed the Machine, and offers updates.
 _Avoid_: heartbeat, sync, ping
 
 **Portal**:

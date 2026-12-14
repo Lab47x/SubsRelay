@@ -1,5 +1,7 @@
 # Every Owner has an Account, and the Free allowance resets only at a check-in
 
+> Partly superseded by [ADR 0012](0012-free-has-no-run-allowance.md): Free no longer has a Run allowance and Unlimited Local is gone. Every Owner still needs an Account.
+
 AgenticID runs on the **Owner**'s own **Machine**, yet it does not run without an **Account**, free or paid. It signs in through the browser, and each Machine gets its own token that can be revoked on its own. The Account is how **Plans** are enforced: Free has a monthly **Run allowance**, counted on the Machine and reset only by a signed reset that a **Check-in** brings, so Free keeps working offline until the allowance runs out; unlimited Plans must check in at least every 30 days. Company use needs the Business Plan (free for charities and non-profits), enforced by the license terms plus the Account; heavy or freelance use on Free is caught by the allowance rather than by checks.
 
 ## Considered Options

@@ -11,8 +11,6 @@ function example(): Account {
     email: 'abu@example.com',
     plan: 'cloud',
     seats: 1,
-    runs: 184,
-    allowance: 500,
     invited: true,
     mfa: false,
     billed: true,
@@ -84,7 +82,6 @@ export async function demo(path: string, body: Input = {}) {
         handle: name + '-' + suffix(),
         email: 'you@example.com',
         machines: [],
-        runs: 0,
         invited: false,
         billed: false,
         plan: 'free',
@@ -103,8 +100,6 @@ export async function demo(path: string, body: Input = {}) {
   if (path === '/device/preview') return { name: 'New laptop', platform: 'macOS', code: '824 153' }
   if (path === '/device/approve') {
     if (a.mfa) otp()
-    if (a.plan === 'free' && a.machines.length >= 1)
-      throw Error('Free includes one machine. Remove a machine or upgrade.')
     a.machines.push({
       id: crypto.randomUUID(),
       name: 'New laptop',

@@ -9,7 +9,6 @@ export type Env = {
   SITE_ORIGIN: string
   PORTAL_ORIGIN: string
   CLOUD_DOMAIN: string
-  FREE_RUNS: string
   BETTER_AUTH_SECRET: string
   MFA_SECRET: string
   GITHUB_CLIENT_ID?: string
@@ -18,7 +17,6 @@ export type Env = {
   GOOGLE_CLIENT_SECRET?: string
   STRIPE_SECRET_KEY: string
   STRIPE_WEBHOOK_SECRET: string
-  STRIPE_LOCAL_PRICE: string
   STRIPE_CLOUD_PRICE: string
   STRIPE_BUSINESS_PRICE: string
   STRIPE_PORTAL_CONFIG: string

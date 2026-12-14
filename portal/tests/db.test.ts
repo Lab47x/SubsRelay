@@ -16,7 +16,6 @@ const db = new PGlite()
 const env = {
   PORTAL_ORIGIN: 'https://portal.subsrelay.com',
   SITE_ORIGIN: 'https://subsrelay.com',
-  FREE_RUNS: '500',
   CLOUD_DOMAIN: 'relay.example',
   BETTER_AUTH_SECRET: crypto.randomUUID(),
   MFA_SECRET: crypto.randomUUID(),
@@ -229,7 +228,7 @@ test('Stripe reconciliation is idempotent and uses current subscription state', 
   const cfg = {
     ...env,
     STRIPE_SECRET_KEY: 'sk_test_fake',
-    STRIPE_LOCAL_PRICE: 'price_a',
+    STRIPE_CLOUD_PRICE: 'price_a',
     STRIPE_WEBHOOK_SECRET: 'whsec_test',
   }
   const stripe = new Stripe(cfg.STRIPE_SECRET_KEY)
@@ -242,7 +241,7 @@ test('Stripe reconciliation is idempotent and uses current subscription state', 
     const sig = stripe.webhooks.generateTestHeaderString({ payload, secret: cfg.STRIPE_WEBHOOK_SECRET })
     await webhook(sql, cfg, payload, sig)
   }
-  await sql`update profiles set stripe_customer='cus_1' where user_id='bob'`
+  await sql`update profiles set stripe_customer='cus_1',cloud_invited_at=now() where user_id='bob'`
   let reads = 0
   t.mock.method(globalThis, 'fetch', async () => {
     reads++
@@ -259,11 +258,11 @@ test('Stripe reconciliation is idempotent and uses current subscription state', 
   await send('evt_1')
   await send('evt_1')
   assert.equal(reads, 1)
-  assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'local')
+  assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'cloud')
   await send('evt_2')
   assert.equal((await profile(sql, { ...id, id: 'bob' })).plan, 'free')
 })
-test('new email goes out at once, and a removed machine frees the Free slot straight away', async (t) => {
+test('new email goes out at once, and a removed machine disappears straight away', async (t) => {
   const outbox: { to: string[]; subject: string }[] = []
   t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: { body: string }) => {
     outbox.push(JSON.parse(opts.body))
@@ -278,7 +277,7 @@ test('new email goes out at once, and a removed machine frees the Free slot stra
     outbox.map((m) => [m.to[0], m.subject]),
     [['dave@example.com', 'Welcome to SubsRelay']],
   )
-  // Free has room for one machine, and one that is being removed no longer takes it.
+  // A machine is gone from the account page as soon as its removal is requested, and Free links any number.
   const [old, laptop] = [crypto.randomUUID(), crypto.randomUUID()]
   await sql`insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at)
     values(${old},'dave','Old','Linux',true,now(),now()-interval '3 days')`
@@ -286,7 +285,6 @@ test('new email goes out at once, and a removed machine frees the Free slot stra
   const key = crypto.randomUUID(),
     ticket = crypto.randomUUID()
   await sql`insert into relay.link_tickets values(${key},${await hash(ticket)},'654 321','Laptop','macOS',now()+interval '4 minutes',null)`
-  await assert.rejects(device(sql, env, p, '/device/approve', { ticket }), /Free includes one machine/)
   await device(sql, env, p, '/remove', { id: old })
   assert.deepEqual((await sessionState(sql, env, dave)).account?.machines, [])
   await device(sql, env, p, '/device/approve', { ticket })
@@ -351,4 +349,18 @@ test('the portal refuses Cloud invitations while Cloud is closed', async () => {
   await assert.rejects(redeemInvite(sql, id, code), /coming soon/)
   const [row] = await sql`select redeemed_at from invitations where code_hash=${await hash(code)}`
   assert.equal(row.redeemed_at, null)
+})
+test('Free links any number of machines', async () => {
+  const erin = { id: 'erin', sessionId: 's5', email: 'erin@example.com' }
+  await sql`insert into "user"(id,email,name) values ('erin','erin@example.com','Erin')`
+  await createProfile(sql, erin, 'erin')
+  for (const name of ['Desk', 'Laptop'])
+    await sql`insert into relay.machines(id,user_id,name,platform,online,last_seen,linked_at)
+      values(${crypto.randomUUID()},'erin',${name},'Linux',true,now(),now()-interval '3 days')`
+  const p = await profile(sql, erin)
+  assert.equal(p.plan, 'free')
+  const ticket = crypto.randomUUID()
+  await sql`insert into relay.link_tickets values(${crypto.randomUUID()},${await hash(ticket)},'111 222','Studio','macOS',now()+interval '4 minutes',null)`
+  await device(sql, env, p, '/device/approve', { ticket })
+  assert.equal((await count(`commands where user_id='erin' and kind='approve'`)).n, 1)
 })

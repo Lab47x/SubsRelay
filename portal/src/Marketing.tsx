@@ -86,6 +86,7 @@ function Header({ path }: { path: string }) {
   )
 }
 function Footer() {
+  const who = useSignedIn()
   return (
     <footer>
       <div className="wrap">
@@ -106,7 +107,7 @@ function Footer() {
             ['Documentation', '/docs'],
             ['Install SubsRelay', '/install'],
             ['FAQ', '/faq'],
-            ['Sign in', portal('/sign-in')],
+            who ? ['Your portal', portal('/machines')] : ['Sign in', portal('/sign-in')],
           ],
           ['Legal', ['Privacy policy', '/privacy'], ['Terms of use', '/terms']],
         ].map(([label, ...links]) => (

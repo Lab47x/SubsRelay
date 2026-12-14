@@ -68,6 +68,7 @@ test('portal pages switch without reloading, and the site knows you are signed i
   await page.goto('/pricing')
   await expect(page.locator('.account-links')).toContainText('Open portal')
   await expect(page.locator('.plans')).toContainText('Your plan')
+  await expect(page.locator('footer')).toContainText('Your portal')
   await page.goto('/machines')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/sign-in/)

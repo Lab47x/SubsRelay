@@ -1,6 +1,6 @@
 // Guides for chat apps and automation: Open WebUI, LibreChat, AnythingLLM and n8n.
 import { cloudOpen } from '../../shared'
-import { base } from '../getstarted'
+import { base, composeFile } from '../getstarted'
 import { Callout, Code, H2, Step, Steps, Terminal } from '../kit'
 import { AppSettings, Before, CheckLogs, model } from './common'
 
@@ -245,24 +245,28 @@ export function N8n() {
       </p>
       <H2 id="compose">Run n8n next to SubsRelay in Docker</H2>
       <p>
-        SubsRelay’s <code>docker-compose.yml</code> has an n8n service ready to uncomment. In the same
-        project, n8n reaches SubsRelay at <code>{compose}</code> with no port published:
+        To run both in Docker, add n8n to SubsRelay’s Compose file from{' '}
+        <a href="/install#docker">Install with Docker</a>. In the same project, n8n reaches SubsRelay at{' '}
+        <code>{compose}</code> with no extra port:
       </p>
       <Code
         lang="yaml"
         title="docker-compose.yml"
-        code={`services:
-  agenticid:
-    # … as in the file
-  n8n:
+        code={composeFile({
+          service: `  n8n:
     image: n8nio/n8n
-    ports: ["127.0.0.1:5678:5678"]
-    volumes: ["n8n-data:/home/node/.n8n"]
-
-volumes:
-  agid-data:
-  n8n-data:`}
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:5678:5678' # n8n's editor, this computer only
+    volumes:
+      - n8n-data:/home/node/.n8n`,
+          volume: 'n8n-data',
+        })}
       />
+      <p>
+        Start both with <code>docker compose up -d</code>, run <code>agid setup</code> in the SubsRelay
+        container as the install page shows, then open n8n at <code>http://127.0.0.1:5678</code>.
+      </p>
       <H2 id="cloud">n8n Cloud</H2>
       <p>
         {cloudOpen

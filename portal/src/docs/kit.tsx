@@ -123,12 +123,20 @@ export function Code({ code, lang = 'sh', title }: { code: string; lang?: string
 // Several versions of one example, such as curl, Python and Node.js. The reader's choice is kept in
 // this browser and shared by every tab group that offers it, like the language picker in API docs.
 const langKey = 'subsrelay-docs-tab'
+// A browser that blocks site data throws on any use of localStorage; the choice then lasts until reload.
+const savedTab = () => {
+  try {
+    return localStorage.getItem(langKey)
+  } catch {
+    return null
+  }
+}
 export type Tab = { label: string; code: string; lang?: string; title?: string }
 export function CodeTabs({ tabs }: { tabs: Tab[] }) {
   const [active, set] = useState(tabs[0].label)
   useEffect(() => {
     const apply = () => {
-      const saved = localStorage.getItem(langKey)
+      const saved = savedTab()
       if (saved && tabs.some((t) => t.label === saved)) set(saved)
     }
     apply()

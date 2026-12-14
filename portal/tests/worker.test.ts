@@ -70,6 +70,10 @@ test('www redirects to the site, redirects keep the query, and the site has its 
   const missing = await get(env.SITE_ORIGIN + '/no-such-page')
   assert.equal(missing.status, 404)
   assert.equal(await missing.text(), '/404.html')
+  // The docs' screenshots are files, not docs pages.
+  const shot = await get(env.SITE_ORIGIN + '/docs/images/dashboard-keys.webp')
+  assert.equal(shot.status, 200)
+  assert.equal(await shot.text(), '/docs/images/dashboard-keys.webp')
   // /download itself is not a file, so it gets the same page, not a bare "Not found."
   assert.equal(await (await get(env.SITE_ORIGIN + '/download')).text(), '/404.html')
 })
@@ -79,7 +83,12 @@ test('built files are cached for good on both hosts; portal pages are never cach
       (await get(origin + '/assets/index-abc123.js')).headers.get('cache-control'),
       'public, max-age=31536000, immutable',
     )
-  for (const path of ['/favicon.ico', '/apple-touch-icon.png', '/brand/social.png']) {
+  for (const path of [
+    '/favicon.ico',
+    '/apple-touch-icon.png',
+    '/brand/social.png',
+    '/docs/images/dashboard-keys.webp',
+  ]) {
     const icon = await get(env.PORTAL_ORIGIN + path)
     assert.equal(await icon.text(), path)
     assert.doesNotMatch(icon.headers.get('cache-control') ?? '', /no-store/)

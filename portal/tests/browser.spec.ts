@@ -152,6 +152,20 @@ test('docs: the integrations gallery filters by category, and a guide lists its 
   await expect(nav.getByRole('link', { name: 'Zed' })).toHaveAttribute('aria-current', 'page')
   await expect(nav.getByRole('link', { name: 'n8n' })).toBeVisible()
 })
+test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
+  await page.goto('/docs/dashboard')
+  const figure = page.locator('figure.shot')
+  const shot = figure.locator('img')
+  await shot.scrollIntoViewIfNeeded()
+  await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-overview.webp')
+  await page.getByRole('tab', { name: 'Logs' }).click()
+  await expect(page.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true')
+  await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-logs.webp')
+  await expect(figure.locator('figcaption')).toContainText('Logs lists each request')
+  await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2880)
+  await page.goto('/docs/troubleshooting')
+  await expect(page.locator('.rp > li')).toHaveCount(8)
+})
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the
   // Worker does. `npm run build` runs before this in CI.

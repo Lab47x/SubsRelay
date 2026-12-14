@@ -1,7 +1,7 @@
 // Run SubsRelay: the local dashboard, the background service and the command reference.
 import { Gauge, KeyRound, Server } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Callout, Card, Cards, Code, H2, Step, Steps, Terminal } from './kit'
+import { Callout, Card, Cards, Code, H2, ShotTabs, Step, Steps, Terminal } from './kit'
 
 export function Dashboard() {
   return (
@@ -33,6 +33,48 @@ export function Dashboard() {
         </p>
       </Callout>
       <H2 id="pages">What’s in it</H2>
+      <ShotTabs
+        label="Dashboard pages"
+        shots={[
+          {
+            tab: 'Overview',
+            name: 'dashboard-overview',
+            alt: 'The dashboard Overview: tiles for requests, tokens, estimated cost, error rate, latency and first token, and a bar chart of requests per day by provider',
+            width: 1440,
+            height: 820,
+            address: '127.0.0.1:8787/dashboard/',
+            caption: 'Overview for the last 30 days, with requests per day split by provider.',
+          },
+          {
+            tab: 'Usage',
+            name: 'dashboard-usage',
+            alt: 'The dashboard Usage page: tables of requests, errors, tokens, estimated cost and latency by API key and by model',
+            width: 1440,
+            height: 645,
+            address: '127.0.0.1:8787/dashboard/#usage',
+            caption: 'Usage shows which app used what: one row per API key, then one per model.',
+          },
+          {
+            tab: 'Logs',
+            name: 'dashboard-logs',
+            alt: 'The dashboard Logs page: one row per request with time, key, model, status, latency, tokens, cost, tool calls and error',
+            width: 1440,
+            height: 820,
+            address: '127.0.0.1:8787/dashboard/#logs',
+            caption:
+              'Logs lists each request. Errors show their code and message, here a client that hung up.',
+          },
+          {
+            tab: 'API keys',
+            name: 'dashboard-keys',
+            alt: 'The dashboard API keys page: a form to create a key with name, profile, expiry and scope, and a table of keys with Rotate, Disable and Make global buttons',
+            width: 1410,
+            height: 560,
+            address: '127.0.0.1:8787/dashboard/#keys',
+            caption: 'API keys: create a key at the top, manage the ones you have below.',
+          },
+        ]}
+      />
       <table>
         <thead>
           <tr>

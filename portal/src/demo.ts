@@ -105,7 +105,7 @@ export async function demo(path: string, body: Input = {}) {
     a.moves = a.moves.filter((o) => o !== m)
   }
   if (path === '/session') return save(state)
-  if (path === '/device/preview') return { name: 'New laptop', platform: 'darwin/arm64', code: '824 153' }
+  if (path === '/device/preview') return { name: 'New laptop', platform: 'darwin/arm64', code: 'K7QM-3XPD' }
   if (path === '/device/approve') {
     if (a.mfa) otp()
     a.machines.push({

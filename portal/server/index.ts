@@ -60,6 +60,7 @@ app.onError((error, c) => {
 const shared = (path: string) =>
   path.startsWith('/assets/') ||
   path.startsWith('/brand/') ||
+  path.startsWith('/docs/images/') ||
   ['/font-licenses.txt', '/favicon.ico', '/apple-touch-icon.png'].includes(path)
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url),

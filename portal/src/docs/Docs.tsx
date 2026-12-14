@@ -1,7 +1,7 @@
 // The documentation's frame: a sidebar of every page grouped as in registry.ts, with a filter; the
 // page itself with its breadcrumb and previous/next links; and "On this page", built from the
 // page's section headings.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Menu, Search, X } from 'lucide-react'
 import { doc, docGroups, docPaths, heading, navLabel, type DocPath } from './registry'
 import { content } from './pages'
@@ -23,8 +23,17 @@ function Sidebar({ path, open, close }: { path: DocPath; open: boolean; close: (
   const q = query.trim().toLowerCase()
   const matches = (p: DocPath) => !q || (doc(p).title + ' ' + doc(p).description).toLowerCase().includes(q)
   const shown = docPaths.filter(matches)
+  // The sidebar scrolls on its own; bring the current page into view when it's further down.
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = nav.current,
+      current = el?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!el || !current) return
+    const top = current.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    if (top + current.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = top - el.clientHeight / 3
+  }, [path])
   return (
-    <nav aria-label="Documentation" className={'docs-nav' + (open ? ' open' : '')} id="docs-nav">
+    <nav ref={nav} aria-label="Documentation" className={'docs-nav' + (open ? ' open' : '')} id="docs-nav">
       <label className="docs-search">
         <Search size={16} aria-hidden="true" />
         <input

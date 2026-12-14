@@ -26,6 +26,12 @@ test('host routing isolates portal paths, API and relay domain', async () => {
   // Docs pages below /docs are files in a docs/ folder beside docs.html; a trailing slash is the same page.
   assert.equal(await (await get(env.SITE_ORIGIN + '/docs')).text(), '/docs.html')
   assert.equal(await (await get(env.SITE_ORIGIN + '/docs/quickstart/')).text(), '/docs/quickstart.html')
+  // A page can have pages below it too: /docs/providers and /docs/providers/codex.
+  assert.equal(await (await get(env.SITE_ORIGIN + '/docs/providers')).text(), '/docs/providers.html')
+  assert.equal(
+    await (await get(env.SITE_ORIGIN + '/docs/providers/codex')).text(),
+    '/docs/providers/codex.html',
+  )
   assert.equal((await get(env.SITE_ORIGIN + '/docs/no-such-page')).status, 404)
   assert.equal(
     (await get(env.SITE_ORIGIN + '/sign-up?plan=cloud')).headers.get('location'),

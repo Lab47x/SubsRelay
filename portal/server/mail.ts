@@ -26,7 +26,7 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
     verify: 'Confirm your email address to finish creating your SubsRelay account.',
     reset: 'Use this link to choose a new password. If you didn’t request a reset, ignore this email.',
     welcome:
-      'Your account is ready. Install agid on your computer to link your first machine. If someone else signed you up, the security link below locks the account and revokes all linked machines.',
+      'Your account is ready. Install the SubsRelay app on your computer to link your first machine. If someone else signed you up, the security link below locks the account and revokes all linked machines.',
     linked: `${name} has been linked to your account. If this was unexpected, use the security link to unlink it immediately.`,
     moved: `Your Cloud address is now assigned to ${name}. If this was unexpected, use the security link to unlink it immediately.`,
   }[kind]

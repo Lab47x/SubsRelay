@@ -14,7 +14,7 @@ case "$arch" in x86_64|amd64) arch=amd64;; arm64|aarch64) arch=arm64;; *) echo "
 # Pick the release first, so the archive and its checksum come from the same one.
 tag="${AGID_VERSION:-}"
 if [ -z "$tag" ]; then
-  tag=$(curl -fsSL "$BASE/latest") || { echo "Could not find the latest agid release at $BASE"; exit 1; }
+  tag=$(curl -fsSL "$BASE/latest") || { echo "Could not find the latest SubsRelay release at $BASE"; exit 1; }
 fi
 printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "Unexpected release name: $tag"; exit 1; }
 
@@ -22,7 +22,7 @@ file="agid_${os}_${arch}.tar.gz"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Downloading agid $tag for $os/$arch"
+echo "Downloading SubsRelay (agid) $tag for $os/$arch"
 curl -fsSL "$BASE/$tag/$file" -o "$tmp/agid.tar.gz"
 curl -fsSL "$BASE/$tag/checksums.txt" -o "$tmp/checksums.txt" || { echo "Could not download checksums.txt; not installing an unverified file"; exit 1; }
 want=$(awk -v f="$file" '$2 == f {print $1}' "$tmp/checksums.txt")
@@ -32,6 +32,6 @@ if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/agid.tar.gz" | aw
 tar -xzf "$tmp/agid.tar.gz" -C "$tmp"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$tmp/agid" "$BIN_DIR/agid"
-echo "Installed $BIN_DIR/agid"
+echo "Installed SubsRelay at $BIN_DIR/agid"
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "Add $BIN_DIR to your PATH, for example: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.profile";; esac
 echo "Run 'agid' to set up and link this machine to your SubsRelay account."

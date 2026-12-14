@@ -94,7 +94,7 @@ export async function device(sql: DB, env: Env, p: Profile, action: string, data
     const [t] = await sql`select id,name,platform,display_code from relay.link_tickets t
       where ticket_hash=${await hash(ticket)} and expires_at>now() and consumed_at is null
       and not exists(select 1 from commands c where c.ticket=t.id)`
-    if (!t) reject('Link expired or already approved. Start linking again from agid.', 409)
+    if (!t) reject('Link expired or already approved. Start linking again from the SubsRelay app.', 409)
     if (action === '/device/preview') return { name: t.name, platform: t.platform, code: t.display_code }
     if (p.mfa_cipher) await verifyOtp(sql, env, p, data.code)
     const [approved] = await sql`insert into commands(user_id,kind,ticket) values (${id},'approve',${t.id})

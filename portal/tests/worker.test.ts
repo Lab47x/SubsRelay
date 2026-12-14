@@ -7,6 +7,7 @@ import worker from '../server/index'
 import { subscriptionPlan, webhook } from '../server/billing'
 import { deliver, template } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
+import { socialProviders } from '../server/auth'
 import { nameError, suffix } from '../src/shared'
 
 const env = {
@@ -41,6 +42,21 @@ test('host routing isolates portal paths, API and relay domain', async () => {
     env,
   )
   assert.equal(attack.status, 403)
+})
+test('only social sign-ins with both a client ID and secret are offered', () => {
+  assert.deepEqual(socialProviders(env), [])
+  assert.deepEqual(socialProviders({ ...env, GITHUB_CLIENT_ID: 'id' }), [])
+  assert.deepEqual(socialProviders({ ...env, GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 's' }), ['github'])
+  assert.deepEqual(
+    socialProviders({
+      ...env,
+      GOOGLE_CLIENT_ID: 'g',
+      GOOGLE_CLIENT_SECRET: 's',
+      GITHUB_CLIENT_ID: 'id',
+      GITHUB_CLIENT_SECRET: 's',
+    }),
+    ['google', 'github'],
+  )
 })
 test('username policy protects DNS labels and official names', () => {
   for (const name of ['abc', 'ali-123', 'z'.repeat(16), 'a-b']) assert.equal(nameError(name), '')

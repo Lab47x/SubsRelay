@@ -66,7 +66,8 @@ export function Portal({ path }: { path: string }) {
     return () => clearInterval(id)
   }, [state?.stage, path, refresh])
   if (path === '/recover') return <Recover />
-  if (path === '/reset' || path === '/forgot' || state?.stage === 'guest') return <Entry path={path} />
+  if (path === '/reset' || path === '/forgot' || state?.stage === 'guest')
+    return <Entry path={path} providers={(state?.stage === 'guest' && state.providers) || []} />
   if (!state || error)
     return (
       <Gate title={error ? 'Portal unavailable' : 'Opening your portal…'}>

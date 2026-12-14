@@ -763,7 +763,7 @@ const legal = {
     ],
     [
       'Machine information',
-      'The machine service tracks linked devices (each one’s name, operating system and SubsRelay app version), last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
+      'The machine service tracks linked devices (each one’s name and operating system), last check-in times and Cloud assignments. We use these records to apply your plan, show device status and alert you about changes.',
     ],
     [
       'Your model traffic',

@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { Brand, CopyButton, Alert, Modal, web } from './ui'
+import { Brand, CopyButton, Alert, Modal, web, setSignedIn, clearSignedIn } from './ui'
 import {
   plans,
   planNames,
@@ -42,13 +42,48 @@ const date = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const address = (a: Account, m: Machine) => 'https://' + (m.label || a.handle) + '.' + a.cloudDomain + '/v1'
 
+const pagePath = () => location.pathname.replace(/\/+$/, '') || '/'
+// Moves between the portal's own pages without reloading, so the account stays on screen instead
+// of "Opening your portal…" while it loads again. Sign-in, recovery and device links still load.
+export function PortalApp() {
+  const [path, setPath] = useState(pagePath)
+  const [, setSearch] = useState(location.search)
+  useEffect(() => {
+    const sync = () => {
+      setPath(pagePath())
+      setSearch(location.search)
+    }
+    const click = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const link = (e.target as Element | null)?.closest?.('a')
+      if (!link || link.target || link.hasAttribute('download')) return
+      const url = new URL(link.href, location.href)
+      const next = url.pathname.replace(/\/+$/, '') || '/'
+      if (url.origin !== location.origin || !routes.some(([p]) => p === next)) return
+      e.preventDefault()
+      if (url.href !== location.href) history.pushState(null, '', url.href)
+      sync()
+      scrollTo(0, 0)
+    }
+    addEventListener('popstate', sync)
+    document.addEventListener('click', click)
+    return () => {
+      removeEventListener('popstate', sync)
+      document.removeEventListener('click', click)
+    }
+  }, [])
+  return <Portal path={path} />
+}
 export function Portal({ path }: { path: string }) {
   const [state, setState] = useState<State>(),
     [error, setError] = useState('')
   const action = useAction()
   const refresh = useCallback(async () => {
     try {
-      setState(await request<State>('/session'))
+      const next = await request<State>('/session')
+      if (next.stage === 'active') setSignedIn(next.account.handle, next.account.plan)
+      else if (next.stage === 'guest') clearSignedIn()
+      setState(next)
       setError('')
     } catch (e) {
       setError((e as Error).message)
@@ -110,6 +145,7 @@ export function Portal({ path }: { path: string }) {
             onClick={() =>
               action.run(async () => {
                 await request('/auth/sign-out', {})
+                clearSignedIn()
                 location.assign('/sign-in')
               })
             }

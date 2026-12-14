@@ -17,12 +17,13 @@ import {
   X,
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
-import { Brand, Start, Alert, CopyButton, portal, web } from './ui'
+import { Brand, Start, Alert, CopyButton, portal, web, useSignedIn } from './ui'
 import { pages, planNames, plans, hasCloud, cloudOpen } from './shared'
 import { request } from './client'
 
 function Header({ path }: { path: string }) {
   const [open, set] = useState(false)
+  const who = useSignedIn()
   const links = [
     ['How it works', '/#how-it-works'],
     ['Use cases', '/#use-cases'],
@@ -45,17 +46,30 @@ function Header({ path }: { path: string }) {
               {url === '/docs' && <ArrowUpRight size={14} />}
             </a>
           ))}
-          <a className="mobile-signin" href={portal('/sign-in')}>
-            Sign in
+          <a className="mobile-signin" href={portal(who ? '/machines' : '/sign-in')}>
+            {who ? 'Open your portal' : 'Sign in'}
           </a>
         </nav>
         <div className="account-links">
-          <a href={portal('/sign-in')} className="signin-link">
-            Sign in
-          </a>
-          <a href={portal()} className="button dark small">
-            Get started <ArrowRight size={16} />
-          </a>
+          {who ? (
+            <>
+              <a href={portal('/machines')} className="signin-link" title="Signed in">
+                {who.handle}
+              </a>
+              <a href={portal('/machines')} className="button dark small">
+                Open portal <ArrowRight size={16} />
+              </a>
+            </>
+          ) : (
+            <>
+              <a href={portal('/sign-in')} className="signin-link">
+                Sign in
+              </a>
+              <a href={portal()} className="button dark small">
+                Get started <ArrowRight size={16} />
+              </a>
+            </>
+          )}
           <button
             type="button"
             aria-controls="main-nav"
@@ -447,6 +461,7 @@ function Home() {
   )
 }
 function Pricing() {
+  const who = useSignedIn()
   return (
     <>
       <section className="wrap page prices">
@@ -468,6 +483,7 @@ function Pricing() {
                 <h3>
                   {plan.name}
                   {cloudOpen && id === 'cloud' && <span className="badge">Beta</span>}
+                  {who?.plan === id && <span className="badge">Your plan</span>}
                 </h3>
                 <p>{plan.description}</p>
                 {hasCloud(id) && !cloudOpen ? (
@@ -745,7 +761,7 @@ const legal = {
     ],
     [
       'Service providers and cookies',
-      'Cloudflare serves the website, Neon stores account records, Stripe processes payments and Resend delivers transactional emails. Essential host-only cookies support authentication. We use waitlist emails for beta access. We do not sell personal information.',
+      'Cloudflare serves the website, Neon stores account records, Stripe processes payments and Resend delivers transactional emails. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist emails for beta access. We do not sell personal information.',
     ],
     [
       'Retention and choices',

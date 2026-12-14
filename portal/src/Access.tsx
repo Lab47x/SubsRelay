@@ -3,7 +3,7 @@ import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { GithubMark, GoogleMark } from './Flow'
 import { request, preview, type Input } from './client'
 import { nameError, planNames, type Plan } from './shared'
-import { Alert, Brand, web } from './ui'
+import { Alert, Brand, clearSignedIn, web } from './ui'
 
 export function useAction() {
   const [busy, setBusy] = useState(false),
@@ -324,6 +324,7 @@ export function Finish({
           onClick={() =>
             action.run(async () => {
               await request('/auth/sign-out', {})
+              clearSignedIn()
               location.assign('/sign-in')
             })
           }

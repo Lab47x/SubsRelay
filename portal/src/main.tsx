@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
-import { DocsPage, Marketing, NotFound } from './Marketing'
+import { Marketing, NotFound } from './Marketing'
 import { isDoc } from './docs/registry'
 import { accountPaths, docTitle, isPage, movedDoc, notFoundTitle, pageTitle, portalTitle } from './shared'
 import { docUrl } from './ui'
@@ -17,8 +17,10 @@ const show = (page: ReactNode) =>
 const moved = movedDoc(path)
 if (location.hostname.startsWith('docs.')) {
   if (isDoc(path)) {
+    // The docs are a bundle of their own, so the site's pages don't load them; the page is already on
+    // screen, prerendered, while it loads.
     document.title = docTitle(path)
-    show(<DocsPage path={path} />)
+    import('./DocsSite').then(({ DocsPage }) => show(<DocsPage path={path} />))
   } else {
     document.title = notFoundTitle
     show(<NotFound />)

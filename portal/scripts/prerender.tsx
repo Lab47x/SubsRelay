@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { renderToString } from 'react-dom/server'
-import { DocsPage, Marketing, NotFound } from '../src/Marketing'
+import { DocsPage } from '../src/DocsSite'
+import { Marketing, NotFound } from '../src/Marketing'
 import { docPaths, docs } from '../src/docs/registry'
 import {
   descriptions,
@@ -18,9 +19,15 @@ const html = await readFile('dist/index.html', 'utf8')
 const attr = (value: string) =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
 
+// main.tsx loads the docs' own bundle on the docs host. Its pages ask for it up front, so it arrives
+// alongside the main bundle instead of after it.
+const docsBundles = (await readdir('dist/assets')).filter((f) => /^DocsSite-[\w-]+\.js$/.test(f))
+if (docsBundles.length !== 1) throw new Error('expected one DocsSite bundle, found ' + docsBundles.length)
+const docsPreload = `<link rel="modulepreload" crossorigin href="/assets/${docsBundles[0]}">`
+
 // Fills in one page's head: title, description, and for public pages the canonical address and the
-// link-preview tags; pages that search engines should skip get noindex instead.
-function page(head: { title: string; description: string; url?: string }, markup = '') {
+// link-preview tags; pages that search engines should skip get noindex instead. head.extra goes in as is.
+function page(head: { title: string; description: string; url?: string; extra?: string }, markup = '') {
   const tags = head.url
     ? [
         `<link rel="canonical" href="${attr(head.url)}">`,
@@ -41,7 +48,7 @@ function page(head: { title: string; description: string; url?: string }, markup
     .replace('<div id="root"></div>', () => '<div id="root">' + markup + '</div>')
     .replace(/<title>.*?<\/title>/, () => '<title>' + attr(head.title) + '</title>')
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/>/, () => description)
-    .replace('</head>', () => tags.join('') + '</head>')
+    .replace('</head>', () => tags.join('') + (head.extra ?? '') + '</head>')
   if (!output.includes(description)) throw new Error('index.html has no description meta to replace')
   return output
 }
@@ -68,7 +75,12 @@ for (const path of Object.keys(pages) as PagePath[]) {
 // The docs host's pages: its home is docs.html, and a page such as /quickstart is docs/quickstart.html.
 for (const path of docPaths) {
   const output = page(
-    { title: docTitle(path), description: docs[path].description, url: sites.docs + path },
+    {
+      title: docTitle(path),
+      description: docs[path].description,
+      url: sites.docs + path,
+      extra: docsPreload,
+    },
     renderToString(<DocsPage path={path} />),
   )
   const file = 'dist/docs' + (path === '/' ? '' : path) + '.html'

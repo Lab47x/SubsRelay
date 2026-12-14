@@ -1,11 +1,17 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { docPaths } from '../src/docs/registry'
 import { pages } from '../src/shared'
 
 // The docs have a host of their own; in development that is docs.localhost on the dev server's port.
 const docs = (path: string) => 'http://docs.localhost:5173' + path
+// The docs are a bundle of their own that the page loads after the main one, so wait for the page to
+// render before looking at it.
+async function openDoc(page: Page, path: string) {
+  await page.goto(docs(path))
+  await expect(page.locator('.docs-article h1')).toBeVisible()
+}
 
 test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   for (const path of Object.keys(pages)) {
@@ -58,7 +64,7 @@ test('docs: every page renders on the docs host, and the site’s old addresses 
   page,
 }) => {
   for (const path of docPaths) {
-    await page.goto(docs(path))
+    await openDoc(page, path)
     await expect(page.locator('h1')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBeTruthy()
   }
@@ -66,7 +72,7 @@ test('docs: every page renders on the docs host, and the site’s old addresses 
   await expect(page).toHaveURL(docs('/keys?from=site#create'))
   await expect(page).toHaveTitle('Keys and profiles · SubsRelay docs')
   // The header leads back to the site, and the site's header leads to the docs.
-  await page.goto(docs('/'))
+  await openDoc(page, '/')
   await expect(page).toHaveTitle('SubsRelay documentation')
   const header = page.locator('header')
   if (await page.getByRole('button', { name: 'Open menu' }).isVisible())
@@ -77,7 +83,7 @@ test('docs: every page renders on the docs host, and the site’s old addresses 
   await expect(page.locator('#main-nav a', { hasText: /^Docs$/ })).toHaveAttribute('href', docs('/'))
 })
 test('docs: the menu opens on a phone, lists the pages, filters and marks the page', async ({ page }) => {
-  await page.goto(docs('/quickstart'))
+  await openDoc(page, '/quickstart')
   const nav = page.getByRole('navigation', { name: 'Documentation' })
   const menu = page.getByRole('button', { name: /Docs menu/ })
   if (await menu.isVisible()) {
@@ -101,14 +107,14 @@ test('docs: the menu opens on a phone, lists the pages, filters and marks the pa
 test('docs: the sidebar shows the page you are on, and wide tables stay inside the page', async ({
   page,
 }) => {
-  await page.goto(docs('/troubleshooting'))
+  await openDoc(page, '/troubleshooting')
   const nav = page.getByRole('navigation', { name: 'Documentation' })
   const current = nav.getByRole('link', { name: 'Troubleshooting' })
   const menu = page.getByRole('button', { name: /Docs menu/ })
   // On a desktop the sidebar scrolls on its own, so the last page must be scrolled into view.
   if (!(await menu.isVisible())) await expect(current).toBeInViewport()
   await expect(page.locator('#docs-nav a[aria-current="page"]')).toHaveText('Troubleshooting')
-  await page.goto(docs('/cli'))
+  await openDoc(page, '/cli')
   const width = page.viewportSize()!.width
   const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
   expect(right).toBeLessThanOrEqual(width)
@@ -124,7 +130,7 @@ test('docs: a browser that blocks site data still gets the page and its code tab
       },
     }),
   )
-  await page.goto(docs('/quickstart'))
+  await openDoc(page, '/quickstart')
   await page.waitForFunction(() => document.readyState === 'complete')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quickstart')
   const python = page.getByRole('tab', { name: 'Python' }).first()
@@ -134,7 +140,7 @@ test('docs: a browser that blocks site data still gets the page and its code tab
   expect(errors).toEqual([])
 })
 test('docs: code tabs remember the choice across the page, and old links still land', async ({ page }) => {
-  await page.goto(docs('/quickstart'))
+  await openDoc(page, '/quickstart')
   await page.getByRole('tab', { name: 'Python' }).first().click()
   await expect(page.getByRole('tabpanel', { name: 'Python' }).first()).toContainText(
     'from openai import OpenAI',
@@ -146,15 +152,15 @@ test('docs: code tabs remember the choice across the page, and old links still l
     'aria-selected',
     'true',
   )
-  await page.goto(docs('/#n8n'))
+  await openDoc(page, '/#n8n')
   await expect(page).toHaveURL(docs('/integrations/n8n'))
-  await page.goto(docs('/integrations#local'))
+  await openDoc(page, '/integrations#local')
   await expect(page).toHaveURL(docs('/providers/local-models'))
 })
 test('docs: the integrations gallery filters by category, and a guide lists its neighbours', async ({
   page,
 }) => {
-  await page.goto(docs('/integrations'))
+  await openDoc(page, '/integrations')
   const tiles = page.locator('.tile')
   const all = await tiles.count()
   expect(all).toBeGreaterThan(20)
@@ -174,7 +180,7 @@ test('docs: the integrations gallery filters by category, and a guide lists its 
   await expect(nav.getByRole('link', { name: 'n8n' })).toBeVisible()
 })
 test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
-  await page.goto(docs('/dashboard'))
+  await openDoc(page, '/dashboard')
   const figure = page.locator('figure.shot')
   const shot = figure.locator('img')
   await shot.scrollIntoViewIfNeeded()
@@ -184,7 +190,7 @@ test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
   await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-logs.webp')
   await expect(figure.locator('figcaption')).toContainText('Logs lists each request')
   await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2880)
-  await page.goto(docs('/troubleshooting'))
+  await openDoc(page, '/troubleshooting')
   await expect(page.locator('.rp > li')).toHaveCount(8)
 })
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
@@ -206,6 +212,43 @@ test('a prerendered page shows the current year after it hydrates', async ({ pag
   await page.clock.setFixedTime(new Date('2031-01-02T12:00:00'))
   await page.goto('/')
   await expect(page.locator('footer .copyright')).toHaveText('© 2031 SubsRelay')
+  expect(errors).toEqual([])
+})
+test('docs: only the docs host loads the docs bundle, and a prerendered docs page hydrates', async ({
+  page,
+}) => {
+  // Serve the built pages and bundles, as the Worker does. `npm run build` runs before this in CI.
+  const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+  expect(existsSync(dist + 'docs/quickstart.html'), 'run npm run build first').toBeTruthy()
+  const built: Record<string, string> = {
+    '127.0.0.1/': 'index.html',
+    'docs.localhost/quickstart': 'docs/quickstart.html',
+  }
+  await page.route(
+    (url) => url.pathname.startsWith('/assets/') || Object.hasOwn(built, url.hostname + url.pathname),
+    (route) => {
+      const url = new URL(route.request().url())
+      return route.fulfill({ path: dist + (built[url.hostname + url.pathname] ?? url.pathname.slice(1)) })
+    },
+  )
+  const docsBundle: string[] = []
+  page.on('request', (r) => {
+    if (/\/assets\/DocsSite-/.test(r.url())) docsBundle.push(new URL(r.url()).hostname)
+  })
+  const errors: string[] = []
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /hydrat|Minified React error/i.test(msg.text())) errors.push(msg.text())
+  })
+  // The footer shows the browser's year only once React has taken over the prerendered page.
+  await page.clock.setFixedTime(new Date('2031-01-02T12:00:00'))
+  await page.goto('/')
+  await expect(page.locator('footer .copyright')).toHaveText('© 2031 SubsRelay')
+  await page.goto(docs('/quickstart'))
+  await expect(page.locator('footer .copyright')).toHaveText('© 2031 SubsRelay')
+  expect(docsBundle).toEqual(['docs.localhost'])
+  const python = page.getByRole('tab', { name: 'Python' }).first()
+  await python.click()
+  await expect(python).toHaveAttribute('aria-selected', 'true')
   expect(errors).toEqual([])
 })
 test('portal links that cannot work say so, and every screen names itself', async ({ page }) => {
@@ -284,7 +327,7 @@ test('portal pages switch without reloading, and the site knows you are signed i
 })
 test('the installer says when downloads are not published yet', async ({ page }) => {
   await page.route('**/download/latest', (route) => route.fulfill({ status: 503, body: 'not yet' }))
-  await page.goto(docs('/install'))
+  await openDoc(page, '/install')
   await expect(page.locator('.console')).toContainText('not published yet')
   await page.unroute('**/download/latest')
   await page.route('**/download/latest', (route) => route.fulfill({ status: 200, body: 'v1.0.0\n' }))

@@ -16,13 +16,11 @@ import {
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
 import { Brand, Start, Alert, CopyButton, Installer, docUrl, portal, web, useSignedIn } from './ui'
-import { Docs } from './docs/Docs'
-import type { DocPath } from './docs/registry'
 import { planNames, plans, hasCloud, cloudOpen, type PagePath } from './shared'
 import { request } from './client'
 
 // path is the site page shown, or "docs" on any page of the documentation, which has its own host.
-function Header({ path }: { path: string }) {
+export function Header({ path }: { path: string }) {
   const [open, set] = useState(false)
   const who = useSignedIn()
   const links = [
@@ -85,7 +83,7 @@ function Header({ path }: { path: string }) {
     </header>
   )
 }
-function Footer() {
+export function Footer() {
   // Pages are prerendered with the build's year, and hydration keeps prerendered text even under
   // suppressHydrationWarning. Changing the key after mount makes React build the line again from the
   // browser's clock.
@@ -700,22 +698,6 @@ export function Marketing({ path }: { path: PagePath }) {
         ) : (
           <Legal terms={path === '/terms'} />
         )}
-      </main>
-      <Footer />
-    </>
-  )
-}
-// A page of the documentation, served from its own host (docs.subsrelay.com) with the site's header
-// and footer.
-export function DocsPage({ path }: { path: DocPath }) {
-  return (
-    <>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <Header path="docs" />
-      <main id="main">
-        <Docs path={path} />
       </main>
       <Footer />
     </>

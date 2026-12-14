@@ -240,7 +240,8 @@ test('a welcome security link locks the account, and the portal then says so ins
   await sendNow(sql, env, 'lena')
   const welcome = outbox.find((m) => m.subject === 'Welcome to SubsRelay')!
   assert.match(welcome.text, /Install the SubsRelay app: https:\/\/docs\.subsrelay\.com\/install/)
-  assert.deepEqual(await recover(sql, welcome.text.split('#').at(-1)!), { locked: true })
+  assert.match(welcome.text, /your username is lena-\d{4}\./)
+  assert.deepEqual(await recover(sql, welcome.text.match(/\/recover#(\S+)/)![1]), { locked: true })
   assert.deepEqual(await sessionState(sql, env, lena), { stage: 'locked' })
   await assert.rejects(profile(sql, lena), /locked/)
 })

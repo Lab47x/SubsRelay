@@ -5,7 +5,7 @@ import Stripe from 'stripe'
 import type { Sql } from 'postgres'
 import worker from '../server/index'
 import { subscriptionPlan, webhook } from '../server/billing'
-import { deliver, template, waitlistMail } from '../server/mail'
+import { deliver, template, waitlistMail, welcomeMail } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
 import { socialProviders } from '../server/auth'
 import { nameError, suffix } from '../src/shared'
@@ -146,16 +146,44 @@ test('username policy protects DNS labels and official names', () => {
   for (let i = 0; i < 100; i++) assert.match(suffix(), /^\d{4}$/)
 })
 test('transactional HTML escapes names and keeps all security links on the portal', () => {
-  for (const kind of ['welcome', 'linked', 'moved'] as const) {
-    const url = env.PORTAL_ORIGIN + '/recover#opaque'
-    const mail = template(kind, url, '<a href="bad">')
-    assert.ok(mail.html.includes(url) && mail.text.includes(url))
-    assert.match(mail.text, /This wasn’t me/)
+  const url = env.PORTAL_ORIGIN + '/recover#opaque'
+  for (const mail of [
+    template('linked', url, '<a href="bad">'),
+    template('moved', url, '<a href="bad">'),
+    welcomeMail(env, url, '<a href="bad">'),
+  ]) {
+    assert.ok(mail.html.includes('href="' + url + '"') && mail.text.includes('This wasn’t me: ' + url))
     assert.ok(!mail.html.includes('href="bad"') && !mail.text.includes(env.CLOUD_DOMAIN))
   }
   // Every subject names SubsRelay, like the sender.
-  for (const kind of ['verify', 'reset', 'welcome', 'linked', 'moved'] as const)
+  for (const kind of ['verify', 'reset', 'linked', 'moved'] as const)
     assert.match(template(kind, 'https://example.com').subject, /SubsRelay/)
+  assert.match(welcomeMail(env, url).subject, /SubsRelay/)
+})
+test('the welcome email names the username, the setup steps and where to get help', () => {
+  const url = env.PORTAL_ORIGIN + '/recover#opaque'
+  const mail = welcomeMail(env, url, 'abu-4821')
+  assert.match(mail.text, /your username is abu-4821\./)
+  assert.doesNotMatch(welcomeMail(env, url).text, /username is/)
+  // The three steps, in order, then the links people come back for.
+  assert.match(
+    mail.text,
+    /1\. Install the SubsRelay app: .*\/install\n[^]*2\. Run agid[^]*: .*\/quickstart#connect\n[^]*3\. Link this computer: .*\/account\n/,
+  )
+  for (const link of [
+    env.DOCS_ORIGIN + '/quickstart#install',
+    env.DOCS_ORIGIN + '/integrations',
+    env.DOCS_ORIGIN + '/troubleshooting',
+    env.PORTAL_ORIGIN + '/machines',
+    env.PORTAL_ORIGIN + '/cloud',
+  ]) {
+    assert.ok(mail.html.includes('href="' + link + '"'), link)
+    assert.ok(mail.text.includes(link), link)
+  }
+  assert.match(mail.text, /personal, non-commercial/)
+  assert.match(mail.text, /support@subsrelay\.com/)
+  // The security link comes last, so it can't be mistaken for a setup step.
+  assert.ok(mail.text.lastIndexOf('#') === mail.text.indexOf(url) + url.indexOf('#'))
 })
 test('the waitlist confirmation points at free ways to start and carries no security link', () => {
   const mail = waitlistMail(env)

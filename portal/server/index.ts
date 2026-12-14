@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { auth, mfaAction, startMfa, verified } from './auth'
+import { auth, mfaAction, socialProviders, startMfa, verified } from './auth'
 import { connect, limit, reject, type Env, type Identity } from './core'
 import { createProfile, device, profile, redeemInvite, sessionState } from './accounts'
 import { processMail, recover, sendNow } from './mail'
@@ -117,7 +117,8 @@ app.all('/api/*', async (c) => {
       }
       if (path === '/auth/sign-in/social') {
         const input = (await req.clone().json()) as { provider: string }
-        if (!['github', 'google'].includes(input.provider)) reject('Choose a supported provider.')
+        if (!(socialProviders(env) as string[]).includes(input.provider))
+          reject('Choose a supported provider.')
       }
       return await auth(env, sql).handler(req)
     }
@@ -135,7 +136,7 @@ app.all('/api/*', async (c) => {
     }
     const login = await auth(env, sql).api.getSession({ headers: req.headers })
     if (!login || !login.user.emailVerified) {
-      if (path === '/session') return c.json({ stage: 'guest' })
+      if (path === '/session') return c.json({ stage: 'guest', providers: socialProviders(env) })
       reject('Sign in and verify your email first.', 401)
     }
     const id: Identity = { id: login.user.id, email: login.user.email, sessionId: login.session.id }

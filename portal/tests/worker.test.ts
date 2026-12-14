@@ -7,6 +7,7 @@ import worker from '../server/index'
 import { subscriptionPlan, webhook } from '../server/billing'
 import { deliver, template } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
+import { socialProviders } from '../server/auth'
 import { nameError, suffix } from '../src/shared'
 
 const env = {
@@ -74,6 +75,21 @@ test('built files are cached for good on both hosts; portal pages are never cach
     assert.doesNotMatch(icon.headers.get('cache-control') ?? '', /no-store/)
   }
   assert.equal((await get(env.PORTAL_ORIGIN + '/sign-in')).headers.get('cache-control'), 'private, no-store')
+})
+test('only social sign-ins with both a client ID and secret are offered', () => {
+  assert.deepEqual(socialProviders(env), [])
+  assert.deepEqual(socialProviders({ ...env, GITHUB_CLIENT_ID: 'id' }), [])
+  assert.deepEqual(socialProviders({ ...env, GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 's' }), ['github'])
+  assert.deepEqual(
+    socialProviders({
+      ...env,
+      GOOGLE_CLIENT_ID: 'g',
+      GOOGLE_CLIENT_SECRET: 's',
+      GITHUB_CLIENT_ID: 'id',
+      GITHUB_CLIENT_SECRET: 's',
+    }),
+    ['google', 'github'],
+  )
 })
 test('username policy protects DNS labels and official names', () => {
   for (const name of ['abc', 'ali-123', 'z'.repeat(16), 'a-b']) assert.equal(nameError(name), '')

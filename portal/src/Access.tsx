@@ -87,10 +87,12 @@ const query = () => new URLSearchParams(location.search)
 export function destination(path: string) {
   const p = query().get('plan') as Plan
   if (planNames.includes(p) && p !== 'free') return '/billing?plan=' + p
-  if (['/device', '/machines', '/billing', '/security', '/cloud'].includes(path))
+  if (['/device', '/machines', '/billing', '/security', '/cloud', '/admin'].includes(path))
     return path + location.search
   const next = query().get('next')
-  return next && /^\/(machines|device|billing|security|cloud)(\?[^#]*)?$/.test(next) ? next : '/machines'
+  return next && /^\/(machines|device|billing|security|cloud|admin)(\?[^#]*)?$/.test(next)
+    ? next
+    : '/machines'
 }
 export function Entry({ path, providers }: { path: string; providers: Provider[] }) {
   const [signup, setSignup] = useState(path === '/sign-up')

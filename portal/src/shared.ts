@@ -69,6 +69,39 @@ export type Account = {
   cloudDomain: string
   machines: Machine[]
   moves: Move[]
+  // Whether this account may open the admin page.
+  admin?: boolean
+}
+// Most rows each admin list returns. The totals count everything.
+export const adminRows = 1000
+// What the admin page shows. Times are ISO strings. A user with no handle hasn't chosen a username.
+export type AdminUser = {
+  email: string
+  handle: string | null
+  plan: Plan | null
+  verified: boolean
+  locked: boolean
+  mfa: boolean
+  // How the account signs in: credential (email and password), github or google.
+  methods: string[]
+  machines: number
+  signedUp: string
+  lastCheckIn: string | null
+  lastSignIn: string | null
+}
+export type AdminOverview = {
+  totals: {
+    users: number
+    verified: number
+    newUsers: number
+    active: number
+    machines: number
+    online: number
+    waitlist: number
+    newWaitlist: number
+  }
+  users: AdminUser[]
+  waitlist: { email: string; joined: string }[]
 }
 export type Provider = 'google' | 'github'
 export type State =
@@ -135,6 +168,7 @@ export const accountPaths = [
   '/cloud',
   '/device',
   '/recover',
+  '/admin',
 ]
 export const isPage = (p: string): p is PagePath => Object.hasOwn(pages, p)
 export const sites = {

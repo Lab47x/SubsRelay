@@ -7,6 +7,7 @@ import type { Sql } from 'postgres'
 import { createProfile, device, sessionState, profile, redeem, redeemInvite } from '../server/accounts'
 import { createAuth, startMfa, mfaAction, verifyOtp, verified } from '../server/auth'
 import { type Env, hash, limit } from '../server/core'
+import { adminOverview, isAdmin } from '../server/admin'
 import { processMail, recover, sendNow } from '../server/mail'
 import { createOTP } from '@better-auth/utils/otp'
 import { base32 } from '@better-auth/utils/base32'
@@ -381,4 +382,40 @@ test('Free links any number of machines', async () => {
   await sql`insert into relay.link_tickets values(${crypto.randomUUID()},${await hash(ticket)},'111 222','Studio','macOS',now()+interval '4 minutes',null)`
   await device(sql, env, p, '/device/approve', { ticket })
   assert.equal((await count(`commands where user_id='erin' and kind='approve'`)).n, 1)
+})
+test('only a listed admin with an authenticator gets the admin overview, and it counts live machines', async () => {
+  const olga = { id: 'olga', sessionId: 's9', email: 'olga@example.com' }
+  await sql`insert into "user"(id,email,name,"emailVerified") values ('olga','olga@example.com','Olga',true)`
+  await createProfile(sql, olga, 'olga')
+  const admins = { ...env, ADMIN_USERS: ' someone-else , olga ' }
+  assert.equal(isAdmin(admins, 'olga'), true)
+  assert.equal(isAdmin({ ADMIN_USERS: '' }, ''), false)
+  assert.equal((await sessionState(sql, admins, olga)).account?.admin, true)
+  assert.equal((await sessionState(sql, env, olga)).account?.admin, false)
+  // Not listed: the action doesn't exist. Listed without an authenticator: set one up first.
+  await assert.rejects(adminOverview(sql, env, 'olga', await profile(sql, olga)), /Unknown action/)
+  await assert.rejects(adminOverview(sql, admins, 'olga', await profile(sql, olga)), /authenticator/)
+  await sql`update profiles set mfa_cipher='cipher' where user_id='olga'`
+  await sql`insert into waitlist(email,joined_at) values ('newest@example.com',now()+interval '1 minute')`
+  const view = await adminOverview(sql, admins, 'olga', await profile(sql, olga))
+  assert.equal(view.totals.users, (await count('"user"')).n)
+  assert.equal(view.users.length, view.totals.users)
+  const live = `relay.machines m where not exists(select 1 from revoked_access r
+    where r.user_id=m.user_id and (r.machine_id is null or r.machine_id=m.id))`
+  assert.equal(view.totals.machines, (await count(live)).n)
+  for (const u of view.users) {
+    const [row] = (await db.query('select id from "user" where email=$1', [u.email])).rows as { id: string }[]
+    assert.equal(u.machines, (await count(live + " and m.user_id='" + row.id + "'")).n, u.email)
+  }
+  const me = view.users.find((u) => u.email === 'olga@example.com')!
+  assert.match(me.handle!, /^olga-\d{4}$/)
+  assert.deepEqual([me.plan, me.mfa, me.locked, me.verified, me.machines], ['free', true, false, true, 0])
+  assert.equal(view.waitlist[0].email, 'newest@example.com')
+  // Newest accounts first.
+  const times = view.users.map((u) => Date.parse(u.signedUp))
+  assert.deepEqual(
+    times,
+    [...times].sort((x, y) => y - x),
+  )
+  await db.exec("delete from waitlist where email='newest@example.com'")
 })

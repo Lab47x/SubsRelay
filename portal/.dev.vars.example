@@ -20,4 +20,5 @@ STRIPE_PORTAL_CONFIG=
 STRIPE_BETA_PORTAL_CONFIG=
 RESEND_API_KEY=
 MAIL_FROM=SubsRelay <accounts@subsrelay.com>
-
+# Better Auth user IDs, comma-separated, that may open /admin. wrangler.jsonc sets the live ones.
+ADMIN_USERS=

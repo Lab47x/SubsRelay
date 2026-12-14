@@ -1,4 +1,12 @@
-import { hasCloud, nameError, suffix, type Account, type State, type Plan } from './shared'
+import {
+  hasCloud,
+  nameError,
+  suffix,
+  type Account,
+  type AdminOverview,
+  type State,
+  type Plan,
+} from './shared'
 import type { Input } from './client'
 
 // Browser-only tutorial, excluded by Vite in production. Never store a password.
@@ -16,6 +24,7 @@ function example(): Account {
     billed: true,
     waiting: false,
     cloudDomain: 'relay.example',
+    admin: true,
     moves: [],
     machines: [
       {
@@ -45,6 +54,62 @@ function example(): Account {
         linkedAt: later(-20 * day),
         cloud: false,
       },
+    ],
+  }
+}
+// Made-up accounts for the admin page in the local demo.
+function overview(): AdminOverview {
+  const user = (
+    email: string,
+    handle: string | null,
+    days: number,
+    more: Partial<AdminOverview['users'][0]>,
+  ) => ({
+    email,
+    handle,
+    plan: handle ? ('free' as Plan) : null,
+    verified: true,
+    locked: false,
+    mfa: false,
+    methods: ['credential'],
+    machines: 0,
+    signedUp: later(-days * day),
+    lastCheckIn: null,
+    lastSignIn: null,
+    ...more,
+  })
+  return {
+    totals: {
+      users: 5,
+      verified: 4,
+      newUsers: 3,
+      active: 2,
+      machines: 5,
+      online: 3,
+      waitlist: 3,
+      newWaitlist: 2,
+    },
+    users: [
+      user('sam@example.com', null, 0.2, { verified: false }),
+      user('lee@example.com', 'lee-2210', 1, {
+        methods: ['github'],
+        machines: 1,
+        lastCheckIn: later(-3600000),
+      }),
+      user('ana@example.com', 'ana-7314', 4, { methods: ['google'], lastSignIn: later(-2 * day) }),
+      user('kai@example.com', 'kai-0577', 12, { machines: 1, lastCheckIn: later(-20 * day) }),
+      user('abu@example.com', 'abu-4821', 30, {
+        plan: 'cloud',
+        mfa: true,
+        machines: 3,
+        lastCheckIn: later(-28000),
+        lastSignIn: later(0),
+      }),
+    ],
+    waitlist: [
+      { email: 'mia@example.com', joined: later(-day) },
+      { email: 'ola@example.com', joined: later(-3 * day) },
+      { email: 'raj@example.com', joined: later(-9 * day) },
     ],
   }
 }
@@ -93,6 +158,7 @@ export async function demo(path: string, body: Input = {}) {
         invited: false,
         billed: false,
         plan: 'free',
+        admin: false,
       },
     })
   }
@@ -132,6 +198,10 @@ export async function demo(path: string, body: Input = {}) {
       )
     if (body.from) a.moves.push({ target: target.id, from: String(body.from), requested: later(0) })
     else a.machines.find((m) => m.id === body.id)!.cloud = true
+  }
+  if (path === '/admin') {
+    if (!a.mfa) throw Error('Add an authenticator app under Security to open the admin page.')
+    return overview()
   }
   if (path === '/mfa/setup') return { secret: 'DEMO ONLY · use 123456' }
   if (path === '/mfa/enable' || path === '/mfa/disable') {

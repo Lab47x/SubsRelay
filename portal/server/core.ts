@@ -25,6 +25,8 @@ export type Env = {
   STRIPE_BETA_PORTAL_CONFIG: string
   MAIL_FROM: string
   RESEND_API_KEY: string
+  // The Better Auth user IDs, comma-separated, that may open the portal's admin page.
+  ADMIN_USERS?: string
   EMAIL?: SendEmail
   // The R2 bucket the release workflow publishes agid to; downloads answer 503 without it.
   DOWNLOADS?: Bucket

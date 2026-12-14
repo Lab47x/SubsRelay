@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { type Account, cloudOpen, hasCloud, nameError, suffix } from '../src/shared'
 import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
 import { verifyOtp, verified } from './auth'
+import { isAdmin } from './admin'
 
 async function find(sql: DB, id: Identity, lock = false) {
   const [p] = lock
@@ -74,6 +75,7 @@ export async function sessionState(sql: DB, env: Env, id: Identity) {
       label: m.cloud_label,
     })),
     cloudDomain: cloudDomain(env),
+    admin: isAdmin(env, id.id),
     moves: moves.map((m) => ({ target: m.machine_id, from: m.source_id, requested: m.created_at })),
   }
   return { stage: 'active', account }

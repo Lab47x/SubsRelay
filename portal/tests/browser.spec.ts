@@ -124,7 +124,7 @@ test('docs: a browser that blocks site data still gets the page and its code tab
       },
     }),
   )
-  await page.goto('/docs/quickstart')
+  await page.goto(docs('/quickstart'))
   await page.waitForFunction(() => document.readyState === 'complete')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quickstart')
   const python = page.getByRole('tab', { name: 'Python' }).first()

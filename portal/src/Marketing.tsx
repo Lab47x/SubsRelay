@@ -149,11 +149,11 @@ const steps = [
   ],
   [
     'Connect your models',
-    'In the local dashboard, sign in to a provider or connect a server running on your machine.',
+    'In the SubsRelay app, sign in to a provider or connect a model server running on your machine.',
   ],
   [
     'Create an API key',
-    'Create a key in the local dashboard. Choose which models it can access and set a run limit for that app.',
+    'Create a key in the SubsRelay dashboard. Choose which models it can access and set a run limit for that app.',
   ],
   [
     'Point your app at SubsRelay',
@@ -210,7 +210,7 @@ function How() {
                   <dt>Run limit</dt>
                   <dd>100 per month</dd>
                 </dl>
-                <small>Example settings in the local dashboard</small>
+                <small>Example settings in the SubsRelay dashboard</small>
               </div>
             ) : (
               <div className="config">
@@ -635,14 +635,15 @@ function Docs({ install = false }: { install?: boolean }) {
           <>
             <h2 id="connect">2. Connect models</h2>
             <p>
-              Open the SubsRelay dashboard on this computer. Connect Claude via Claude Code, ChatGPT via Codex
-              or Sign in with ChatGPT, or Google via Antigravity. You can also add a local server.
+              On this computer, run <code>agid providers</code> to connect Claude via Claude Code, ChatGPT via
+              Codex or Sign in with ChatGPT, or Google via Antigravity. Run <code>agid dashboard</code> to
+              open the SubsRelay dashboard.
             </p>
             <h2 id="keys">3. Create a key</h2>
             <p>
-              In the local dashboard, create a separate key for each app. Select the models it may use and set
-              a limit. Copy the key to your app’s secure credential storage. Revoke it from the same dashboard
-              if it’s ever exposed.
+              In the SubsRelay dashboard, create a separate key for each app. Select the models it may use and
+              set a limit. Copy the key to your app’s secure credential storage. Revoke it from the same
+              dashboard if it’s ever exposed.
             </p>
             <h2 id="apps">4. Configure an app</h2>
             <p>
@@ -678,9 +679,10 @@ function Docs({ install = false }: { install?: boolean }) {
             </pre>
             <h2 id="local">Local models</h2>
             <p>
-              Start Ollama or the LM Studio server, load a model and add the server’s OpenAI-compatible URL in
-              the SubsRelay dashboard. Select the new model when configuring your app. Keep the model server
-              private.
+              Start Ollama or the LM Studio server and load a model. On the computer running SubsRelay, run{' '}
+              <code>agid sources find</code> to add it, or{' '}
+              <code>agid sources add &lt;name&gt; &lt;url&gt;</code> for any other OpenAI-compatible server.
+              Select the new model when configuring your app. Keep the model server private.
             </p>
             <h2 id="cloud">Enable Cloud</h2>
             {cloudOpen ? (

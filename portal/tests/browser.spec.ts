@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
 import { docPaths } from '../src/docs/registry'
-import { pages } from '../src/shared'
+import { dockerImage, pages } from '../src/shared'
 
 // The docs have a host of their own; in development that is docs.localhost on the dev server's port.
 const docs = (path: string) => 'http://docs.localhost:5173' + path
@@ -71,6 +71,9 @@ test('docs: every page renders on the docs host, and the site’s old addresses 
     await openDoc(page, path)
     await expect(page.locator('h1')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBeTruthy()
+    // Until SubsRelay's Docker image is published, no page may tell readers to pull or reach it.
+    if (!dockerImage)
+      expect(await page.locator('main').textContent(), path).not.toMatch(/ghcr\.io\/lab47x|agenticid:8787/)
   }
   await page.goto('/docs/keys?from=site#create')
   await expect(page).toHaveURL(docs('/keys?from=site#create'))

@@ -1,6 +1,7 @@
 // Run SubsRelay: the local dashboard, the background service and the command reference.
 import { Gauge, KeyRound, Server } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { dockerImage } from '../shared'
 import { Callout, Card, Cards, Code, H2, ShotTabs, Step, Steps, Terminal } from './kit'
 
 export function Dashboard() {
@@ -252,12 +253,14 @@ export function Service() {
       <H2 id="uninstall">Turn it off</H2>
       <Terminal lines={[{ cmd: 'agid service uninstall' }, { out: 'Background service removed.' }]} />
       <p>This stops the server and removes what install set up. Your keys and settings stay.</p>
-      <Callout kind="note" title="In Docker">
-        <p>
-          The container runs <code>agid serve</code> as its main process, so setup skips the service. Use your
-          container’s restart policy instead. See <a href="/install#docker">Install</a>.
-        </p>
-      </Callout>
+      {dockerImage && (
+        <Callout kind="note" title="In Docker">
+          <p>
+            The container runs <code>agid serve</code> as its main process, so setup skips the service. Use
+            your container’s restart policy instead. See <a href="/install#docker">Install</a>.
+          </p>
+        </Callout>
+      )}
     </>
   )
 }

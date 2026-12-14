@@ -27,6 +27,10 @@ export type Plan = keyof typeof plans
 // Cloud and Business are not sold yet. While this is false the site and portal show them as coming soon
 // with the waitlist, and the server refuses Cloud invitations and Cloud or Business checkout.
 export const cloudOpen = false
+// SubsRelay's Docker image (ghcr.io/lab47x/agenticid) isn't published yet. While this is false the docs
+// leave out running SubsRelay in Docker and point Docker users at the installer instead. Set it once the
+// image is published and public.
+export const dockerImage = false
 export const planNames = Object.keys(plans) as Plan[]
 export const hasCloud = (plan: Plan) => plan === 'cloud' || plan === 'business'
 export const nameError = (name: string) => {

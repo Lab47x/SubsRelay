@@ -12,7 +12,14 @@ env:
   AGID_ACCOUNT_KEYS: ${{ vars.AGID_ACCOUNT_KEYS }}
   AGID_ACCOUNT_SERVICE: ${{ vars.AGID_ACCOUNT_SERVICE || 'https://machines.subsrelay.com' }}
 jobs:
+  # The macOS and Windows tests, which pull requests skip to save runner minutes. No release
+  # is built unless they pass.
+  platforms:
+    uses: ./.github/workflows/platforms.yml
+    permissions:
+      contents: read
   release:
+    needs: platforms
     runs-on: ubuntu-latest
     # The Cloudflare token below writes the public installer. It lives in the `downloads`
     # environment, which only `v*` tags may use, so no pull request run or other job can read it.

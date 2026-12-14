@@ -1,6 +1,6 @@
 // Guides for coding tools: editors, extensions and terminal agents.
 import { cloudOpen } from '../../shared'
-import { portal } from '../../ui'
+import { portal, web } from '../../ui'
 import { base, setKey } from '../getstarted'
 import { Callout, Code, CodeTabs, H2, Step, Steps, Terminal } from '../kit'
 import { AgentNotes, AppSettings, Before, CheckLogs, model } from './common'
@@ -505,7 +505,7 @@ export function Cursor() {
             Cursor can call. It’s coming soon.
           </p>
           <div className="actions">
-            <a className="button dark" href="/waitlist">
+            <a className="button dark" href={web('/waitlist')}>
               Join the waitlist
             </a>
           </div>
@@ -513,9 +513,9 @@ export function Cursor() {
       )}
       <H2 id="meanwhile">Meanwhile</H2>
       <p>
-        Editors that call the model from your computer work today:{' '}
-        <a href="/docs/integrations/cline">Cline</a>, <a href="/docs/integrations/continue">Continue</a>,{' '}
-        <a href="/docs/integrations/zed">Zed</a> and <a href="/docs/integrations/vscode">VS Code</a>.
+        Editors that call the model from your computer work today: <a href="/integrations/cline">Cline</a>,{' '}
+        <a href="/integrations/continue">Continue</a>, <a href="/integrations/zed">Zed</a> and{' '}
+        <a href="/integrations/vscode">VS Code</a>.
       </p>
     </>
   )

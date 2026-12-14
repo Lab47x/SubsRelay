@@ -135,7 +135,7 @@ export function Dashboard() {
         <Step title="Choose a profile, an expiry and a scope">
           <p>
             The profile decides which models and tools the key gets. <strong>Local</strong> keys work only on
-            this computer. See <a href="/docs/keys">Keys and profiles</a>.
+            this computer. See <a href="/keys">Keys and profiles</a>.
           </p>
         </Step>
         <Step title="Copy the key">
@@ -159,7 +159,7 @@ export function Dashboard() {
         <p>
           If the Overview shows this notice, the computer isn’t linked to your account any more. The notice
           says why. Run <code>agid link</code> to link it again, or see{' '}
-          <a href="/docs/account">Link your computer</a>.
+          <a href="/account">Link your computer</a>.
         </p>
       </Callout>
     </>

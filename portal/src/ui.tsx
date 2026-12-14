@@ -2,11 +2,21 @@ import { useState, useRef, useEffect, type ReactNode } from 'react'
 import { ArrowRight, Check, Copy, Terminal, X } from 'lucide-react'
 import { planNames, sites, type Plan } from './shared'
 
-// Local development serves both hosts on a single origin.
-const local =
-  typeof window !== 'undefined' && !['subsrelay.com', 'portal.subsrelay.com'].includes(location.hostname)
-export const portal = (path = '/sign-up') => (local ? '' : sites.portal) + path
-export const web = (path = '/') => (local ? '' : sites.web) + path
+// Local development serves the site and the portal on one origin, and the docs on docs.<that host>.
+// Browsers send every *.localhost name to this computer, so the docs of 127.0.0.1:5173 are at
+// docs.localhost:5173. Prerendering has no window, so it writes the real addresses.
+const here = typeof window === 'undefined' ? null : location
+const local = here !== null && !/(^|\.)subsrelay\.com$/.test(here.hostname)
+const onDocs = here?.hostname.startsWith('docs.') ?? false
+const main = () => (onDocs ? here!.protocol + '//' + here!.host.slice('docs.'.length) : '')
+export const portal = (path = '/sign-up') => (local ? main() : sites.portal) + path
+export const web = (path = '/') => (local ? main() : sites.web) + path
+export const docUrl = (path = '/') =>
+  (local
+    ? onDocs
+      ? ''
+      : here!.protocol + '//docs.' + here!.host.replace(/^(127\.0\.0\.1|\[::1\])(?=:|$)/, 'localhost')
+    : sites.docs) + path
 // A hint, shared with the website, that this browser is signed in to the portal, so the site can
 // offer the portal instead of "Sign in". It holds only the username and plan, never the session:
 // the sign-in cookie stays host-only on the portal. The portal sets it when it loads an account and

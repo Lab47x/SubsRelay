@@ -1,9 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { renderToString } from 'react-dom/server'
-import { Marketing, NotFound } from '../src/Marketing'
+import { DocsPage, Marketing, NotFound } from '../src/Marketing'
+import { docPaths, docs } from '../src/docs/registry'
 import {
   descriptions,
+  docTitle,
   notFoundTitle,
   pages,
   pageTitle,
@@ -61,16 +63,21 @@ for (const path of Object.keys(pages) as PagePath[]) {
     { title: pageTitle(path), description: descriptions[path], url: sites.web + path },
     renderToString(<Marketing path={path} />),
   )
-  // Docs pages such as /docs/quickstart go in a folder of their own, beside docs.html.
-  const file = 'dist' + (path === '/' ? '/index' : path) + '.html'
+  await writeFile('dist' + (path === '/' ? '/index' : path) + '.html', output)
+}
+// The docs host's pages: its home is docs.html, and a page such as /quickstart is docs/quickstart.html.
+for (const path of docPaths) {
+  const output = page(
+    { title: docTitle(path), description: docs[path].description, url: sites.docs + path },
+    renderToString(<DocsPage path={path} />),
+  )
+  const file = 'dist/docs' + (path === '/' ? '' : path) + '.html'
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, output)
 }
-await writeFile(
-  'dist/sitemap.xml',
+const sitemap = (origin: string, paths: string[]) =>
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-    Object.keys(pages)
-      .map((p) => '<url><loc>https://subsrelay.com' + p + '</loc></url>')
-      .join('') +
-    '</urlset>',
-)
+  paths.map((p) => '<url><loc>' + origin + p + '</loc></url>').join('') +
+  '</urlset>'
+await writeFile('dist/sitemap.xml', sitemap(sites.web, Object.keys(pages)))
+await writeFile('dist/docs-sitemap.xml', sitemap(sites.docs, docPaths))

@@ -1,7 +1,11 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
+import { docPaths } from '../src/docs/registry'
 import { pages } from '../src/shared'
+
+// The docs have a host of their own; in development that is docs.localhost on the dev server's port.
+const docs = (path: string) => 'http://docs.localhost:5173' + path
 
 test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   for (const path of Object.keys(pages)) {
@@ -50,8 +54,30 @@ test('unknown pages look like the site', async ({ page }) => {
   const back = await page.getByRole('link', { name: 'Back to SubsRelay' }).boundingBox()
   expect(back!.height).toBeLessThan(80)
 })
+test('docs: every page renders on the docs host, and the site’s old addresses move there', async ({
+  page,
+}) => {
+  for (const path of docPaths) {
+    await page.goto(docs(path))
+    await expect(page.locator('h1')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBeTruthy()
+  }
+  await page.goto('/docs/keys?from=site#create')
+  await expect(page).toHaveURL(docs('/keys?from=site#create'))
+  await expect(page).toHaveTitle('Keys and profiles · SubsRelay docs')
+  // The header leads back to the site, and the site's header leads to the docs.
+  await page.goto(docs('/'))
+  await expect(page).toHaveTitle('SubsRelay documentation')
+  const header = page.locator('header')
+  if (await page.getByRole('button', { name: 'Open menu' }).isVisible())
+    await page.getByRole('button', { name: 'Open menu' }).click()
+  await expect(header.getByRole('link', { name: 'Docs' })).toHaveAttribute('aria-current', 'page')
+  await header.getByRole('link', { name: 'Pricing' }).click()
+  await expect(page).toHaveURL('http://localhost:5173/pricing')
+  await expect(page.locator('#main-nav a', { hasText: /^Docs$/ })).toHaveAttribute('href', docs('/'))
+})
 test('docs: the menu opens on a phone, lists the pages, filters and marks the page', async ({ page }) => {
-  await page.goto('/docs/quickstart')
+  await page.goto(docs('/quickstart'))
   const nav = page.getByRole('navigation', { name: 'Documentation' })
   const menu = page.getByRole('button', { name: /Docs menu/ })
   if (await menu.isVisible()) {
@@ -61,8 +87,7 @@ test('docs: the menu opens on a phone, lists the pages, filters and marks the pa
   await expect(nav).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Quickstart' })).toHaveAttribute('aria-current', 'page')
   // Integration guides are listed only while one is open, or while filtering.
-  const docPaths = Object.keys(pages).filter((p) => p.startsWith('/docs') || p === '/install')
-  const guides = docPaths.filter((p) => p.startsWith('/docs/integrations/'))
+  const guides = docPaths.filter((p) => p.startsWith('/integrations/'))
   await expect(nav.getByRole('link')).toHaveCount(docPaths.length - guides.length)
   await page.getByLabel('Filter documentation pages').fill('check-in')
   await expect(nav.getByRole('link')).toHaveCount(1)
@@ -76,21 +101,21 @@ test('docs: the menu opens on a phone, lists the pages, filters and marks the pa
 test('docs: the sidebar shows the page you are on, and wide tables stay inside the page', async ({
   page,
 }) => {
-  await page.goto('/docs/troubleshooting')
+  await page.goto(docs('/troubleshooting'))
   const nav = page.getByRole('navigation', { name: 'Documentation' })
   const current = nav.getByRole('link', { name: 'Troubleshooting' })
   const menu = page.getByRole('button', { name: /Docs menu/ })
   // On a desktop the sidebar scrolls on its own, so the last page must be scrolled into view.
   if (!(await menu.isVisible())) await expect(current).toBeInViewport()
   await expect(page.locator('#docs-nav a[aria-current="page"]')).toHaveText('Troubleshooting')
-  await page.goto('/docs/cli')
+  await page.goto(docs('/cli'))
   const width = page.viewportSize()!.width
   const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
   expect(right).toBeLessThanOrEqual(width)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 })
 test('docs: code tabs remember the choice across the page, and old links still land', async ({ page }) => {
-  await page.goto('/docs/quickstart')
+  await page.goto(docs('/quickstart'))
   await page.getByRole('tab', { name: 'Python' }).first().click()
   await expect(page.getByRole('tabpanel', { name: 'Python' }).first()).toContainText(
     'from openai import OpenAI',
@@ -102,15 +127,15 @@ test('docs: code tabs remember the choice across the page, and old links still l
     'aria-selected',
     'true',
   )
-  await page.goto('/docs#n8n')
-  await expect(page).toHaveURL(/\/docs\/integrations\/n8n$/)
-  await page.goto('/docs/integrations#local')
-  await expect(page).toHaveURL(/\/docs\/providers\/local-models$/)
+  await page.goto(docs('/#n8n'))
+  await expect(page).toHaveURL(docs('/integrations/n8n'))
+  await page.goto(docs('/integrations#local'))
+  await expect(page).toHaveURL(docs('/providers/local-models'))
 })
 test('docs: the integrations gallery filters by category, and a guide lists its neighbours', async ({
   page,
 }) => {
-  await page.goto('/docs/integrations')
+  await page.goto(docs('/integrations'))
   const tiles = page.locator('.tile')
   const all = await tiles.count()
   expect(all).toBeGreaterThan(20)
@@ -120,7 +145,7 @@ test('docs: the integrations gallery filters by category, and a guide lists its 
   await page.getByRole('button', { name: 'All' }).click()
   await expect(tiles).toHaveCount(all)
   await page.getByRole('link', { name: /^Zed/ }).click()
-  await expect(page).toHaveURL(/\/docs\/integrations\/zed$/)
+  await expect(page).toHaveURL(docs('/integrations/zed'))
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zed')
   await expect(page.locator('.crumbs')).toContainText('Integrations/Coding tools')
   const menu = page.getByRole('button', { name: /Docs menu/ })
@@ -130,7 +155,7 @@ test('docs: the integrations gallery filters by category, and a guide lists its 
   await expect(nav.getByRole('link', { name: 'n8n' })).toBeVisible()
 })
 test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
-  await page.goto('/docs/dashboard')
+  await page.goto(docs('/dashboard'))
   const figure = page.locator('figure.shot')
   const shot = figure.locator('img')
   await shot.scrollIntoViewIfNeeded()
@@ -140,7 +165,7 @@ test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
   await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-logs.webp')
   await expect(figure.locator('figcaption')).toContainText('Logs lists each request')
   await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2880)
-  await page.goto('/docs/troubleshooting')
+  await page.goto(docs('/troubleshooting'))
   await expect(page.locator('.rp > li')).toHaveCount(8)
 })
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
@@ -240,7 +265,7 @@ test('portal pages switch without reloading, and the site knows you are signed i
 })
 test('the installer says when downloads are not published yet', async ({ page }) => {
   await page.route('**/download/latest', (route) => route.fulfill({ status: 503, body: 'not yet' }))
-  await page.goto('/install')
+  await page.goto(docs('/install'))
   await expect(page.locator('.console')).toContainText('not published yet')
   await page.unroute('**/download/latest')
   await page.route('**/download/latest', (route) => route.fulfill({ status: 200, body: 'v1.0.0\n' }))

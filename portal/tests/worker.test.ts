@@ -13,6 +13,7 @@ import { nameError, suffix } from '../src/shared'
 const env = {
   SITE_ORIGIN: 'https://subsrelay.com',
   PORTAL_ORIGIN: 'https://portal.subsrelay.com',
+  DOCS_ORIGIN: 'https://docs.subsrelay.com',
   CLOUD_DOMAIN: 'relay.example',
   STRIPE_BUSINESS_PRICE: 'price_business',
   STRIPE_CLOUD_PRICE: 'price_cloud',
@@ -23,16 +24,44 @@ const env = {
 const get = (url: string) => worker.fetch(new Request(url), env)
 test('host routing isolates portal paths, API and relay domain', async () => {
   assert.equal(await (await get(env.SITE_ORIGIN + '/pricing')).text(), '/pricing.html')
-  // Docs pages below /docs are files in a docs/ folder beside docs.html; a trailing slash is the same page.
-  assert.equal(await (await get(env.SITE_ORIGIN + '/docs')).text(), '/docs.html')
-  assert.equal(await (await get(env.SITE_ORIGIN + '/docs/quickstart/')).text(), '/docs/quickstart.html')
-  // A page can have pages below it too: /docs/providers and /docs/providers/codex.
-  assert.equal(await (await get(env.SITE_ORIGIN + '/docs/providers')).text(), '/docs/providers.html')
-  assert.equal(
-    await (await get(env.SITE_ORIGIN + '/docs/providers/codex')).text(),
-    '/docs/providers/codex.html',
+  // The docs host's home is docs.html and its pages are files in a docs/ folder beside it; a trailing
+  // slash is the same page, and a page can have pages below it (/providers and /providers/codex).
+  const docs = (path: string) => get(env.DOCS_ORIGIN + path)
+  assert.equal(await (await docs('/')).text(), '/docs.html')
+  assert.equal(await (await docs('/quickstart/')).text(), '/docs/quickstart.html')
+  assert.equal(await (await docs('/install')).text(), '/docs/install.html')
+  assert.equal(await (await docs('/providers')).text(), '/docs/providers.html')
+  assert.equal(await (await docs('/providers/codex')).text(), '/docs/providers/codex.html')
+  assert.equal(await (await docs('/integrations/n8n')).text(), '/docs/integrations/n8n.html')
+  const missingDoc = await docs('/no-such-page')
+  assert.equal(missingDoc.status, 404)
+  assert.equal(await missingDoc.text(), '/404.html')
+  // The docs host has its own sitemap, and sends the site's and portal's pages to their hosts.
+  assert.equal(await (await docs('/sitemap.xml')).text(), '/docs-sitemap.xml')
+  assert.match(
+    await (await docs('/robots.txt')).text(),
+    /Sitemap: https:\/\/docs\.subsrelay\.com\/sitemap\.xml/,
   )
-  assert.equal((await get(env.SITE_ORIGIN + '/docs/no-such-page')).status, 404)
+  assert.equal((await docs('/pricing?x=1')).headers.get('location'), env.SITE_ORIGIN + '/pricing?x=1')
+  assert.equal((await docs('/sign-in')).headers.get('location'), env.PORTAL_ORIGIN + '/sign-in')
+  // The site's old docs addresses, and /install from the welcome email, move there for good.
+  for (const [from, to] of [
+    ['/docs', '/'],
+    ['/docs/', '/'],
+    ['/docs/quickstart?ref=1', '/quickstart?ref=1'],
+    ['/docs/providers/codex', '/providers/codex'],
+    ['/install', '/install'],
+  ]) {
+    const moved = await get(env.SITE_ORIGIN + from)
+    assert.equal(moved.status, 301, from)
+    assert.equal(moved.headers.get('location'), env.DOCS_ORIGIN + to, from)
+  }
+  assert.equal(
+    (await get(env.PORTAL_ORIGIN + '/docs/keys')).headers.get('location'),
+    env.DOCS_ORIGIN + '/keys',
+  )
+  // Without its own host, a docs page is not a site page.
+  assert.equal((await get(env.SITE_ORIGIN + '/quickstart')).status, 404)
   assert.equal(
     (await get(env.SITE_ORIGIN + '/sign-up?plan=cloud')).headers.get('location'),
     env.PORTAL_ORIGIN + '/sign-up?plan=cloud',
@@ -248,7 +277,12 @@ test('agid downloads come from the release bucket, with the latest tag resolved 
     assert.equal((await site(path)).status, 404, path)
   // A well-formed release file that isn't there answers in plain text, for curl.
   assert.equal(await (await site('/download/v9.9.9/checksums.txt')).text(), 'Not found.\n')
-  // On the portal host these are not served, and without the bucket they say so.
+  // The docs host serves them too, for the install page; the portal host does not.
+  const docs = (path: string) =>
+    worker.fetch(new Request(env.DOCS_ORIGIN + path), { ...env, DOWNLOADS } as Env)
+  assert.equal(await (await docs('/download/latest')).text(), 'v1.2.3\n')
+  assert.equal(await (await docs('/install.sh')).text(), files['install.sh'])
+  // Without the bucket they say so.
   assert.equal((await get(env.PORTAL_ORIGIN + '/install.sh')).status, 302)
   assert.equal((await site('/install.sh', null)).status, 503)
   assert.equal((await site('/download/latest', null)).status, 503)

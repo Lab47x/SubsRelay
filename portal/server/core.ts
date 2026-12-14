@@ -8,6 +8,8 @@ export type Env = {
   DATABASE_URL: string
   SITE_ORIGIN: string
   PORTAL_ORIGIN: string
+  // The documentation's host. Local development uses docs.localhost with the site's port.
+  DOCS_ORIGIN: string
   CLOUD_DOMAIN: string
   BETTER_AUTH_SECRET: string
   MFA_SECRET: string

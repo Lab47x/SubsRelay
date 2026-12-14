@@ -70,7 +70,7 @@ export function Integrations() {
         <li>Apps that read the model list get it from SubsRelay. Otherwise, type the model ID.</li>
         <li>
           An app in Docker or on another computer needs another address. See{' '}
-          <a href="/docs/network">Reach SubsRelay</a>.
+          <a href="/network">Reach SubsRelay</a>.
         </li>
       </ul>
       <Callout kind="warning" title="Web pages can’t call SubsRelay directly">

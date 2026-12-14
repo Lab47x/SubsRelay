@@ -22,12 +22,12 @@ function Next({ children }: { children?: ReactNode }) {
         <li>
           Model IDs come from <code>GET /v1/models</code>. Agents such as <code>claude-code/sonnet</code> run
           in a folder on your computer; chat models such as <code>openrouter/…</code> only answer. See{' '}
-          <a href="/docs/models">Models and runs</a>.
+          <a href="/models">Models and runs</a>.
         </li>
         {children}
         <li>
           Errors use OpenAI’s shape, so the library raises its usual exceptions. See{' '}
-          <a href="/docs/troubleshooting">Troubleshooting</a>.
+          <a href="/troubleshooting">Troubleshooting</a>.
         </li>
       </ul>
     </>
@@ -83,12 +83,12 @@ for chunk in stream:
       />
       <Next>
         <li>
-          Tool calling works as with OpenAI: see the round trip in <a href="/docs/tools">Tool calling</a>.
+          Tool calling works as with OpenAI: see the round trip in <a href="/tools">Tool calling</a>.
         </li>
         <li>
           Send SubsRelay’s headers with <code>extra_headers</code>, for example{' '}
           <code>{'extra_headers={"X-Agid-New-Session": "true"}'}</code> to start a fresh conversation. See{' '}
-          <a href="/docs/sessions">Sessions</a>.
+          <a href="/sessions">Sessions</a>.
         </li>
         <li>
           The library retries some errors on its own. A <code>429</code> from SubsRelay comes with{' '}
@@ -141,12 +141,12 @@ for await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.
       <Code lang="js" code={`for await (const m of client.models.list()) console.log(m.id)`} />
       <Next>
         <li>
-          Tool calling works as with OpenAI: see the round trip in <a href="/docs/tools">Tool calling</a>.
+          Tool calling works as with OpenAI: see the round trip in <a href="/tools">Tool calling</a>.
         </li>
         <li>
           Send SubsRelay’s headers as request options, for example{' '}
           <code>{"{ headers: { 'X-Agid-New-Session': 'true' } }"}</code> as the second argument of{' '}
-          <code>create</code>. See <a href="/docs/sessions">Sessions</a>.
+          <code>create</code>. See <a href="/sessions">Sessions</a>.
         </li>
         <li>
           Call SubsRelay from a server or script, not from a browser page: it sends no CORS headers, and the
@@ -206,7 +206,7 @@ for await (const part of result.textStream) process.stdout.write(part)`}
         </li>
         <li>
           AI SDK tools work: SubsRelay passes them to the model and returns its tool calls. See{' '}
-          <a href="/docs/tools">Tool calling</a>.
+          <a href="/tools">Tool calling</a>.
         </li>
       </Next>
     </>
@@ -244,7 +244,7 @@ for chunk in llm.stream("Count to five."):
       <Next>
         <li>
           <code>llm.bind_tools([...])</code> works: SubsRelay passes the tools to the model. See{' '}
-          <a href="/docs/tools">Tool calling</a>.
+          <a href="/tools">Tool calling</a>.
         </li>
         <li>
           Leave <code>use_responses_api</code> off: SubsRelay speaks Chat Completions only.
@@ -282,7 +282,7 @@ console.log(reply.content)`}
       <Next>
         <li>
           <code>llm.bindTools([...])</code> works: SubsRelay passes the tools to the model. See{' '}
-          <a href="/docs/tools">Tool calling</a>.
+          <a href="/tools">Tool calling</a>.
         </li>
       </Next>
     </>
@@ -428,8 +428,7 @@ print(result.output)`}
         </li>
         <li>
           Agent tools and structured output work; SubsRelay passes tools and <code>response_format</code>{' '}
-          through. See <a href="/docs/tools">Tool calling</a> and <a href="/docs/models#params">Parameters</a>
-          .
+          through. See <a href="/tools">Tool calling</a> and <a href="/models#params">Parameters</a>.
         </li>
       </Next>
     </>

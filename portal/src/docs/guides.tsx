@@ -1,6 +1,7 @@
 // Build with the API: models and runs, sessions, tool calling, keys and profiles, reaching SubsRelay
 // from elsewhere, the API reference and errors.
 import { cloudOpen } from '../shared'
+import { web } from '../ui'
 import { base } from './getstarted'
 import { NetworkMap, RequestPath } from './Diagram'
 import { Callout, Code, CodeTabs, H2, Settings, Shot, Step, Steps, Terminal } from './kit'
@@ -79,7 +80,7 @@ export function Models() {
       </table>
       <p>
         Both kinds take your app’s own function <code>tools</code>. When a request to an agent carries tools,
-        the agent’s built-in tools are switched off for that run. See <a href="/docs/tools">Tool calling</a>.
+        the agent’s built-in tools are switched off for that run. See <a href="/tools">Tool calling</a>.
       </p>
       <H2 id="folders">Run folders</H2>
       <p>
@@ -121,7 +122,7 @@ export function Models() {
       <H2 id="limits">Limits and time</H2>
       <p>
         Each run counts against the key’s limits: runs at once, runs an hour, and a time limit per run (10
-        minutes under <code>readonly</code>). See <a href="/docs/keys#limits">Keys and profiles</a>. Your
+        minutes under <code>readonly</code>). See <a href="/keys#limits">Keys and profiles</a>. Your
         provider’s own plan limits apply too.
       </p>
     </>
@@ -613,7 +614,7 @@ tls_key = "/path/to/key.pem"`}
       </p>
       {!cloudOpen && (
         <div className="actions">
-          <a className="button dark" href="/waitlist">
+          <a className="button dark" href={web('/waitlist')}>
             Join the waitlist
           </a>
         </div>
@@ -716,7 +717,7 @@ export function ApiReference() {
               <code>tools</code>, <code>tool_choice</code>
             </td>
             <td>
-              Function tools for every model. See <a href="/docs/tools">Tool calling</a>.
+              Function tools for every model. See <a href="/tools">Tool calling</a>.
             </td>
           </tr>
           <tr>
@@ -724,8 +725,7 @@ export function ApiReference() {
               <code>response_format</code>
             </td>
             <td>
-              <code>json_schema</code> for structured output. See <a href="/docs/models#params">Parameters</a>
-              .
+              <code>json_schema</code> for structured output. See <a href="/models#params">Parameters</a>.
             </td>
           </tr>
           <tr>
@@ -788,7 +788,7 @@ export function ApiReference() {
 }`}
       />
       <p>
-        <a href="/docs/troubleshooting">Troubleshooting</a> lists every status and what to do.
+        <a href="/troubleshooting">Troubleshooting</a> lists every status and what to do.
       </p>
     </>
   )
@@ -905,11 +905,11 @@ export function Troubleshooting() {
         </li>
         <li>
           An app in Docker or on another computer needs another address. See{' '}
-          <a href="/docs/network">Reach SubsRelay</a>.
+          <a href="/network">Reach SubsRelay</a>.
         </li>
         <li>
           The base URL ends in <code>/v1</code>. Some apps add <code>/chat/completions</code> themselves;
-          others want the full path. Each <a href="/docs/integrations">integration guide</a> says which.
+          others want the full path. Each <a href="/integrations">integration guide</a> says which.
         </li>
         <li>
           Apps that call a model from their own servers, such as Cursor or n8n Cloud, can’t reach your

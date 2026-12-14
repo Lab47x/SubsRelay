@@ -36,7 +36,7 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
   // The welcome email points at the install guide; machine notices at the machine list.
   const next =
     kind === 'welcome'
-      ? { text: 'Install the SubsRelay app', url: portal.replace('://portal.', '://') + '/install' }
+      ? { text: 'Install the SubsRelay app', url: portal.replace('://portal.', '://docs.') + '/install' }
       : security
         ? { text: 'Review machines', url: portal + '/machines' }
         : null

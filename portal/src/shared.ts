@@ -1,4 +1,4 @@
-import { docs, docPaths, type DocPath } from './docs/registry'
+import { docs, type DocPath } from './docs/registry'
 export const plans = {
   free: {
     name: 'Free',
@@ -103,18 +103,21 @@ const siteDescriptions: Record<keyof typeof site, string> = {
   '/waitlist': 'Join the waitlist to hear when SubsRelay Cloud and Business open.',
   '/faq': 'Answers about subscriptions, API keys, Cloud, the Free plan and limits.',
 }
-// Every public page: the site's own and the documentation's (docs/registry.ts).
-export type PagePath = keyof typeof site | DocPath
-export const pages = {
-  ...site,
-  ...(Object.fromEntries(docPaths.map((p) => [p, docs[p].title])) as Record<DocPath, string>),
-}
-export const descriptions: Record<PagePath, string> = {
-  ...siteDescriptions,
-  ...(Object.fromEntries(docPaths.map((p) => [p, docs[p].description])) as Record<DocPath, string>),
-}
+// The site's own pages. The documentation has a host of its own, with its pages in docs/registry.ts.
+export type PagePath = keyof typeof site
+export const pages: Record<PagePath, string> = site
+export const descriptions = siteDescriptions
 export const pageTitle = (path: PagePath) =>
   path === '/' ? 'SubsRelay — ' + pages[path] : pages[path] + ' · SubsRelay'
+export const docTitle = (path: DocPath) =>
+  path === '/' ? 'SubsRelay documentation' : docs[path].title + ' · SubsRelay docs'
+// The addresses the site used for the docs before they moved: /docs/<page>, and /install, which the
+// welcome email linked. Returns the page's path on the docs host, or null for other paths.
+export function movedDoc(path: string) {
+  if (path === '/install') return path
+  if (path === '/docs' || path.startsWith('/docs/')) return path.slice('/docs'.length) || '/'
+  return null
+}
 export const notFoundTitle = 'Page not found · SubsRelay'
 export const portalTitle = 'Customer portal · SubsRelay'
 export const accountPaths = [
@@ -130,4 +133,8 @@ export const accountPaths = [
   '/recover',
 ]
 export const isPage = (p: string): p is PagePath => Object.hasOwn(pages, p)
-export const sites = { web: 'https://subsrelay.com', portal: 'https://portal.subsrelay.com' }
+export const sites = {
+  web: 'https://subsrelay.com',
+  portal: 'https://portal.subsrelay.com',
+  docs: 'https://docs.subsrelay.com',
+}

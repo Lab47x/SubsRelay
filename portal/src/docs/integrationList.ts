@@ -212,4 +212,4 @@ export const integrations = [
   },
 ] as const satisfies readonly Integration[]
 export type IntegrationSlug = (typeof integrations)[number]['slug']
-export const integrationPath = (slug: IntegrationSlug) => `/docs/integrations/${slug}` as const
+export const integrationPath = (slug: IntegrationSlug) => `/integrations/${slug}` as const

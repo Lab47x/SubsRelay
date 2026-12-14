@@ -3,7 +3,7 @@ import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { GithubMark, GoogleMark } from './Flow'
 import { request, preview, type Input } from './client'
 import { nameError, planNames, type Plan, type Provider } from './shared'
-import { Alert, Brand, clearSignedIn, web } from './ui'
+import { Alert, Brand, clearSignedIn, docUrl, web } from './ui'
 
 export function useAction() {
   const [busy, setBusy] = useState(false),
@@ -77,7 +77,7 @@ export function Gate({
         <div className="gate-foot">
           <a href={web('/terms')}>Terms of use</a>
           <a href={web('/privacy')}>Privacy policy</a>
-          <a href={web('/docs')}>Documentation</a>
+          <a href={docUrl()}>Documentation</a>
         </div>
       </main>
     </>

@@ -1,4 +1,10 @@
 export type Input = Record<string, unknown>
+// Sign-in errors come from better-auth by code; these say the same in the portal's words.
+const messages: Record<string, string> = {
+  EMAIL_NOT_VERIFIED: 'Verify your email first. We’ve sent you a new verification link.',
+  INVALID_EMAIL_OR_PASSWORD: 'That email and password don’t match. Try again or reset your password.',
+  INVALID_TOKEN: 'This link has expired. Request a new one.',
+}
 export async function request<T = unknown>(path: string, body?: Input): Promise<T> {
   if (import.meta.env?.DEV && import.meta.env?.VITE_LIVE_API !== 'true') {
     return (await import('./demo')).demo(path, body) as Promise<T>
@@ -11,7 +17,7 @@ export async function request<T = unknown>(path: string, body?: Input): Promise<
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null)
-    throw Error(data?.message || 'The service is unavailable. Please try again.')
+    throw Error(messages[data?.code] || data?.message || 'The service is unavailable. Please try again.')
   return data as T
 }
 export const preview = import.meta.env?.DEV && import.meta.env?.VITE_LIVE_API !== 'true'

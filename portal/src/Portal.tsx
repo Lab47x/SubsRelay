@@ -21,6 +21,7 @@ import {
   planNames,
   hasCloud,
   cloudOpen,
+  platformName,
   type Account,
   type Machine,
   type State,
@@ -92,6 +93,11 @@ export function Portal({ path }: { path: string }) {
   useEffect(() => {
     if (path !== '/recover') void refresh()
   }, [refresh, path])
+  // Signed-in pages name themselves in the tab; screens drawn by Gate do the same for theirs.
+  useEffect(() => {
+    const route = routes.find(([p]) => p === path)
+    if (state?.stage === 'active' && route) document.title = route[1] + ' · SubsRelay'
+  }, [state?.stage, path])
   useEffect(() => {
     if (state?.stage !== 'active') return
     if (['/sign-in', '/sign-up'].includes(path)) location.replace(destination(path))
@@ -100,8 +106,30 @@ export function Portal({ path }: { path: string }) {
     }, 30000)
     return () => clearInterval(id)
   }, [state?.stage, path, refresh])
+  const signOut = () =>
+    action.run(async () => {
+      await request('/auth/sign-out', {})
+      clearSignedIn()
+      location.assign('/sign-in')
+    })
   if (path === '/recover') return <Recover />
   if (path === '/reset' || path === '/forgot' || state?.stage === 'guest') return <Entry path={path} />
+  if (state?.stage === 'locked')
+    return (
+      <Gate
+        title="Account locked"
+        description="Someone used the “This wasn’t me” link in this account’s welcome email, so we locked the account and blocked its machines. If the account is yours, email support from its address to get it back."
+      >
+        <div className="stack">
+          <a className="button" href="mailto:support@subsrelay.com">
+            Email support@subsrelay.com
+          </a>
+          <button type="button" className="inline-link" disabled={action.busy} onClick={signOut}>
+            Sign out
+          </button>
+        </div>
+      </Gate>
+    )
   if (!state || error)
     return (
       <Gate title={error ? 'Portal unavailable' : 'Opening your portal…'}>
@@ -110,6 +138,9 @@ export function Portal({ path }: { path: string }) {
             <Alert error={error} />
             <button className="button" onClick={refresh}>
               Try again
+            </button>
+            <button type="button" className="inline-link" disabled={action.busy} onClick={signOut}>
+              Sign out
             </button>
           </div>
         )}
@@ -129,6 +160,9 @@ export function Portal({ path }: { path: string }) {
     )
   return (
     <div className="portal">
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
       <header>
         <div className="wrap">
           <Brand />
@@ -142,13 +176,7 @@ export function Portal({ path }: { path: string }) {
             title="Sign out"
             aria-label="Sign out"
             disabled={action.busy}
-            onClick={() =>
-              action.run(async () => {
-                await request('/auth/sign-out', {})
-                clearSignedIn()
-                location.assign('/sign-in')
-              })
-            }
+            onClick={signOut}
           >
             <LogOut size={18} />
           </button>
@@ -168,7 +196,7 @@ export function Portal({ path }: { path: string }) {
             Documentation <ArrowUpRight size={15} />
           </a>
         </aside>
-        <main>
+        <main id="main">
           {preview && (
             <div className="preview-note">
               Local demo · Changes stay in this browser. No payments or email.
@@ -231,7 +259,7 @@ function Device({ a }: Props) {
                 <Monitor />
                 <strong>{device.name}</strong>
                 <small>
-                  {device.platform} · {a.handle}
+                  {platformName(device.platform)} · {a.handle}
                 </small>
                 <code>{device.code}</code>
               </div>
@@ -242,7 +270,7 @@ function Device({ a }: Props) {
           <button className="button primary" disabled={action.busy || !device}>
             <Check size={17} /> Link this machine
           </button>
-          <a href="/machines" className="inline-link">
+          <a href="/machines" className="button">
             Cancel
           </a>
         </form>
@@ -274,7 +302,7 @@ function Machines({ a, refresh }: Props) {
             onClick={() =>
               action.run(async () => {
                 await refresh()
-                action.setNotice('Machine status refreshed.')
+                action.setNotice('Machine list refreshed. Each machine checks in every few hours.')
               })
             }
           >
@@ -316,7 +344,7 @@ function Machines({ a, refresh }: Props) {
                   </span>
                   <div>
                     <h3>{m.name}</h3>
-                    <small>{m.platform}</small>
+                    <small>{platformName(m.platform)}</small>
                   </div>
                 </div>
                 <div className="last">
@@ -376,11 +404,14 @@ function Machines({ a, refresh }: Props) {
             <p>
               {cloudOpen
                 ? 'Get an encrypted Cloud address without opening ports.'
-                : 'Coming soon: an encrypted Cloud address without opening ports.'}
+                : a.waiting
+                  ? 'You’re on the waitlist for an encrypted Cloud address. We’ll email you when it opens.'
+                  : 'Coming soon: an encrypted Cloud address without opening ports.'}
             </p>
           </div>
           <a className="button small" href="/cloud">
-            {cloudOpen ? 'Cloud access' : 'Join the waitlist'} <ArrowRight size={16} />
+            {cloudOpen ? 'Cloud access' : a.waiting ? 'About Cloud' : 'Join the waitlist'}{' '}
+            <ArrowRight size={16} />
           </a>
         </div>
       )}
@@ -433,8 +464,8 @@ function Machines({ a, refresh }: Props) {
               {modal.kind === 'remove' ? (
                 <p>
                   Remove <strong>{target?.name}</strong> from your account? Its machine token will be revoked
-                  {target?.cloud ? ' and its Cloud address will stop working' : ''}. To reconnect, approve it
-                  again.
+                  {target?.cloud ? ' and its Cloud address will stop working' : ''}. To reconnect it later,
+                  run <code>agid link</code> on that machine and approve it again.
                 </p>
               ) : (
                 <>
@@ -513,7 +544,7 @@ function Billing({ a }: Props) {
           </button>
         )}
       </div>
-      <h2>Change plan</h2>
+      <h2>{cloudOpen ? 'Change plan' : 'Plans'}</h2>
       {cloudOpen && <p>Prices below are placeholders. Confirm the final amount on Stripe before paying.</p>}
       {action.alerts}
       <div className="options">
@@ -559,9 +590,13 @@ function Billing({ a }: Props) {
                 </label>
               )}
               {soon ? (
-                <a className="button" href="/cloud">
-                  Join the waitlist
-                </a>
+                a.waiting ? (
+                  <span className="badge">On the waitlist</span>
+                ) : (
+                  <a className="button" href="/cloud">
+                    Join the waitlist
+                  </a>
+                )
               ) : limited && !current ? (
                 <a className="button" href="/cloud">
                   Get beta access
@@ -680,7 +715,7 @@ function CloudAccess({ a, refresh }: Props) {
         {action.alerts}
       </div>
       <p>
-        <a href={web('/docs#cloud')}>Read the Cloud setup guide</a>
+        <a href={web('/docs#cloud')}>{cloudOpen ? 'Read the Cloud setup guide' : 'About Cloud'}</a>
       </p>
     </div>
   )
@@ -705,7 +740,7 @@ function Security({ a, refresh }: Props) {
       <div className="panel stack">
         <div className="row">
           <h3>Authenticator app</h3>
-          <span className="badge">{a.mfa ? 'Enabled' : 'Off'}</span>
+          <span className="badge">{a.mfa ? 'On' : 'Off'}</span>
         </div>
         <p>
           Require a code at sign-in and a fresh code when you link or remove a machine or change its Cloud
@@ -756,6 +791,7 @@ function Security({ a, refresh }: Props) {
             </button>
             <button
               type="button"
+              className="button"
               onClick={() => {
                 setDisable(false)
                 setSecret('')

@@ -117,8 +117,9 @@ app.all('/api/*', async (c) => {
     }
     if (path === '/recover') {
       await limit(sql, 'recovery:' + ip, 20)
-      await recover(sql, z.string().length(43).parse(data.token))
-      return c.json({ ok: true })
+      const token = z.string().length(43).safeParse(data.token)
+      if (!token.success) reject('This link has expired or has already been used.', 400)
+      return c.json({ ok: true, ...(await recover(sql, token.data)) })
     }
     const login = await auth(env, sql).api.getSession({ headers: req.headers })
     if (!login || !login.user.emailVerified) {

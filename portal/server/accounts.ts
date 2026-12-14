@@ -4,11 +4,15 @@ import { type Account, cloudOpen, hasCloud, nameError, suffix } from '../src/sha
 import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
 import { verifyOtp, verified } from './auth'
 
-export async function profile(sql: DB, id: Identity, lock = false) {
+async function find(sql: DB, id: Identity, lock = false) {
   const [p] = lock
     ? await sql<Profile[]>`select * from profiles where user_id=${id.id} for update`
     : await sql<Profile[]>`select * from profiles where user_id=${id.id}`
-  if (p?.locked_at) reject('This account is locked. Contact support@subsrelay.com for recovery.', 403)
+  return p
+}
+export async function profile(sql: DB, id: Identity, lock = false) {
+  const p = await find(sql, id, lock)
+  if (p?.locked_at) reject('This account is locked. Email support@subsrelay.com to restore it.', 403)
   return p
 }
 export async function createProfile(sql: Sql, user: Identity, name: string) {
@@ -31,7 +35,9 @@ export async function createProfile(sql: Sql, user: Identity, name: string) {
   reject('Please choose a different name.', 409)
 }
 export async function sessionState(sql: DB, env: Env, id: Identity) {
-  const p = await profile(sql, id)
+  const p = await find(sql, id)
+  // A locked account can still sign in, so the portal can say it is locked and offer to sign out.
+  if (p?.locked_at) return { stage: 'locked' }
   if (!p) {
     const [user] =
       await sql`select u.name from "user" u join account a on a."userId"=u.id where u.id=${id.id} and a."providerId"='credential'`
@@ -90,7 +96,11 @@ export async function redeem(sql: DB, id: Identity, invite: string) {
 export async function device(sql: DB, env: Env, p: Profile, action: string, data: Record<string, unknown>) {
   const id = p.user_id
   if (action === '/device/preview' || action === '/device/approve') {
-    const ticket = z.string().min(32).max(128).parse(data.ticket)
+    // A cut-off or mistyped link is the same to the person as an expired one.
+    const parsed = z.string().min(32).max(128).safeParse(data.ticket)
+    if (!parsed.success)
+      reject('Link expired or already approved. Start linking again from the SubsRelay app.', 409)
+    const ticket = parsed.data
     const [t] = await sql`select id,name,platform,display_code from relay.link_tickets t
       where ticket_hash=${await hash(ticket)} and expires_at>now() and consumed_at is null
       and not exists(select 1 from commands c where c.ticket=t.id)`

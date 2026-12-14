@@ -56,6 +56,9 @@ test('transactional HTML escapes names and keeps all security links on the porta
     assert.match(mail.text, /This wasn’t me/)
     assert.ok(!mail.html.includes('href="bad"') && !mail.text.includes(env.CLOUD_DOMAIN))
   }
+  // Every subject names SubsRelay, like the sender.
+  for (const kind of ['verify', 'reset', 'welcome', 'linked', 'moved'] as const)
+    assert.match(template(kind, 'https://example.com').subject, /SubsRelay/)
 })
 test('email goes through Cloudflare only when Resend is unreachable or refuses to send', async (t) => {
   const sent: unknown[] = []

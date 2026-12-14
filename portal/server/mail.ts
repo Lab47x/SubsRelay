@@ -7,10 +7,10 @@ const color = tokens.light
 
 const subjects = {
   verify: 'Verify your SubsRelay email',
-  reset: 'Reset your password',
+  reset: 'Reset your SubsRelay password',
   welcome: 'Welcome to SubsRelay',
-  linked: 'New machine linked',
-  moved: 'Cloud address moved',
+  linked: 'New machine linked to your SubsRelay account',
+  moved: 'Your SubsRelay Cloud address moved',
 }
 type Kind = keyof typeof subjects
 function escape(text: string) {
@@ -26,16 +26,23 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
     verify: 'Confirm your email address to finish creating your SubsRelay account.',
     reset: 'Use this link to choose a new password. If you didn’t request a reset, ignore this email.',
     welcome:
-      'Your account is ready. Install the SubsRelay app on your computer to link your first machine. If someone else signed you up, the security link below locks the account and revokes all linked machines.',
-    linked: `${name} has been linked to your account. If this was unexpected, use the security link to unlink it immediately.`,
-    moved: `Your Cloud address is now assigned to ${name}. If this was unexpected, use the security link to unlink it immediately.`,
+      'Your account is ready. Install the SubsRelay app on your computer to link your first machine. If someone else signed you up, the security link below locks the account and blocks all of its machines. Only support can unlock it.',
+    linked: `${name} has been linked to your account. If this was unexpected, use the security link to remove it at once.`,
+    moved: `Your Cloud address is now assigned to ${name}. If this was unexpected, use the security link to remove that machine at once.`,
   }[kind]
   const security = kind !== 'verify' && kind !== 'reset'
   const label = kind === 'verify' ? 'Verify my email' : kind === 'reset' ? 'Reset password' : 'This wasn’t me'
   const extra = security ? ' The security link expires in 24 hours and signs out all sessions.' : ''
+  // The welcome email points at the install guide; machine notices at the machine list.
+  const next =
+    kind === 'welcome'
+      ? { text: 'Install the SubsRelay app', url: portal.replace('://portal.', '://') + '/install' }
+      : security
+        ? { text: 'Review machines', url: portal + '/machines' }
+        : null
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:${color.paper};color:${color.ink};font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
     <strong style="color:${color.action};font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${subject}</h1>
-    <p>${escape(detail + extra)}</p>${security ? '<p><a href="' + escape(portal) + '/machines">Review machines</a></p>' : ''}
+    <p>${escape(detail + extra)}</p>${next ? '<p><a href="' + escape(next.url) + '">' + next.text + '</a></p>' : ''}
     <p style="margin:28px 0"><a style="background:${color.ink};color:white;text-decoration:none;padding:14px 20px;border-radius:9px" href="${escape(url)}">${label}</a></p>
     <p style="font-size:13px;color:${color.quiet}">SubsRelay account notifications</p></div></body></html>`
   return {
@@ -47,9 +54,9 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
       detail +
       extra +
       '\n\n' +
-      (security ? portal + '/machines\n\n' : '') +
+      (next ? next.text + ': ' + next.url + '\n\n' : '') +
       label +
-      '\n' +
+      ': ' +
       url,
   }
 }
@@ -170,9 +177,10 @@ export async function sendNow(
   await queueReceipts(sql, user)
   await sendDue(sql, env, user)
 }
-export async function recover(sql: Sql, token: string) {
+// Applies a security link. A welcome email's link locks the whole account; a machine's removes it.
+export async function recover(sql: Sql, token: string): Promise<{ locked: boolean }> {
   const digest = await hash(token)
-  await sql.begin(async (tx) => {
+  return await sql.begin(async (tx) => {
     const [row] = await tx`update mail_queue set consumed_at=now() where token_hash=${digest}
       and consumed_at is null and expires_at>now() returning user_id,machine_id`
     if (!row) reject('This link has expired or has already been used.', 400)
@@ -184,5 +192,6 @@ export async function recover(sql: Sql, token: string) {
       and (${mid}::uuid is null or machine_id=${mid} or source_id=${mid} or kind='approve')
       and not exists (select 1 from relay.receipts r where r.command_id=commands.id)`
     await tx`insert into commands(user_id,kind,machine_id) values(${id},${mid ? 'remove' : 'revoke_all'},${mid})`
+    return { locked: !mid }
   })
 }

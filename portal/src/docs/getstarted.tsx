@@ -16,12 +16,13 @@ import {
   Wrench,
 } from 'lucide-react'
 import { Installer, portal } from '../ui'
+import { integrations } from './integrationList'
 import { Architecture } from './Diagram'
 import { Callout, Card, Cards, Code, CodeTabs, H2, Settings, Step, Steps, Terminal, type Tab } from './kit'
 
 export const base = 'http://127.0.0.1:8787/v1'
 
-const setKey: Tab[] = [
+export const setKey: Tab[] = [
   { label: 'macOS / Linux', lang: 'sh', code: 'export SUBSRELAY_API_KEY="agid_sk_..."' },
   { label: 'Windows', lang: 'powershell', code: '$env:SUBSRELAY_API_KEY = "agid_sk_..."' },
 ]
@@ -120,7 +121,7 @@ export function Overview() {
           Connect the app to your free SubsRelay account.
         </Card>
         <Card href="/docs/integrations" title="Integrations" icon={<Boxes />}>
-          Set up n8n, coding agents, scripts and local models.
+          Guides for {integrations.length} apps and libraries, from n8n and Cline to LangChain.
         </Card>
       </Cards>
       <H2 id="essentials">The essentials</H2>
@@ -320,11 +321,14 @@ export function Quickstart() {
             Step-by-step guides:
           </p>
           <Cards>
-            <Card href="/docs/integrations#n8n" title="n8n" />
-            <Card href="/docs/integrations#agents" title="Coding agents" />
-            <Card href="/docs/integrations#scripts" title="Scripts" />
-            <Card href="/docs/integrations#local" title="Local models" />
+            <Card href="/docs/integrations/n8n" title="n8n" />
+            <Card href="/docs/integrations/cline" title="Cline" />
+            <Card href="/docs/integrations/open-webui" title="Open WebUI" />
+            <Card href="/docs/integrations/openai-python" title="OpenAI Python" />
           </Cards>
+          <p>
+            <a href="/docs/integrations">All {integrations.length} integrations</a>
+          </p>
         </Step>
       </Steps>
     </>
@@ -332,9 +336,8 @@ export function Quickstart() {
 }
 
 // The Compose file for Docker readers: the image release.yml publishes, with the same settings as the
-// repository's docker-compose.yml.
-export const compose = `services:
-  agenticid:
+// repository's docker-compose.yml. A guide can add its app's service and that service's volume.
+const agidService = `  agenticid:
     image: ghcr.io/lab47x/agenticid:latest
     restart: unless-stopped
     ports:
@@ -343,10 +346,10 @@ export const compose = `services:
       - agid-data:/data # settings, keys, usage log, CLI installs and sign-ins
       - ./projects:/workspaces # folders the agents may work in
     extra_hosts:
-      - 'host.docker.internal:host-gateway' # Ollama or LM Studio on the host
-
-volumes:
-  agid-data:`
+      - 'host.docker.internal:host-gateway' # Ollama or LM Studio on the host`
+export const composeFile = (app?: { service: string; volume: string }) =>
+  `services:\n${agidService}${app ? '\n' + app.service : ''}\n\nvolumes:\n  agid-data:` +
+  (app ? `\n  ${app.volume}:` : '')
 
 export function Install() {
   return (
@@ -408,7 +411,7 @@ export function Install() {
         Save this as <code>docker-compose.yml</code> in a new folder. It runs SubsRelay’s image and keeps
         everything it needs in a volume:
       </p>
-      <Code lang="yaml" title="docker-compose.yml" code={compose} />
+      <Code lang="yaml" title="docker-compose.yml" code={composeFile()} />
       <p>
         Start it, then run setup inside the container. Setup installs Claude Code and Codex into the volume,
         signs them in and links the container to your account. Restart once it’s done:

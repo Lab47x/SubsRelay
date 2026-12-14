@@ -18,7 +18,7 @@
     "FREE_RUNS": "500",
     "MAIL_FROM": "SubsRelay <accounts@subsrelay.com>",
   },
-  "triggers": { "crons": ["* * * * *"] },
+  "triggers": { "crons": ["0 * * * *"] },
   // agid's installers and release archives, uploaded by .github/workflows/release.yml.
   "r2_buckets": [{ "binding": "DOWNLOADS", "bucket_name": "subsrelay-downloads" }],
   // Cloudflare Email Service, used only when Resend cannot send. Keep the sender equal to MAIL_FROM's address.

@@ -15,7 +15,7 @@ What runs where:
 | Email | Resend, with Cloudflare Email Service as failover | from `accounts@subsrelay.com` |
 | Payments | Stripe hosted Checkout and Customer Portal | |
 
-Expected running cost at launch is about $57 a month: Workers Paid $5, Neon Launch about $20, Resend Pro $20, server about $12. Stripe takes about 7% of each payment.
+Expected running cost at launch is about $19 a month: Workers Paid $5, the server about $12 and Neon about $2, with Resend on its free plan. The database sleeps whenever nobody is using it, because the portal and the machine service only wake it for real work and once an hour (see step 2). Resend Pro adds $20 once signups pass about 30 a day (step 5). Stripe takes about 7% of each payment.
 
 ## 0. Decisions first (owner)
 
@@ -30,7 +30,7 @@ These change what gets deployed, so settle them before step 1:
 ## 1. Cloudflare account and domain (owner)
 
 1. Add `subsrelay.com` to Cloudflare, or confirm it is there, with Cloudflare's nameservers active.
-2. Buy **Workers Paid** ($5 a month). It is needed for the minute cron, Email Service and the Worker's size.
+2. Buy **Workers Paid** ($5 a month). Email Service needs it to send to any address, and password sign-in needs more CPU time than the free plan allows.
 3. Create the downloads bucket. From `portal/`:
    ```sh
    npx wrangler login
@@ -45,7 +45,11 @@ These change what gets deployed, so settle them before step 1:
 
 ## 2. Neon database (owner, then commands)
 
-1. **(owner)** Create a Neon project close to most users (for example AWS Frankfurt or US East). Move it to the **Launch** plan before the first real user. On Free, compute stops for the rest of the month after 100 CU-hours, about day 17 here, because the portal's minute cron and the machine service keep it awake.
+1. **(owner)** Create a Neon project close to most users (for example AWS Frankfurt or US East), on the **Launch** plan. Launch has no monthly minimum and bills compute only while the database is awake, so at launch it costs about $2 a month. Keep scale to zero on (suspend after 5 minutes).
+   - The database wakes once an hour at :00, when the portal's cron and the machine service's sweep run together: about 15 CU-hours a month.
+   - Each linked machine wakes it for up to four check-ins a day: at most about 2.5 CU-hours a month each, at $0.106 per CU-hour.
+   - Sign-ups, portal visits and links wake it too, only while people use them.
+   - Avoid Free for real users: it stops the database for the rest of the month after 100 CU-hours, which takes the portal and check-ins down. With about 30 linked machines that could happen before the month ends.
 2. In the Neon SQL editor, as the project owner, create the two runtime roles. Use different long random passwords, each at least 12 characters with a mix of character types:
    ```sql
    create role portal_runtime with login password '…';
@@ -110,7 +114,8 @@ To rotate the key later:
 
 1. Create the Resend account, add `subsrelay.com`, and add the DNS records it lists in Cloudflare. Wait until the domain shows as verified.
 2. Create an API key with sending access only.
-3. Stay on Free (100 emails a day) for an invite-only beta. Move to **Pro** ($20 a month) before announcing: each signup sends about three emails.
+3. Start on **Free**: 3,000 emails a month, at most 100 a day. Each signup sends about three emails, so Free covers about 30 signups a day. Past that, Resend refuses the rest of the day's emails and the portal sends them through Cloudflare Email Service instead (step 1), which Workers Paid includes up to 3,000 a month. Nobody misses an email.
+   Move to **Pro** ($20 a month, 50,000 emails) when signups pass about 30 a day, or when the Worker logs show "Resend could not send (429)" on most days. Upgrading needs no change here.
 4. Turn off click and open tracking: the security links in the emails must reach the portal unchanged.
 
 **Check:** the domain is verified in Resend.
@@ -205,7 +210,7 @@ On a computer that has never run agid:
   - the Worker: `npx wrangler tail` or the dashboard's Workers Logs. "Resend could not send" means the Cloudflare fallback sent that email.
   - the machine service: `journalctl -u machine-service`.
 - **Backups:** Neon Launch keeps 7 days of history for point-in-time restore. Copy `/etc/subsrelay/machine-service.env` and the signing key to your password manager. A new server needs only them and the binary.
-- **Watch for:** failed receipts (`select * from relay.receipts where not successful order by finished_at desc`), old unsent email (`select count(*) from mail_queue where sent_at is null and next_attempt < now() - interval '1 hour'`), and the Neon compute hours.
+- **Watch for:** failed receipts (`select * from relay.receipts where not successful order by finished_at desc`), old unsent email (`select count(*) from mail_queue where sent_at is null and next_attempt < now() - interval '2 hours'`), and the Neon compute hours. Email normally goes out the moment it is created; the hourly cron only retries what failed.
 - **Updates:**
   - agid: push a new tag.
   - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because Free runs offline and unlimited plans have 30 days.

@@ -31,6 +31,8 @@ const (
 	CheckinEvery = 6 * time.Hour
 	// OnlineFor is how long after a Check-in the portal shows a Machine as online.
 	OnlineFor = CheckinEvery + time.Hour
+	// SweepEvery is how often Run applies leftover commands and tidies.
+	SweepEvery = time.Hour
 	// MaxOpenLinks bounds unexpired link tickets, so a flood of link requests cannot fill the database.
 	MaxOpenLinks = 10000
 )
@@ -58,10 +60,15 @@ func New(db *pgxpool.Pool, key ed25519.PrivateKey, portalOrigin string, freeRuns
 	}
 }
 
-// Run applies ready commands and keeps Machine summaries current until ctx ends.
+// Run sweeps at once and then at the start of every period of every on the clock, such as each
+// hour at :00, until ctx ends. A sweep applies whatever ready commands nobody asked for sooner and
+// keeps Machine summaries current.
+//
+// The service touches the database only when agid calls it and at these sweeps, so a serverless
+// database can sleep in between. A link the Owner approves is applied when agid next polls for it;
+// a removal is refused from the moment the portal writes it and deleted at the next sweep. The
+// portal's hourly cron runs at :00 too, so the two wake the database together.
 func (s *Service) Run(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
 	for {
 		if n, err := s.ApplyCommands(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("applying commands", "err", err)
@@ -71,8 +78,11 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 		if err := s.Tidy(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("tidying", "err", err)
 		}
+		now := time.Now()
+		t := time.NewTimer(now.Truncate(every).Add(every).Sub(now))
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return
 		case <-t.C:
 		}

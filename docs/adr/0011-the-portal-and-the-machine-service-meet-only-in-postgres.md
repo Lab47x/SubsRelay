@@ -9,7 +9,7 @@ The **Portal** (TypeScript on Cloudflare Workers) and the machine service (Go, b
 
 ## Consequences
 
-- The machine service polls `ready_commands`, or listens on a direct, unpooled connection, so a link or a move lands within that interval rather than at the instant the Owner clicks.
+- Neither side can tell the other that something changed. The machine service applies an approved link when agid next polls for it (every 3 seconds while linking) and everything else at an hourly sweep, so a serverless Postgres can sleep in between; the Portal likewise sends email as it queues it and retries hourly. A removal still takes effect at once, through `revoked_access` below. When Cloud launches, moves need a quicker path than the hourly sweep, such as the Relay applying them when the target Machine connects.
 - Denials come first: before it honours a Machine token or applies any other command, the machine service checks `revoked_access`, which takes effect the moment the Portal records a removal.
 - Safety rules are checked twice, by the Portal when it records a command and by the machine service when it applies it. An Address moves only to a Machine linked at least an hour, and moves at once when it does; reusing an Address on a different Machine counts as a move; the first assignment of a never-used Address has no wait.
 - A schema change touches both sides, so it lands in one pull request with tests for both.

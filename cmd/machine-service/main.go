@@ -101,7 +101,7 @@ func serve() error {
 	key := ed25519.NewKeyFromSeed(seed)
 	svc := machines.New(pool, key, portal, freeRuns)
 	svc.ClientIPHeader = env("CLIENT_IP_HEADER", "")
-	go svc.Run(ctx, 2*time.Second)
+	go svc.Run(ctx, machines.SweepEvery)
 
 	srv := &http.Server{
 		Addr:              env("LISTEN", ":8080"),

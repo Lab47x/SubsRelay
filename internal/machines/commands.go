@@ -21,26 +21,40 @@ type command struct {
 // Each runs in its own transaction under the Account's lock, rechecks that it is still ready and
 // ends with a receipt, so two copies of the service never apply a command twice.
 func (s *Service) ApplyCommands(ctx context.Context) (int, error) {
-	rows, err := s.DB.Query(ctx, `select id::text, user_id, kind, machine_id::text, ticket::text
-		from ready_commands order by created_at limit 100`)
-	if err != nil {
-		return 0, err
-	}
-	cmds, err := pgx.CollectRows(rows, pgx.RowToStructByPos[command])
-	if err != nil {
-		return 0, err
-	}
+	return s.applyReady(ctx, "")
+}
+
+// applyBatch is how many ready commands applyReady reads at a time.
+const applyBatch = 100
+
+// applyReady applies the ready commands of one Account, or of every Account when userID is empty,
+// oldest first, until none is left.
+func (s *Service) applyReady(ctx context.Context, userID string) (int, error) {
 	applied := 0
-	for _, c := range cmds {
-		done, err := s.apply(ctx, c)
+	for {
+		rows, err := s.DB.Query(ctx, `select id::text, user_id, kind, machine_id::text, ticket::text
+			from ready_commands where $1 = '' or user_id = $1 order by created_at limit $2`, userID, applyBatch)
 		if err != nil {
-			return applied, fmt.Errorf("command %s (%s): %w", c.ID, c.Kind, err)
+			return applied, err
 		}
-		if done {
-			applied++
+		cmds, err := pgx.CollectRows(rows, pgx.RowToStructByPos[command])
+		if err != nil {
+			return applied, err
+		}
+		for _, c := range cmds {
+			done, err := s.apply(ctx, c)
+			if err != nil {
+				return applied, fmt.Errorf("command %s (%s): %w", c.ID, c.Kind, err)
+			}
+			if done {
+				applied++
+			}
+		}
+		// Every command read has a receipt now, or stopped being ready, so the next read moves on.
+		if len(cmds) < applyBatch {
+			return applied, nil
 		}
 	}
-	return applied, nil
 }
 
 func (s *Service) apply(ctx context.Context, c command) (bool, error) {

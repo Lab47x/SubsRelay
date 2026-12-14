@@ -178,14 +178,32 @@ func (s *Service) poll(r *http.Request) (*checkin.PollResult, error) {
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	unknown := fail(http.StatusNotFound, "Unknown link. Run the link command again.")
 	if !uuidPattern.MatchString(req.ID) || req.Poll == "" {
-		return nil, unknown
+		return nil, fail(http.StatusNotFound, "Unknown link. Run the link command again.")
 	}
-	ctx := r.Context()
+	res, approvedBy, err := s.pollOnce(r.Context(), req)
+	if approvedBy == "" {
+		return res, err
+	}
+	// The Owner has approved this link in the portal. Apply it now, with the Account's older
+	// commands before it, rather than leave agid waiting for the hourly sweep.
+	if _, err := s.applyReady(r.Context(), approvedBy); err != nil {
+		return nil, err
+	}
+	res, still, err := s.pollOnce(r.Context(), req)
+	if still != "" {
+		return &checkin.PollResult{Status: checkin.Pending}, nil
+	}
+	return res, err
+}
+
+// pollOnce answers a poll. While the link waits for an approval that the portal has written but
+// this service has not applied yet, it answers nothing and returns the approving Account instead.
+func (s *Service) pollOnce(ctx context.Context, req checkin.PollRequest) (*checkin.PollResult, string, error) {
+	unknown := fail(http.StatusNotFound, "Unknown link. Run the link command again.")
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer tx.Rollback(ctx)
 	var (
@@ -201,47 +219,55 @@ func (s *Service) poll(r *http.Request) (*checkin.PollResult, error) {
 		left join relay.machines m on m.id=s.machine_id
 		where s.ticket_id=$1 for update of s`, req.ID).Scan(&pollHash, &machineID, &refusal, &delivered, &expires, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, unknown
+		return nil, "", unknown
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if subtle.ConstantTimeCompare([]byte(pollHash), []byte(digest(req.Poll))) != 1 {
-		return nil, unknown
+		return nil, "", unknown
 	}
 	switch {
 	case delivered != nil:
-		return nil, fail(http.StatusGone, "This link already gave this machine its token. Run the link command again to link anew.")
+		return nil, "", fail(http.StatusGone, "This link already gave this machine its token. Run the link command again to link anew.")
 	case refusal != nil:
 		msg := *refusal
 		if msg == "" {
 			msg = "The link was refused."
 		}
-		return nil, fail(http.StatusGone, msg)
+		return nil, "", fail(http.StatusGone, msg)
 	case machineID == nil && !s.now().Before(expires):
-		return nil, fail(http.StatusGone, "The link expired before it was approved. Run the link command again.")
+		return nil, "", fail(http.StatusGone, "The link expired before it was approved. Run the link command again.")
 	case machineID == nil:
-		return &checkin.PollResult{Status: checkin.Pending}, nil
+		var approvedBy string
+		err := tx.QueryRow(ctx, `select user_id from ready_commands where ticket=$1 and kind='approve'`, req.ID).Scan(&approvedBy)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", err
+		}
+		if approvedBy != "" {
+			return nil, approvedBy, nil
+		}
+		return &checkin.PollResult{Status: checkin.Pending}, "", nil
 	case userID == nil:
-		return nil, fail(http.StatusGone, "The machine was removed before it collected its token. Run the link command again.")
+		return nil, "", fail(http.StatusGone, "The machine was removed before it collected its token. Run the link command again.")
 	}
 	token := secret("agid_mt_")
 	if _, err := tx.Exec(ctx, `insert into machine.tokens(token_hash, machine_id, user_id) values ($1, $2, $3)`,
 		digest(token), *machineID, *userID); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if _, err := tx.Exec(ctx, `update machine.link_secrets set delivered_at=$2 where ticket_id=$1`, req.ID, s.now()); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	m := authed{MachineID: *machineID, UserID: *userID}
 	signed, err := s.statement(ctx, tx, m)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return &checkin.PollResult{Status: checkin.Linked, Machine: *machineID, Token: token, Plan: signed}, nil
+	return &checkin.PollResult{Status: checkin.Linked, Machine: *machineID, Token: token, Plan: signed}, "", nil
 }
 
 // authed is the Machine a token belongs to.

@@ -97,39 +97,78 @@ export async function deliver(env: Env, to: string, content: ReturnType<typeof t
   if (env.RESEND_API_KEY) console.warn('Resend could not send (' + problem + '). Sent through Cloudflare.')
   return 'cloudflare'
 }
-// The Go service writes receipts. Only confirmed links and transfers produce completion notices.
-export async function processMail(sql: Sql, env: Env) {
+// Queues one alert for each link or move that Go has confirmed in a receipt. Only confirmed links
+// and moves produce these notices. With a user, it looks at that account alone.
+async function queueReceipts(sql: Sql, user: string | null = null) {
   await sql`insert into mail_queue(event_key,user_id,kind,machine_id,machine_name)
     select 'receipt:'||c.id,c.user_id,case when c.kind='approve' then 'linked' else 'moved' end,m.id,m.name
     from commands c join relay.receipts r on r.command_id=c.id and r.successful
     join relay.machines m on m.id=coalesce(r.machine_id,c.machine_id) and m.user_id=c.user_id
-    where c.kind in ('approve','move','assign') and not exists(select 1 from mail_queue q where q.event_key='receipt:'||c.id)
+    where c.kind in ('approve','move','assign') and (${user}::text is null or c.user_id=${user})
+    and not exists(select 1 from mail_queue q where q.event_key='receipt:'||c.id)
     on conflict do nothing`
+}
+// Sends queued email that is due, ten at a time, until none is left or a whole batch fails. A
+// claimed row waits two minutes before another run may try it, so two runs never send it twice.
+// With a user, it sends that account's email alone.
+async function sendDue(sql: Sql, env: Env, user: string | null = null) {
+  if (!env.BETTER_AUTH_SECRET || (!env.RESEND_API_KEY && !env.EMAIL)) return
+  for (let round = 0; round < 20; round++) {
+    const batch = await sql`with jobs as (
+      select id from mail_queue where sent_at is null and next_attempt<=now()
+        and (${user}::text is null or user_id=${user})
+        order by next_attempt limit 10 for update skip locked
+    ) update mail_queue q set next_attempt=now()+interval '2 minutes' from jobs j,"user" u
+      where j.id=q.id and u.id=q.user_id returning q.id,q.kind,q.machine_name,u.email`
+    let sent = 0
+    for (const row of batch) {
+      const token = createHmac('sha256', env.BETTER_AUTH_SECRET)
+        .update('alert:' + row.id)
+        .digest('base64url')
+      await sql`update mail_queue set token_hash=${await hash(token)},expires_at=now()+interval '24 hours' where id=${row.id}`
+      const url = env.PORTAL_ORIGIN + '/recover#' + token
+      try {
+        await deliver(
+          env,
+          row.email,
+          template(row.kind, url, row.machine_name, env.PORTAL_ORIGIN),
+          'alert/' + row.id,
+        )
+        await sql`update mail_queue set sent_at=now() where id=${row.id}`
+        sent++
+      } catch {
+        console.error('Transactional delivery failed. The hourly run will retry.')
+      }
+    }
+    if (batch.length < 10 || !sent) return
+  }
+}
+// The hourly run: queues alerts for receipts, clears expired rate limits and released usernames,
+// and sends or retries whatever email is due. Most email has gone out already through sendNow.
+export async function processMail(sql: Sql, env: Env) {
+  await queueReceipts(sql)
   await sql`delete from request_limits where expires_at<now()`
   await sql`delete from released_handles where locked_until<=now()`
-  if (!env.BETTER_AUTH_SECRET || (!env.RESEND_API_KEY && !env.EMAIL)) return
-  const batch = await sql`with jobs as (
-    select id from mail_queue where sent_at is null and next_attempt<=now() order by next_attempt limit 10 for update skip locked
-  ) update mail_queue q set next_attempt=now()+interval '2 minutes' from jobs j,"user" u
-    where j.id=q.id and u.id=q.user_id returning q.id,q.kind,q.machine_name,u.email`
-  for (const row of batch) {
-    const token = createHmac('sha256', env.BETTER_AUTH_SECRET)
-      .update('alert:' + row.id)
-      .digest('base64url')
-    await sql`update mail_queue set token_hash=${await hash(token)},expires_at=now()+interval '24 hours' where id=${row.id}`
-    const url = env.PORTAL_ORIGIN + '/recover#' + token
-    try {
-      await deliver(
-        env,
-        row.email,
-        template(row.kind, url, row.machine_name, env.PORTAL_ORIGIN),
-        'alert/' + row.id,
-      )
-      await sql`update mail_queue set sent_at=now() where id=${row.id}`
-    } catch {
-      console.error('Transactional delivery failed. The queue will retry.')
-    }
+  await sendDue(sql, env)
+}
+// Sends an account's new email straight away, so it does not wait for the hourly run. After a
+// link approval, set waitForGo: agid collects an approved link within a few seconds, so this waits
+// up to about 16 seconds for the machine service to confirm it and then sends the new-machine
+// alert. Anything not sent here stays queued for the hourly run.
+export async function sendNow(
+  sql: Sql,
+  env: Env,
+  user: string,
+  { waitForGo = false, every = 2000, tries = 8 } = {},
+) {
+  for (let i = 0; waitForGo && i < tries; i++) {
+    const [pending] = await sql`select 1 from pending_commands c join relay.link_tickets t on t.id=c.ticket
+      where c.user_id=${user} and c.kind='approve' and t.expires_at>now() limit 1`
+    if (!pending) break
+    await new Promise((done) => setTimeout(done, every))
   }
+  await queueReceipts(sql, user)
+  await sendDue(sql, env, user)
 }
 export async function recover(sql: Sql, token: string) {
   const digest = await hash(token)

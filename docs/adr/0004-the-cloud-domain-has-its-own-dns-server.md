@@ -6,3 +6,7 @@ Every **Address** needs a DNS-01 challenge record each time its certificate is i
 
 - **A wildcard record at Cloudflare or another DNS host.** Breaks every Address during its own challenges, as above.
 - **One record per Address through a DNS host's API.** Works, but every sign-up, rename and challenge writes to a third party, and the zone grows to one record per Owner.
+
+## The domain
+
+The cloud domain is `subsrelay.app` (chosen 2026-12-14), beside `subsrelay.com` for the website, **Portal** and email. Cloudflare Registrar keeps its domains on Cloudflare's nameservers, so if `subsrelay.app` stays registered there, our DNS servers can only take a delegated subdomain, such as `on.subsrelay.app`, and every **Address** gets one label longer. Settle this before Cloud opens ([go-live runbook](../go-live.md#before-cloud-opens-the-cloud-domain)).

@@ -171,7 +171,7 @@ function Device({ a }: Props) {
       title={done ? 'Machine approved' : 'Link this machine?'}
       description={
         done
-          ? 'Return to agid to finish connecting. The machine service delivers the token directly to agid.'
+          ? 'Return to your terminal to finish connecting. SubsRelay delivers the token directly to the app on your computer.'
           : 'Check that this code matches the one in your terminal. Only link a machine you control.'
       }
     >
@@ -261,9 +261,9 @@ function Machines({ a, refresh }: Props) {
           <div className="empty">
             <Laptop size={42} />
             <h3>No linked machines</h3>
-            <p>Install agid on your computer, then open the approval page from your terminal.</p>
+            <p>Install the SubsRelay app on your computer, then open the approval page from your terminal.</p>
             <a className="button primary" href={web('/install')}>
-              Install agid <ArrowRight size={17} />
+              Install SubsRelay <ArrowRight size={17} />
             </a>
           </div>
         ) : (
@@ -364,8 +364,8 @@ function Machines({ a, refresh }: Props) {
           {modal.kind === 'link' ? (
             <div className="stack">
               <p>
-                Install and run <code>agid</code> on the new computer. In the browser it opens, confirm the
-                terminal code and approve the link.
+                Install SubsRelay and run <code>agid</code> on the new computer. In the browser it opens,
+                confirm the terminal code and approve the link.
               </p>
               <a className="button dark" href={web('/install')}>
                 Install instructions <ArrowRight size={16} />

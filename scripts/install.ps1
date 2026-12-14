@@ -10,14 +10,14 @@ $file = "agid_windows_$arch.zip"
 $tag = $env:AGID_VERSION
 if (-not $tag) {
   try { $tag = ([string](Invoke-RestMethod -Uri "$base/latest" -UseBasicParsing)).Trim() }
-  catch { throw "Could not find the latest agid release at $base" }
+  catch { throw "Could not find the latest SubsRelay release at $base" }
 }
 if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$') { throw "Unexpected release name: $tag" }
 $url = "$base/$tag/$file"
 $sums = "$base/$tag/checksums.txt"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("agid-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $tmp, $dir | Out-Null
-Write-Host "Downloading agid $tag for windows/$arch"
+Write-Host "Downloading SubsRelay (agid) $tag for windows/$arch"
 Invoke-WebRequest -Uri $url -OutFile "$tmp\agid.zip" -UseBasicParsing
 try {
   Invoke-WebRequest -Uri $sums -OutFile "$tmp\checksums.txt" -UseBasicParsing
@@ -43,4 +43,4 @@ if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
   [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir", "User")
   Write-Host "Added $dir to your PATH. Open a new terminal."
 }
-Write-Host "Installed $dir\agid.exe. Run 'agid' to set up and link this machine to your SubsRelay account."
+Write-Host "Installed SubsRelay at $dir\agid.exe. Run 'agid' to set up and link this machine to your SubsRelay account."

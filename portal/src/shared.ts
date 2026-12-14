@@ -70,7 +70,7 @@ export const pages = {
   '/pricing': 'Pricing',
   '/terms': 'Terms of use',
   '/privacy': 'Privacy policy',
-  '/install': 'Install agid',
+  '/install': 'Install SubsRelay',
   '/waitlist': 'Cloud waitlist',
   '/faq': 'Frequently asked questions',
 }

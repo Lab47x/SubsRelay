@@ -26,7 +26,7 @@ const plain = (body: string, status: number, cache = 'no-store') =>
     status,
     headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': cache },
   })
-const unpublished = () => plain('agid downloads are not published yet.\n', 503)
+const unpublished = () => plain('SubsRelay downloads are not published yet.\n', 503)
 
 function contentType(name: string) {
   if (name.endsWith('.tar.gz')) return 'application/gzip'

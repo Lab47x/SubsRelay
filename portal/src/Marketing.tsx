@@ -90,7 +90,7 @@ function Footer() {
           [
             'Resources',
             ['Documentation', '/docs'],
-            ['Install agid', '/install'],
+            ['Install SubsRelay', '/install'],
             ['FAQ', '/faq'],
             ['Sign in', portal('/sign-in')],
           ],
@@ -144,19 +144,19 @@ export function Installer() {
 }
 const steps = [
   [
-    'Install agid',
-    'Run the installer on the machine where you want your models to live. Start agid and approve the machine in your SubsRelay account.',
+    'Install SubsRelay',
+    'Run the installer on the machine where you want your models to live. Start the SubsRelay app and approve the machine in your SubsRelay account.',
   ],
   [
     'Connect your models',
-    'In the local dashboard, sign in to a provider or connect a server running on your machine.',
+    'In the SubsRelay app, sign in to a provider or connect a model server running on your machine.',
   ],
   [
     'Create an API key',
-    'Create a key in the local dashboard. Choose which models it can access and set a run limit for that app.',
+    'Create a key in the SubsRelay dashboard. Choose which models it can access and set a run limit for that app.',
   ],
   [
-    'Point your app at agid',
+    'Point your app at SubsRelay',
     'Set the OpenAI base URL in your app and use the key you just created. Turn on Cloud for remote access.',
   ],
 ]
@@ -210,7 +210,7 @@ function How() {
                   <dt>Run limit</dt>
                   <dd>100 per month</dd>
                 </dl>
-                <small>Example settings in the local dashboard</small>
+                <small>Example settings in the SubsRelay dashboard</small>
               </div>
             ) : (
               <div className="config">
@@ -222,7 +222,7 @@ function How() {
                     <CopyButton label="Copy base URL" value="http://localhost:8787/v1" />
                   </dd>
                   <dt>Authentication</dt>
-                  <dd>Your agid key</dd>
+                  <dd>Your SubsRelay key</dd>
                   <dt>Tools</dt>
                   <dd>Supported by model</dd>
                 </dl>
@@ -309,8 +309,8 @@ function Privacy() {
             <div>
               <h3>Local by default</h3>
               <p>
-                Apps on your machine or home network call agid directly. Keys, sign-ins and prompt history
-                stay out of the portal.
+                Apps on your machine or home network call SubsRelay directly. Keys, sign-ins and prompt
+                history stay out of the portal.
               </p>
             </div>
           </div>
@@ -319,8 +319,8 @@ function Privacy() {
             <div>
               <h3>Only the model you choose</h3>
               <p>
-                Local models can process requests on your computer. If you select a hosted model, agid sends
-                the request to that provider.
+                Local models can process requests on your computer. If you select a hosted model, SubsRelay
+                sends the request to that provider.
               </p>
             </div>
           </div>
@@ -346,11 +346,11 @@ const questions = [
   ],
   [
     'What does “OpenAI-compatible” mean?',
-    'Apps that accept a custom OpenAI base URL can talk to agid with a locally created key. Tool calling depends on the model and provider.',
+    'Apps that accept a custom OpenAI base URL can talk to SubsRelay with a locally created key. Tool calling depends on the model and provider.',
   ],
   [
     'Where do I create my API keys?',
-    'Open the agid dashboard on the computer running agid. The portal manages your account, plan and machines. It cannot read your API keys or model credentials.',
+    'Open the SubsRelay dashboard on the computer running the SubsRelay app. The portal manages your account, plan and machines. It cannot read your API keys or model credentials.',
   ],
   [
     'What changes when I enable Cloud?',
@@ -538,7 +538,7 @@ function Waitlist() {
       </div>
       <h1>{cloudOpen ? 'Join the Cloud beta.' : 'Cloud is coming soon.'}</h1>
       <p className="lede">
-        Reach agid from anywhere with a public HTTPS address.{' '}
+        Reach your SubsRelay machine from anywhere with a public HTTPS address.{' '}
         {cloudOpen
           ? 'We’re inviting people in batches.'
           : 'Join the waitlist and we’ll email you when it opens.'}
@@ -595,7 +595,7 @@ function Docs({ install = false }: { install?: boolean }) {
     <div className="wrap page docs">
       <nav aria-label="Documentation">
         <strong>Getting started</strong>
-        <a href="/install">Install agid</a>
+        <a href="/install">Install SubsRelay</a>
         <a href="/docs#connect">Connect models</a>
         <a href="/docs#keys">Create a key</a>
         <a href="/docs#apps">Configure an app</a>
@@ -610,20 +610,22 @@ function Docs({ install = false }: { install?: boolean }) {
       </nav>
       <article className="prose">
         <div className="eyebrow">Documentation</div>
-        <h1>{install ? 'Install agid' : 'Quickstart'}</h1>
+        <h1>{install ? 'Install SubsRelay' : 'Quickstart'}</h1>
         <p>
           Use a SubsRelay account to link your computer, even on Free.{' '}
           <a href={portal()}>Create an account</a> or <a href={portal('/sign-in')}>sign in</a>.
         </p>
-        {!install && <h2>1. Install agid</h2>}
+        {!install && <h2>1. Install SubsRelay</h2>}
         <p>
           Choose your operating system. Review the <a href="/install.sh">shell installer</a> or{' '}
-          <a href="/install.ps1">PowerShell installer</a> before running it. Then start <code>agid</code>.
+          <a href="/install.ps1">PowerShell installer</a> before running it. Then start the SubsRelay app with{' '}
+          <code>agid</code>.
         </p>
         <Installer />
         <p>
           When the browser opens, check the machine name and confirmation code against your terminal. Choose{' '}
-          <strong>Link this machine</strong> and return to agid. Only approve a machine you recognize.
+          <strong>Link this machine</strong> and return to your terminal. Only approve a machine you
+          recognize.
         </p>
         {install ? (
           <a href="/docs#connect" className="button dark">
@@ -633,20 +635,21 @@ function Docs({ install = false }: { install?: boolean }) {
           <>
             <h2 id="connect">2. Connect models</h2>
             <p>
-              Open the local dashboard from agid on this computer. Connect Claude via Claude Code, ChatGPT via
-              Codex or Sign in with ChatGPT, or Google via Antigravity. You can also add a local server.
+              On this computer, run <code>agid providers</code> to connect Claude via Claude Code, ChatGPT via
+              Codex or Sign in with ChatGPT, or Google via Antigravity. Run <code>agid dashboard</code> to
+              open the SubsRelay dashboard.
             </p>
             <h2 id="keys">3. Create a key</h2>
             <p>
-              In the local dashboard, create a separate key for each app. Select the models it may use and set
-              a limit. Copy the key to your app’s secure credential storage. Revoke it from the same dashboard
-              if it’s ever exposed.
+              In the SubsRelay dashboard, create a separate key for each app. Select the models it may use and
+              set a limit. Copy the key to your app’s secure credential storage. Revoke it from the same
+              dashboard if it’s ever exposed.
             </p>
             <h2 id="apps">4. Configure an app</h2>
             <p>
-              Select an OpenAI-compatible connection. Use the key you just created, a model ID from agid and
-              the base URL below. On your private network, replace <code>localhost</code> with the hostname of
-              the computer running agid.
+              Select an OpenAI-compatible connection. Use the key you just created, a model ID from SubsRelay
+              and the base URL below. On your private network, replace <code>localhost</code> with the
+              hostname of the computer running SubsRelay.
             </p>
             <div className="inline-code">
               <code>http://localhost:8787/v1</code>
@@ -660,12 +663,13 @@ function Docs({ install = false }: { install?: boolean }) {
             </p>
             <h2 id="agents">OpenCode and Hermes</h2>
             <p>
-              Choose a custom OpenAI-compatible provider. Set the base URL and model ID, then supply the agid
-              key through your agent’s secure settings. Choose a tool-capable model for agent workflows.
+              Choose a custom OpenAI-compatible provider. Set the base URL and model ID, then supply the
+              SubsRelay key through your agent’s secure settings. Choose a tool-capable model for agent
+              workflows.
             </p>
             <h2 id="scripts">Scripts</h2>
             <p>
-              Set <code>OPENAI_API_KEY</code> to your agid key in your local environment. With the OpenAI
+              Set <code>OPENAI_API_KEY</code> to your SubsRelay key in your local environment. With the OpenAI
               Python client installed, list available models to test the connection.
             </p>
             <pre>
@@ -675,8 +679,10 @@ function Docs({ install = false }: { install?: boolean }) {
             </pre>
             <h2 id="local">Local models</h2>
             <p>
-              Start Ollama or the LM Studio server, load a model and add the server’s OpenAI-compatible URL in
-              agid. Select the new model when configuring your app. Keep the model server private.
+              Start Ollama or the LM Studio server and load a model. On the computer running SubsRelay, run{' '}
+              <code>agid sources find</code> to add it, or{' '}
+              <code>agid sources add &lt;name&gt; &lt;url&gt;</code> for any other OpenAI-compatible server.
+              Select the new model when configuring your app. Keep the model server private.
             </p>
             <h2 id="cloud">Enable Cloud</h2>
             {cloudOpen ? (
@@ -689,7 +695,7 @@ function Docs({ install = false }: { install?: boolean }) {
             ) : (
               <p>
                 Cloud is coming soon. It will give a linked machine a public HTTPS address, so a remote app
-                can reach agid without opening ports. Join the waitlist to hear when it opens.
+                can reach your machine without opening ports. Join the waitlist to hear when it opens.
               </p>
             )}
             <a href="/waitlist" className="button dark">
@@ -735,7 +741,7 @@ const legal = {
     ],
     [
       'Your model traffic',
-      'API keys and provider credentials stay under agid’s control. The portal never receives your prompts, model responses or API keys. Requests to a hosted model are sent to your selected provider under its own terms. Cloud traffic is encrypted end to end. The relay domain receives no portal cookie or account email.',
+      'API keys and provider credentials stay under the SubsRelay app’s control on your computer. The portal never receives your prompts, model responses or API keys. Requests to a hosted model are sent to your selected provider under its own terms. Cloud traffic is encrypted end to end. The relay domain receives no portal cookie or account email.',
     ],
     [
       'Service providers and cookies',

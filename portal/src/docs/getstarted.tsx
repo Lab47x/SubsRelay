@@ -99,7 +99,7 @@ export function Overview() {
           Install, connect a model and make your first request.
         </Card>
         <Card href="/install" title="Install SubsRelay" icon={<Download />}>
-          macOS, Linux and Windows installers, Docker and building from source.
+          macOS, Linux and Windows installers, and Docker.
         </Card>
         <Card href="/docs/account" title="Link your computer" icon={<Link2 />}>
           Connect the app to your free SubsRelay account.
@@ -188,7 +188,7 @@ export function Quickstart() {
           <p>
             On macOS and Linux the app goes in <code>~/.local/bin</code>. Use the full path,{' '}
             <code>~/.local/bin/agid</code>, until that folder is on your PATH; the installer prints the line
-            that adds it. Docker and building from source are on the <a href="/install">install page</a>.
+            that adds it. Docker is on the <a href="/install">install page</a>.
           </p>
         </Step>
         <Step title="Run setup and connect your models" id="connect">
@@ -290,6 +290,23 @@ export function Quickstart() {
   )
 }
 
+// The Compose file for Docker readers: the image release.yml publishes, with the same settings as the
+// repository's docker-compose.yml.
+export const compose = `services:
+  agenticid:
+    image: ghcr.io/lab47x/agenticid:latest
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8787:8787' # this computer only
+    volumes:
+      - agid-data:/data # settings, keys, usage log, CLI installs and sign-ins
+      - ./projects:/workspaces # folders the agents may work in
+    extra_hosts:
+      - 'host.docker.internal:host-gateway' # Ollama or LM Studio on the host
+
+volumes:
+  agid-data:`
+
 export function Install() {
   return (
     <>
@@ -347,8 +364,13 @@ export function Install() {
       </ul>
       <H2 id="docker">Docker</H2>
       <p>
-        The repository includes a <code>docker-compose.yml</code>. Setup inside the container installs the
-        CLIs into the data volume and signs you in.
+        Save this as <code>docker-compose.yml</code> in a new folder. It runs SubsRelay’s image and keeps
+        everything it needs in a volume:
+      </p>
+      <Code lang="yaml" title="docker-compose.yml" code={compose} />
+      <p>
+        Start it, then run setup inside the container. Setup installs Claude Code and Codex into the volume,
+        signs them in and links the container to your account. Restart once it’s done:
       </p>
       <Terminal
         lines={[
@@ -369,11 +391,13 @@ export function Install() {
           The port is published on the host’s <code>127.0.0.1</code> only. Other containers in the same
           Compose project use <code>http://agenticid:8787/v1</code>.
         </li>
+        <li>
+          <code>extra_hosts</code> lets SubsRelay reach Ollama or LM Studio on the host, on Linux too.
+        </li>
       </ul>
-      <H2 id="source">Build from source</H2>
-      <p>With Go 1.26 or later:</p>
-      <Code code="go install github.com/lab47x/agenticid/cmd/agid@latest" />
-      <p>A build from source doesn’t need a SubsRelay account; release builds do.</p>
+      <Callout kind="note" title="Available from the first release">
+        <p>The image is published with the first release, like the installers above.</p>
+      </Callout>
       <H2 id="next">Next steps</H2>
       <Cards>
         <Card href="/docs/quickstart#request" title="Make your first request" icon={<Rocket />} />

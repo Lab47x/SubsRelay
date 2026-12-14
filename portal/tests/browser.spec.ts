@@ -73,6 +73,25 @@ test('docs: every page is in the menu, which opens on a phone, filters and marks
   const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
   expect(right).toBeLessThanOrEqual(page.viewportSize()!.width)
 })
+test('docs: a browser that blocks site data still gets the page and its code tabs', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    }),
+  )
+  await page.goto('/docs/quickstart')
+  await page.waitForFunction(() => document.readyState === 'complete')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quickstart')
+  const python = page.getByRole('tab', { name: 'Python' }).first()
+  await expect(page.getByRole('tab', { name: 'curl' }).first()).toBeVisible()
+  await python.click()
+  await expect(python).toHaveAttribute('aria-selected', 'true')
+  expect(errors).toEqual([])
+})
 test('docs: code tabs remember the choice across the page, and old links still land', async ({ page }) => {
   await page.goto('/docs/quickstart')
   await page.getByRole('tab', { name: 'Python' }).first().click()

@@ -1,3 +1,4 @@
+import { docs, docPaths, type DocPath } from './docs/registry'
 export const plans = {
   free: {
     name: 'Free',
@@ -83,31 +84,36 @@ export function platformName(platform: string) {
       : ({ arm64: 'Arm', amd64: 'x64' } as Record<string, string>)[arch]
   return chip ? `${name} (${chip})` : name
 }
-export const pages = {
+const site = {
   '/': 'One API for your AI subscriptions',
-  '/docs': 'Documentation',
   '/pricing': 'Pricing',
   '/terms': 'Terms of use',
   '/privacy': 'Privacy policy',
-  '/install': 'Install',
   '/waitlist': 'Cloud waitlist',
   '/faq': 'Frequently asked questions',
 }
 // What search results and link previews say about each page.
-export const descriptions: Record<keyof typeof pages, string> = {
+const siteDescriptions: Record<keyof typeof site, string> = {
   '/': 'Connect Claude, ChatGPT, Google and local models to your apps with one OpenAI-compatible endpoint on your machine.',
-  '/docs':
-    'Install SubsRelay, connect your models, create an API key and point n8n, coding agents or scripts at it.',
   '/pricing':
     'Free for personal, non-commercial use, with no limit on runs or machines. Cloud and Business are coming soon.',
   '/terms': 'The terms for using SubsRelay, its portal and the SubsRelay app.',
   '/privacy':
     'What SubsRelay stores about your account and machines, who processes it, and what never leaves your computer.',
-  '/install': 'Install the SubsRelay app on macOS, Linux or Windows and link it to your account.',
   '/waitlist': 'Join the waitlist to hear when SubsRelay Cloud and Business open.',
   '/faq': 'Answers about subscriptions, API keys, Cloud, the Free plan and limits.',
 }
-export const pageTitle = (path: keyof typeof pages) =>
+// Every public page: the site's own and the documentation's (docs/registry.ts).
+export type PagePath = keyof typeof site | DocPath
+export const pages = {
+  ...site,
+  ...(Object.fromEntries(docPaths.map((p) => [p, docs[p].title])) as Record<DocPath, string>),
+}
+export const descriptions: Record<PagePath, string> = {
+  ...siteDescriptions,
+  ...(Object.fromEntries(docPaths.map((p) => [p, docs[p].description])) as Record<DocPath, string>),
+}
+export const pageTitle = (path: PagePath) =>
   path === '/' ? 'SubsRelay — ' + pages[path] : pages[path] + ' · SubsRelay'
 export const notFoundTitle = 'Page not found · SubsRelay'
 export const portalTitle = 'Customer portal · SubsRelay'
@@ -123,5 +129,5 @@ export const accountPaths = [
   '/device',
   '/recover',
 ]
-export const isPage = (p: string): p is keyof typeof pages => Object.hasOwn(pages, p)
+export const isPage = (p: string): p is PagePath => Object.hasOwn(pages, p)
 export const sites = { web: 'https://subsrelay.com', portal: 'https://portal.subsrelay.com' }

@@ -5,6 +5,7 @@ import { accountPaths, isPage, notFoundTitle, pageTitle, portalTitle } from './s
 import './base.css'
 import './marketing.css'
 import './flow.css'
+import './docs.css'
 
 const path = location.pathname.replace(/\/+$/, '') || '/'
 const root = document.getElementById('root')!

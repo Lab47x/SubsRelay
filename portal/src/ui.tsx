@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from 'react'
-import { ArrowRight, Check, Copy, X } from 'lucide-react'
+import { ArrowRight, Check, Copy, Terminal, X } from 'lucide-react'
 import { planNames, sites, type Plan } from './shared'
 
 // Local development serves both hosts on a single origin.
@@ -133,5 +133,54 @@ export function Alert({ error = '', notice = '' }: { error?: string; notice?: st
         </div>
       )}
     </>
+  )
+}
+
+// The install commands for macOS and Linux or Windows, then the first run. Used on the homepage and in the docs.
+export function Installer() {
+  const [win, set] = useState(false)
+  // Until the first release is uploaded the installers answer 503, so say so instead of offering a
+  // command that fails. /download/latest is a small file the Worker serves from the downloads bucket.
+  const [unpublished, setUnpublished] = useState(false)
+  useEffect(() => {
+    fetch('/download/latest', { cache: 'no-store' })
+      .then((res) => setUnpublished(!res.ok))
+      .catch(() => {})
+  }, [])
+  const command = win
+    ? 'irm https://subsrelay.com/install.ps1 | iex'
+    : 'curl -fsSL https://subsrelay.com/install.sh | sh'
+  // install.sh runs in its own shell, so it can't put ~/.local/bin on this terminal's PATH. The full
+  // path works straight away; install.ps1 runs in the PowerShell session itself, so plain agid works.
+  const start = win ? 'agid' : '~/.local/bin/agid'
+  return (
+    <div className="console">
+      {unpublished && (
+        <Alert notice="The installers are not published yet. They go live with the first release." />
+      )}
+      <div className="console-top">
+        <Terminal size={18} />
+        <button type="button" aria-pressed={!win} onClick={() => set(false)}>
+          macOS / Linux
+        </button>
+        <button type="button" aria-pressed={win} onClick={() => set(true)}>
+          Windows
+        </button>
+      </div>
+      <div className="codeblock">
+        <code>
+          <span>{win ? 'PS> ' : '$ '}</span>
+          {command}
+        </code>
+        <CopyButton value={command} />
+      </div>
+      <div className="codeblock">
+        <code>
+          <span>{win ? 'PS> ' : '$ '}</span>
+          {start}
+        </code>
+        <CopyButton value={start} />
+      </div>
+    </div>
   )
 }

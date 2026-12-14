@@ -403,28 +403,6 @@ footer a:not(.brand),
   transform: translateY(3px);
   color: var(--success);
 }
-.docs {
-  display: grid;
-  grid-template-columns: 225px minmax(0, 1fr);
-  gap: 60px;
-  max-width: 1060px;
-}
-.docs nav {
-  position: sticky;
-  top: 32px;
-  align-self: start;
-  display: grid;
-  gap: 10px;
-  font-size: 15px;
-  color: var(--quiet);
-}
-.docs nav strong {
-  margin-top: 20px;
-  color: var(--ink);
-}
-.docs nav a:hover {
-  color: var(--action);
-}
 .prose {
   max-width: 760px;
 }
@@ -500,25 +478,9 @@ footer a:not(.brand),
     gap: 12px;
   }
   .split,
-  .faq,
-  .docs {
+  .faq {
     grid-template-columns: 1fr;
     gap: 32px;
-  }
-  /* Wide code scrolls inside its box instead of widening the page. */
-  .docs {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* On a narrow screen every docs link stays in view: the links wrap onto more lines. */
-  .docs nav {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 18px;
-    padding: 4px 0 12px;
-  }
-  .docs nav strong {
-    display: none;
   }
   .example {
     min-height: 300px;

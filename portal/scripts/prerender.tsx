@@ -1,7 +1,16 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { renderToString } from 'react-dom/server'
 import { Marketing, NotFound } from '../src/Marketing'
-import { descriptions, notFoundTitle, pages, pageTitle, portalTitle, sites } from '../src/shared'
+import {
+  descriptions,
+  notFoundTitle,
+  pages,
+  pageTitle,
+  portalTitle,
+  sites,
+  type PagePath,
+} from '../src/shared'
 
 const html = await readFile('dist/index.html', 'utf8')
 const attr = (value: string) =>
@@ -47,12 +56,15 @@ await writeFile(
   'dist/404.html',
   page({ title: notFoundTitle, description: 'This page isn’t on SubsRelay.' }, renderToString(<NotFound />)),
 )
-for (const path of Object.keys(pages) as (keyof typeof pages)[]) {
+for (const path of Object.keys(pages) as PagePath[]) {
   const output = page(
     { title: pageTitle(path), description: descriptions[path], url: sites.web + path },
     renderToString(<Marketing path={path} />),
   )
-  await writeFile('dist' + (path === '/' ? '/index' : path) + '.html', output)
+  // Docs pages such as /docs/quickstart go in a folder of their own, beside docs.html.
+  const file = 'dist' + (path === '/' ? '/index' : path) + '.html'
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, output)
 }
 await writeFile(
   'dist/sitemap.xml',

@@ -1,14 +1,16 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
+import { pages } from '../src/shared'
 
 test('marketing navigation, copy choices and waitlist', async ({ page }) => {
-  for (const path of ['/', '/docs', '/install', '/pricing', '/privacy', '/terms', '/faq', '/waitlist']) {
+  for (const path of Object.keys(pages)) {
     await page.goto(path)
     await expect(page.locator('h1')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   }
+  await page.goto('/waitlist')
   await page.getByLabel('Email address').fill('beta@example.com')
   await page.getByRole('button', { name: 'Join the waitlist' }).click()
   await expect(page.getByRole('status')).toContainText('on the list')
@@ -39,7 +41,7 @@ test('marketing navigation, copy choices and waitlist', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.pause')).toBeHidden()
 })
-test('unknown pages look like the site, and every docs link fits on screen', async ({ page }) => {
+test('unknown pages look like the site', async ({ page }) => {
   await page.goto('/no-such-page')
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
   await expect(page).toHaveTitle('Page not found · SubsRelay')
@@ -47,11 +49,64 @@ test('unknown pages look like the site, and every docs link fits on screen', asy
   // The button keeps its own size instead of stretching to fill the page.
   const back = await page.getByRole('link', { name: 'Back to SubsRelay' }).boundingBox()
   expect(back!.height).toBeLessThan(80)
-  await page.goto('/docs')
-  for (const link of await page.locator('.docs nav a').all()) await expect(link).toBeInViewport()
+})
+test('docs: every page is in the menu, which opens on a phone, filters and marks the page', async ({
+  page,
+}) => {
+  await page.goto('/docs/quickstart')
+  const nav = page.getByRole('navigation', { name: 'Documentation' })
+  const menu = page.getByRole('button', { name: /Docs menu/ })
+  if (await menu.isVisible()) {
+    await expect(nav).toBeHidden()
+    await menu.click()
+  }
+  await expect(nav).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Quickstart' })).toHaveAttribute('aria-current', 'page')
+  const docPaths = Object.keys(pages).filter((p) => p.startsWith('/docs') || p === '/install')
+  await expect(nav.getByRole('link')).toHaveCount(docPaths.length)
+  await page.getByLabel('Filter documentation pages').fill('check-in')
+  await expect(nav.getByRole('link')).toHaveCount(1)
+  await expect(nav.getByRole('link', { name: 'Link your computer' })).toBeVisible()
+  await page.getByLabel('Filter documentation pages').fill('zzz')
+  await expect(nav).toContainText('No page matches')
   // Wide code scrolls inside its box; the article never runs off the screen.
-  const right = await page.locator('.prose').evaluate((el) => el.getBoundingClientRect().right)
+  const right = await page.locator('.docs-article').evaluate((el) => el.getBoundingClientRect().right)
   expect(right).toBeLessThanOrEqual(page.viewportSize()!.width)
+})
+test('docs: a browser that blocks site data still gets the page and its code tabs', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    }),
+  )
+  await page.goto('/docs/quickstart')
+  await page.waitForFunction(() => document.readyState === 'complete')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quickstart')
+  const python = page.getByRole('tab', { name: 'Python' }).first()
+  await expect(page.getByRole('tab', { name: 'curl' }).first()).toBeVisible()
+  await python.click()
+  await expect(python).toHaveAttribute('aria-selected', 'true')
+  expect(errors).toEqual([])
+})
+test('docs: code tabs remember the choice across the page, and old links still land', async ({ page }) => {
+  await page.goto('/docs/quickstart')
+  await page.getByRole('tab', { name: 'Python' }).first().click()
+  await expect(page.getByRole('tabpanel', { name: 'Python' }).first()).toContainText(
+    'from openai import OpenAI',
+  )
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Python' }).first()).toHaveAttribute('aria-selected', 'true')
+  // Groups without that choice keep their own first tab.
+  await expect(page.getByRole('tab', { name: 'macOS / Linux' }).first()).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.goto('/docs#n8n')
+  await expect(page).toHaveURL(/\/docs\/integrations#n8n$/)
 })
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the

@@ -70,7 +70,19 @@ export type State =
   // providers: the social sign-ins the portal has credentials for; only those get a button.
   | { stage: 'guest'; providers?: Provider[] }
   | { stage: 'setup' | 'challenge'; proposed?: string }
+  | { stage: 'locked' }
   | { stage: 'active'; account: Account }
+// The SubsRelay app reports its system as Go's GOOS/GOARCH, such as darwin/arm64.
+export function platformName(platform: string) {
+  const [os, arch] = platform.split('/')
+  const name = ({ darwin: 'macOS', linux: 'Linux', windows: 'Windows' } as Record<string, string>)[os]
+  if (!name) return platform
+  const chip =
+    os === 'darwin'
+      ? ({ arm64: 'Apple silicon', amd64: 'Intel' } as Record<string, string>)[arch]
+      : ({ arm64: 'Arm', amd64: 'x64' } as Record<string, string>)[arch]
+  return chip ? `${name} (${chip})` : name
+}
 export const pages = {
   '/': 'One API for your AI subscriptions',
   '/docs': 'Documentation',

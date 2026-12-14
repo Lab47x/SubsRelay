@@ -208,14 +208,31 @@ test('security links revoke sessions, issue a denial, cancel pending moves and c
   await sql`insert into relay.receipts(command_id,successful,machine_id) values(${approve.id},true,${two})`
   await processMail(sql, env)
   await processMail(sql, env)
-  const notices = outbox.filter((m) => m.subject === 'New machine linked')
+  const notices = outbox.filter((m) => m.subject === 'New machine linked to your SubsRelay account')
   assert.equal(notices.length, 1)
   const token = notices[0].text.split('#').at(-1)!
-  await recover(sql, token)
+  assert.match(notices[0].text, /Review machines: https:\/\/portal\.subsrelay\.com\/machines/)
+  assert.deepEqual(await recover(sql, token), { locked: false })
   assert.equal((await count('revoked_access')).n, 1)
   assert.equal((await count("ready_commands where kind='move'")).n, 0)
   assert.equal((await count('"session" where id=\'s1\'')).n, 0)
   await assert.rejects(recover(sql, token), /already/)
+})
+test('a welcome security link locks the account, and the portal then says so instead of failing', async (t) => {
+  const outbox: { subject: string; text: string }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, opts: { body: string }) => {
+    outbox.push(JSON.parse(opts.body))
+    return new Response('{}')
+  })
+  const lena = { id: 'lena', sessionId: 's8', email: 'lena@example.com' }
+  await sql`insert into "user"(id,email,name) values ('lena','lena@example.com','Lena')`
+  await createProfile(sql, lena, 'lena')
+  await sendNow(sql, env, 'lena')
+  const welcome = outbox.find((m) => m.subject === 'Welcome to SubsRelay')!
+  assert.match(welcome.text, /Install the SubsRelay app: https:\/\/subsrelay\.com\/install/)
+  assert.deepEqual(await recover(sql, welcome.text.split('#').at(-1)!), { locked: true })
+  assert.deepEqual(await sessionState(sql, env, lena), { stage: 'locked' })
+  await assert.rejects(profile(sql, lena), /locked/)
 })
 test('database-backed request limits persist between calls', async () => {
   await limit(sql, 'test', 1)
@@ -298,7 +315,7 @@ test('new email goes out at once, and a removed machine disappears straight away
   await sendNow(sql, env, 'dave', { waitForGo: true, every: 10, tries: 100 })
   assert.deepEqual(
     outbox.map((m) => m.subject),
-    ['Welcome to SubsRelay', 'New machine linked'],
+    ['Welcome to SubsRelay', 'New machine linked to your SubsRelay account'],
   )
 })
 test('one hourly run sends a backlog bigger than a batch, and stops after a batch that all fails', async (t) => {

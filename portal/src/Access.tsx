@@ -58,20 +58,29 @@ export function Gate({
   description?: string
   children: ReactNode
 }) {
+  // The tab says what the screen says; "Opening your portal…" keeps the portal's own title.
+  useEffect(() => {
+    if (!title.endsWith('…')) document.title = title + ' · SubsRelay'
+  }, [title])
   return (
-    <main className="gate">
-      <Brand />
-      <div className="panel">
-        <h1>{title}</h1>
-        {description && <p>{description}</p>}
-        {children}
-      </div>
-      <div className="gate-foot">
-        <a href={web('/terms')}>Terms</a>
-        <a href={web('/privacy')}>Privacy</a>
-        <a href={web('/docs')}>Help</a>
-      </div>
-    </main>
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <main className="gate" id="main">
+        <Brand />
+        <div className="panel">
+          <h1>{title}</h1>
+          {description && <p>{description}</p>}
+          {children}
+        </div>
+        <div className="gate-foot">
+          <a href={web('/terms')}>Terms of use</a>
+          <a href={web('/privacy')}>Privacy policy</a>
+          <a href={web('/docs')}>Documentation</a>
+        </div>
+      </main>
+    </>
   )
 }
 const query = () => new URLSearchParams(location.search)
@@ -126,6 +135,22 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
       }
     }),
   )
+  if (reset && (query().has('error') || !query().get('token')))
+    return (
+      <Gate
+        title="This reset link has expired"
+        description="Reset links work once and expire after an hour. Request a new one to choose your password."
+      >
+        <div className="stack">
+          <a href="/forgot" className="button primary">
+            Request a new link <ArrowRight size={17} />
+          </a>
+          <a href="/sign-in" className="inline-link">
+            Back to sign in
+          </a>
+        </div>
+      </Gate>
+    )
   if (sent)
     return (
       <Gate
@@ -137,7 +162,7 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
         }
       >
         <a href="/sign-in" className="button">
-          Return to sign in
+          Back to sign in
         </a>
       </Gate>
     )
@@ -254,7 +279,15 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
       ) : (
         <p>
           {signup ? 'Already have an account?' : 'New to SubsRelay?'}{' '}
-          <button type="button" className="inline-link" onClick={() => setSignup(!signup)}>
+          <button
+            type="button"
+            className="inline-link"
+            onClick={() => {
+              if (path === '/sign-in' || path === '/sign-up')
+                history.replaceState(null, '', (signup ? '/sign-in' : '/sign-up') + location.search)
+              setSignup(!signup)
+            }}
+          >
             {signup ? 'Sign in' : 'Create account'}
           </button>
         </p>
@@ -341,50 +374,108 @@ export function Finish({
 }
 export function Recover() {
   const action = useAction()
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<{ locked: boolean } | 'used'>()
   const token = useRef(location.hash.slice(1))
   const started = useRef(false)
   const apply = () =>
     action.run(async () => {
-      if (!token.current) throw Error('Open the original security link from your email.')
-      await request('/recover', { token: token.current })
+      try {
+        setDone(await request<{ locked: boolean }>('/recover', { token: token.current }))
+      } catch (e) {
+        // The service refuses a used or expired link with 400, and trying again can't change that.
+        // Anything else (no connection, too many tries) keeps Try again.
+        if ((e as { status?: number }).status !== 400) throw e
+        setDone('used')
+      }
       history.replaceState(null, '', '/recover')
-      setDone(true)
     })
   useEffect(() => {
-    if (!started.current) {
+    if (!started.current && token.current) {
       started.current = true
       void apply()
     }
   }, [])
-  return (
-    <Gate
-      title={done ? 'Access revoked' : 'Securing your account'}
-      description={
-        done
-          ? 'All sessions are signed out. The affected machine is blocked. For a welcome alert, the account is locked and all machines are blocked. Contact support to restore a locked account.'
-          : 'We’re applying the security link from your email.'
-      }
-    >
-      {done ? (
+  if (!token.current)
+    return (
+      <Gate
+        title="This security link is incomplete"
+        description="Open the “This wasn’t me” link from your SubsRelay email again. If you copied it, copy the whole address."
+      >
+        <div className="stack">
+          <a href="/sign-in" className="button">
+            Sign in
+          </a>
+          <a href="/forgot" className="inline-link">
+            Reset your password
+          </a>
+        </div>
+      </Gate>
+    )
+  if (done === 'used')
+    return (
+      <Gate
+        title="This security link can’t be used"
+        description="Each security link works once and expires after 24 hours. If you opened it before, what it asked for was already done. Sign in to check your account, or reset your password."
+      >
+        <div className="stack">
+          <a href="/sign-in" className="button">
+            Sign in
+          </a>
+          <a href="/forgot" className="inline-link">
+            Reset your password
+          </a>
+        </div>
+      </Gate>
+    )
+  if (done?.locked)
+    return (
+      <Gate
+        title="Account locked"
+        description="We’ve signed out every session, locked this account and blocked all of its machines. If the account is yours and you want it back, email support from the account’s address."
+      >
+        <a className="button" href="mailto:support@subsrelay.com">
+          Email support@subsrelay.com
+        </a>
+      </Gate>
+    )
+  if (done)
+    return (
+      <Gate
+        title="Machine removed"
+        description="We’ve signed out every session and removed the machine from your account. If someone else may know your password, reset it now."
+      >
         <div className="stack">
           <a href="/forgot" className="button">
             Reset password
           </a>
-          <a className="inline-link" href="mailto:support@subsrelay.com">
-            Contact support
+          <a href="/sign-in" className="inline-link">
+            Sign in
           </a>
         </div>
-      ) : (
-        <div className="stack">
-          {action.alerts}
-          {action.error && (
+      </Gate>
+    )
+  return (
+    <Gate
+      title="Securing your account"
+      description={
+        action.error
+          ? 'The security link from your email hasn’t been applied yet.'
+          : 'We’re applying the security link from your email.'
+      }
+    >
+      <div className="stack">
+        {action.alerts}
+        {action.error && (
+          <>
             <button className="button dark" disabled={action.busy} onClick={apply}>
               <LockKeyhole size={17} /> Try again
             </button>
-          )}
-        </div>
-      )}
+            <a href="/sign-in" className="inline-link">
+              Sign in
+            </a>
+          </>
+        )}
+      </div>
     </Gate>
   )
 }

@@ -21,7 +21,7 @@ function example(): Account {
       {
         id: '1',
         name: 'Studio Mac',
-        platform: 'macOS',
+        platform: 'darwin/arm64',
         online: true,
         lastSeen: later(-28000),
         linkedAt: later(-30 * day),
@@ -30,7 +30,7 @@ function example(): Account {
       {
         id: '2',
         name: 'Home server',
-        platform: 'Linux',
+        platform: 'linux/amd64',
         online: true,
         lastSeen: later(-93000),
         linkedAt: later(-12 * day),
@@ -39,7 +39,7 @@ function example(): Account {
       {
         id: '3',
         name: 'Travel laptop',
-        platform: 'Windows',
+        platform: 'windows/amd64',
         online: false,
         lastSeen: later(-day),
         linkedAt: later(-20 * day),
@@ -68,7 +68,12 @@ export async function demo(path: string, body: Input = {}) {
     }
     return {}
   }
-  if (path === '/recover') return { ok: true }
+  if (path === '/recover') {
+    // In the local demo, /recover#used stands for a link that was already used or has expired.
+    if (body.token === 'used')
+      throw Object.assign(Error('This link has expired or has already been used.'), { status: 400 })
+    return { ok: true, locked: false }
+  }
   if (path === '/auth/sign-out') return save(guest)
   if (path === '/auth/sign-in/email' || path === '/auth/sign-in/social' || path === '/demo')
     return save({ stage: 'active', account: example() })
@@ -100,13 +105,13 @@ export async function demo(path: string, body: Input = {}) {
     a.moves = a.moves.filter((o) => o !== m)
   }
   if (path === '/session') return save(state)
-  if (path === '/device/preview') return { name: 'New laptop', platform: 'macOS', code: '824 153' }
+  if (path === '/device/preview') return { name: 'New laptop', platform: 'darwin/arm64', code: '824 153' }
   if (path === '/device/approve') {
     if (a.mfa) otp()
     a.machines.push({
       id: crypto.randomUUID(),
       name: 'New laptop',
-      platform: 'macOS',
+      platform: 'darwin/arm64',
       lastSeen: later(0),
       linkedAt: later(0),
       online: true,

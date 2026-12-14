@@ -236,25 +236,25 @@ const cases = [
     copy: cloudOpen
       ? 'Use a subscription model in a local workflow, or reach it from n8n Cloud over HTTPS.'
       : 'Use a subscription model in a local n8n workflow. Reaching it from n8n Cloud comes with SubsRelay Cloud.',
-    link: 'n8n',
+    link: '/docs/integrations/n8n',
   },
   {
     name: 'Coding agents',
     logo: <OpenCode />,
     copy: 'Connect OpenCode or Hermes to the same endpoint and keep tool calling on supported models.',
-    link: 'agents',
+    link: '/docs/integrations#coding',
   },
   {
     name: 'Scripts',
     logo: <CodeXml />,
     copy: 'Change the base URL in your OpenAI client and switch models without rewriting your script.',
-    link: 'scripts',
+    link: '/docs/integrations#sdks',
   },
   {
     name: 'Local models',
     logo: <Ollama />,
     copy: 'Run Ollama, LM Studio or another OpenAI-compatible server alongside your subscriptions.',
-    link: 'local',
+    link: '/docs/providers/local-models',
   },
 ]
 function UseCases() {
@@ -265,7 +265,7 @@ function UseCases() {
         <h2>The tools you already use.</h2>
         <div className="uses">
           {cases.map((item) => (
-            <a key={item.name} href={'/docs/integrations#' + item.link}>
+            <a key={item.name} href={item.link}>
               <div className="use-icon">{item.logo}</div>
               <h3>{item.name}</h3>
               <p>{item.copy}</p>

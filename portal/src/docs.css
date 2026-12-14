@@ -80,6 +80,13 @@
   font-size: 14px;
   padding-left: 10px;
 }
+.docs-subgroup {
+  margin: 8px 0 2px;
+  padding-left: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--quiet-warm);
+}
 
 /* On this page */
 .docs-toc {
@@ -456,6 +463,99 @@ h2:hover .anchor,
   color: var(--action);
 }
 
+/* Integrations gallery */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0 4px;
+}
+.chips button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-input);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.chips button:hover {
+  border-color: var(--signal-line);
+}
+.chips button[aria-pressed='true'] {
+  border-color: var(--signal-tint-line);
+  background: var(--signal-tint);
+  color: var(--signal-ink);
+  font-weight: 600;
+}
+.chips button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.tile {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.tile:hover {
+  border-color: var(--signal-line);
+  box-shadow: var(--shadow);
+}
+.tile-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-sunk);
+  color: var(--ink);
+  font: 600 15px/1 var(--mono);
+}
+.tile:hover .tile-mark {
+  border-color: var(--signal-tint-line);
+  background: var(--signal-tint);
+  color: var(--signal-ink);
+}
+.tile-text {
+  display: grid;
+  gap: 3px;
+}
+.tile-text strong {
+  color: var(--ink);
+  font-size: 16px;
+}
+.tile-text span {
+  color: var(--quiet);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.tile-badge {
+  grid-column: 2;
+  justify-self: start;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--quiet-warm);
+  font-size: 12.5px;
+}
+
 /* Connection settings */
 .settings {
   display: grid;
@@ -724,6 +824,7 @@ h2:hover .anchor,
   }
 }
 @media (max-width: 640px) {
+  .tiles,
   .cards.cols-2,
   .cards.cols-3 {
     grid-template-columns: minmax(0, 1fr);

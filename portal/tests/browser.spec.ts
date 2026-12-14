@@ -50,9 +50,7 @@ test('unknown pages look like the site', async ({ page }) => {
   const back = await page.getByRole('link', { name: 'Back to SubsRelay' }).boundingBox()
   expect(back!.height).toBeLessThan(80)
 })
-test('docs: every page is in the menu, which opens on a phone, filters and marks the page', async ({
-  page,
-}) => {
+test('docs: the menu opens on a phone, lists the pages, filters and marks the page', async ({ page }) => {
   await page.goto('/docs/quickstart')
   const nav = page.getByRole('navigation', { name: 'Documentation' })
   const menu = page.getByRole('button', { name: /Docs menu/ })
@@ -62,8 +60,10 @@ test('docs: every page is in the menu, which opens on a phone, filters and marks
   }
   await expect(nav).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Quickstart' })).toHaveAttribute('aria-current', 'page')
+  // Integration guides are listed only while one is open, or while filtering.
   const docPaths = Object.keys(pages).filter((p) => p.startsWith('/docs') || p === '/install')
-  await expect(nav.getByRole('link')).toHaveCount(docPaths.length)
+  const guides = docPaths.filter((p) => p.startsWith('/docs/integrations/'))
+  await expect(nav.getByRole('link')).toHaveCount(docPaths.length - guides.length)
   await page.getByLabel('Filter documentation pages').fill('check-in')
   await expect(nav.getByRole('link')).toHaveCount(1)
   await expect(nav.getByRole('link', { name: 'Link your computer' })).toBeVisible()
@@ -103,7 +103,31 @@ test('docs: code tabs remember the choice across the page, and old links still l
     'true',
   )
   await page.goto('/docs#n8n')
-  await expect(page).toHaveURL(/\/docs\/integrations#n8n$/)
+  await expect(page).toHaveURL(/\/docs\/integrations\/n8n$/)
+  await page.goto('/docs/integrations#local')
+  await expect(page).toHaveURL(/\/docs\/providers\/local-models$/)
+})
+test('docs: the integrations gallery filters by category, and a guide lists its neighbours', async ({
+  page,
+}) => {
+  await page.goto('/docs/integrations')
+  const tiles = page.locator('.tile')
+  const all = await tiles.count()
+  expect(all).toBeGreaterThan(20)
+  await page.getByRole('button', { name: 'Chat apps' }).click()
+  await expect(page.getByRole('button', { name: 'Chat apps' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles).toHaveCount(3)
+  await page.getByRole('button', { name: 'All' }).click()
+  await expect(tiles).toHaveCount(all)
+  await page.getByRole('link', { name: /^Zed/ }).click()
+  await expect(page).toHaveURL(/\/docs\/integrations\/zed$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Zed')
+  await expect(page.locator('.crumbs')).toContainText('Integrations/Coding tools')
+  const menu = page.getByRole('button', { name: /Docs menu/ })
+  if (await menu.isVisible()) await menu.click()
+  const nav = page.getByRole('navigation', { name: 'Documentation' })
+  await expect(nav.getByRole('link', { name: 'Zed' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'n8n' })).toBeVisible()
 })
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the

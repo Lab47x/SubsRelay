@@ -1,6 +1,8 @@
 // The documentation's pages in reading order, each with its sidebar group. This file holds no React,
 // so the Worker can import it (through shared.ts) to know which paths are pages. The content of each
 // page lives in pages.tsx.
+import { integrationPath, integrations, type IntegrationCategory } from './integrationList'
+
 export const docGroups = [
   'Get started',
   'Connect your models',
@@ -19,7 +21,23 @@ export type DocPage = {
   group: DocGroup
   // What search results and link previews say about the page.
   description: string
+  // An integration guide's category. The sidebar lists these guides only while one is open.
+  category?: IntegrationCategory
 }
+type IntegrationPath = ReturnType<typeof integrationPath>
+const integrationDocs = Object.fromEntries(
+  integrations.map((i) => [
+    integrationPath(i.slug),
+    {
+      title: i.name + ' integration',
+      heading: i.name,
+      nav: i.name,
+      group: 'Integrations',
+      category: i.category,
+      description: i.description,
+    },
+  ]),
+) as Record<IntegrationPath, DocPage>
 export const docs = {
   '/docs': {
     title: 'Documentation',
@@ -88,8 +106,10 @@ export const docs = {
     title: 'Integrations',
     nav: 'All integrations',
     group: 'Integrations',
-    description: 'Connect n8n, coding agents, scripts and local models to SubsRelay.',
+    description:
+      'Set up SubsRelay with OpenAI SDKs, LangChain, coding tools such as Cline and Zed, chat apps and n8n.',
   },
+  ...integrationDocs,
   '/docs/models': {
     title: 'Models and runs',
     group: 'Build with the API',

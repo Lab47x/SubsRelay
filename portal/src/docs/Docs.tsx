@@ -1,28 +1,39 @@
 // The documentation's frame: a sidebar of every page grouped as in registry.ts, with a filter; the
 // page itself with its breadcrumb and previous/next links; and "On this page", built from the
 // page's section headings.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Menu, Search, X } from 'lucide-react'
+import { integrationCategories } from './integrationList'
 import { doc, docGroups, docPaths, heading, navLabel, type DocPath } from './registry'
 import { content } from './pages'
 
-// Old single-page docs linked to sections by hash. Send those links to the page that now holds them.
-const moved: Record<string, string> = {
-  connect: '/docs/quickstart#connect',
-  keys: '/docs/quickstart#key',
-  apps: '/docs/quickstart#request',
-  n8n: '/docs/integrations#n8n',
-  agents: '/docs/integrations#agents',
-  scripts: '/docs/integrations#scripts',
-  local: '/docs/integrations#local',
-  cloud: '/docs/integrations#cloud',
+// Older docs linked to sections by hash: the single-page docs at /docs, then one integrations page.
+// Send those links to the page that now holds them.
+const integrationSections: Record<string, string> = {
+  n8n: '/docs/integrations/n8n',
+  agents: '/docs/integrations#coding',
+  scripts: '/docs/integrations#sdks',
+  local: '/docs/providers/local-models',
+  cloud: '/docs/network#cloud',
 }
+const moved: Partial<Record<DocPath, Record<string, string>>> = {
+  '/docs': {
+    connect: '/docs/quickstart#connect',
+    keys: '/docs/quickstart#key',
+    apps: '/docs/quickstart#request',
+    ...integrationSections,
+  },
+  '/docs/integrations': integrationSections,
+}
+const categoryLabel = (id: string) => integrationCategories.find((c) => c.id === id)?.label ?? ''
 
 function Sidebar({ path, open, close }: { path: DocPath; open: boolean; close: () => void }) {
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
   const matches = (p: DocPath) => !q || (doc(p).title + ' ' + doc(p).description).toLowerCase().includes(q)
-  const shown = docPaths.filter(matches)
+  // Integration guides are many, so they're listed while one is open or while filtering.
+  const guides = !!doc(path).category || !!q
+  const shown = docPaths.filter((p) => matches(p) && (guides || !doc(p).category))
   // The sidebar scrolls on its own; bring the current page into view when it's further down.
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -50,11 +61,19 @@ function Sidebar({ path, open, close }: { path: DocPath; open: boolean; close: (
         return (
           <div key={group} className="docs-group">
             <strong>{group}</strong>
-            {items.map((p) => (
-              <a key={p} href={p} aria-current={p === path ? 'page' : undefined} onClick={close}>
-                {navLabel(p)}
-              </a>
-            ))}
+            {items.map((p, i) => {
+              const category = doc(p).category
+              return (
+                <Fragment key={p}>
+                  {category && (i === 0 || doc(items[i - 1]).category !== category) && (
+                    <span className="docs-subgroup">{categoryLabel(category)}</span>
+                  )}
+                  <a href={p} aria-current={p === path ? 'page' : undefined} onClick={close}>
+                    {navLabel(p)}
+                  </a>
+                </Fragment>
+              )
+            })}
           </div>
         )
       })}
@@ -129,8 +148,7 @@ function Pager({ path }: { path: DocPath }) {
 export function Docs({ path }: { path: DocPath }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
-    if (path !== '/docs') return
-    const to = moved[location.hash.slice(1)]
+    const to = moved[path]?.[location.hash.slice(1)]
     if (to) location.replace(to)
   }, [path])
   const Page = content[path]
@@ -155,7 +173,15 @@ export function Docs({ path }: { path: DocPath }) {
         <div className="crumbs">
           <a href="/docs">Docs</a>
           <span aria-hidden="true">/</span>
-          {page.group}
+          {page.category ? (
+            <>
+              <a href="/docs/integrations">{page.group}</a>
+              <span aria-hidden="true">/</span>
+              {categoryLabel(page.category)}
+            </>
+          ) : (
+            page.group
+          )}
         </div>
         <h1>{heading(path)}</h1>
         <Page />

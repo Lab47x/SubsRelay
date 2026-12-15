@@ -142,8 +142,9 @@
         <p class="muted">The agents run in this folder, unless a key&rsquo;s profile names other folders. Sessions started in the old folder can&rsquo;t be continued after a change.</p>
         <div class="field-row">
           <input id="ws-input" aria-label="Working folder" autocomplete="off" spellcheck="false" required>
-          <button type="submit">Save</button>
+          <button type="submit" id="ws-save">Save</button>
         </div>
+        <p class="muted small hidden" id="ws-remote">SubsRelay can be reached from other computers, so the working folder is changed only on this computer: set <code>workspace</code> in <code id="ws-config"></code>, then restart SubsRelay.</p>
         <p class="small" id="ws-result" role="status"></p>
       </form>
       <div class="card step">

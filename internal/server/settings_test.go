@@ -78,6 +78,32 @@ func TestSettingsWorkspace(t *testing.T) {
 	}
 }
 
+// TestSettingsWorkspaceRemote checks that a dashboard other computers can
+// reach can't change the working folder: that is done in config.toml.
+func TestSettingsWorkspaceRemote(t *testing.T) {
+	e, call, c := settingsEnv(t)
+	before := e.srv.Policy.Workspace()
+	e.srv.Cfg.Listen = "0.0.0.0:8787" // as config.toml has it for a LAN; the test server ignores it
+	if code, m := call("GET", "settings", "", c); code != 200 || m["local"] != false {
+		t.Fatalf("settings: %d %v", code, m)
+	}
+	ws := filepath.Join(e.dir, "projects", "agents")
+	code, m := call("POST", "settings/workspace", fmt.Sprintf(`{"workspace":%q}`, ws), c)
+	if code != 403 || !strings.Contains(fmt.Sprint(m["error"]), "config.toml") {
+		t.Fatalf("set workspace from a LAN dashboard: %d %v", code, m)
+	}
+	if saved, err := config.Load(); err != nil || saved.Workspace != before {
+		t.Fatalf("config.toml workspace changed: %v %v", saved, err)
+	}
+	if got := e.srv.Policy.Workspace(); got != before {
+		t.Fatalf("workspace %q, want %q", got, before)
+	}
+	// The password can still be changed: that needs the current password.
+	if code, m := call("POST", "settings/password", `{"password":"correct horse"}`, c); code != 200 {
+		t.Fatalf("set password: %d %v", code, m)
+	}
+}
+
 // TestSettingsPassword sets, changes and removes the dashboard password.
 // Changing it needs the current one and signs out other dashboard sessions.
 func TestSettingsPassword(t *testing.T) {

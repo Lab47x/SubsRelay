@@ -165,7 +165,11 @@
     $("reach-text").innerHTML = d.local
       ? `Only this computer, at <code>${esc(d.listen)}</code>.`
       : `Address <code>${esc(d.listen)}</code>. Programs on other computers that can reach it can use the API with a key.`;
-    $("config-file").textContent = d.config_file;
+    $("config-file").textContent = $("ws-config").textContent = d.config_file;
+    // Reached from other computers, the folder is shown but changed only in config.toml.
+    $("ws-input").readOnly = !d.local;
+    $("ws-save").classList.toggle("hidden", !d.local);
+    $("ws-remote").classList.toggle("hidden", d.local);
     $("pw-state").className = "pill " + (d.password_set ? "ok" : "off");
     $("pw-state").textContent = d.password_set ? "Set" : "Not set";
     $("pw-text").innerHTML = d.password_set

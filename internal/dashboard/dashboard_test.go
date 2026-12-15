@@ -102,6 +102,10 @@ func TestPageLoadsTheBrand(t *testing.T) {
 	if strings.Index(page, `href="brand/tokens.css"`) > strings.Index(page, `href="style.css"`) {
 		t.Error("index.html must load brand/tokens.css before style.css")
 	}
+	// The sidebar's theme button picks the other theme through theme.js.
+	if !strings.Contains(page, `<button id="theme"`) || !strings.Contains(staticFiles(t)["static/app.js"], "window.subsrelayTheme.pick(") {
+		t.Error("the sidebar needs its theme button, wired to window.subsrelayTheme.pick")
+	}
 	// theme.js sets the theme before anything paints, so it runs first, from <head>.
 	if strings.Index(page, `src="brand/theme.js"`) > strings.Index(page, `<link`) {
 		t.Error("index.html must run brand/theme.js before it loads any stylesheet")

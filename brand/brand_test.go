@@ -9,6 +9,7 @@ import (
 func TestFilesAreEmbedded(t *testing.T) {
 	for _, name := range []string{
 		"tokens.css",
+		"theme.js",
 		"fonts.css",
 		"mark.svg",
 		"wordmark.svg",
@@ -22,9 +23,13 @@ func TestFilesAreEmbedded(t *testing.T) {
 		}
 	}
 	tokens, _ := fs.ReadFile(Files, "tokens.css")
-	for _, want := range []string{"--paper:", "--signal:", "prefers-color-scheme: dark"} {
+	for _, want := range []string{"--paper:", "--signal:", `:root[data-theme='dark']`} {
 		if !strings.Contains(string(tokens), want) {
 			t.Errorf("tokens.css is missing %q", want)
 		}
+	}
+	theme, _ := fs.ReadFile(Files, "theme.js")
+	if !strings.Contains(string(theme), "data-theme") {
+		t.Error("theme.js does not set data-theme")
 	}
 }

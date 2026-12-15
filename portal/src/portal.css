@@ -98,7 +98,7 @@
 }
 .portal header {
   border-bottom: 1px solid var(--line);
-  background: white;
+  background: var(--panel);
 }
 .portal header .wrap {
   height: 76px;
@@ -145,7 +145,7 @@
 }
 .workspace aside a[aria-current] {
   background: var(--ink-raised);
-  color: white;
+  color: var(--paper);
 }
 .workspace aside a:hover:not([aria-current]) {
   background: var(--paper-hover);

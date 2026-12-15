@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
-import { brandDir, parseTokens, renderBrand } from '../scripts/brand-kit'
+import { brandDir, darkSelector, parseTokens, renderBrand } from '../scripts/brand-kit'
 
 const tokensCss = await readFile(new URL('tokens.css', brandDir), 'utf8')
 const tokens = parseTokens(tokensCss)
@@ -25,7 +25,7 @@ const logos = {
 }
 const thirdParty: Record<string, string[]> = {
   'src/Flow.tsx': Object.values(logos).flat(),
-  'index.html': [tokens.light.paper], // theme-color cannot read a CSS variable
+  'index.html': [tokens.light.paper, tokens.dark.paper], // theme-color cannot read a CSS variable
 }
 
 test('colours are written only in brand/tokens.css', async () => {
@@ -55,11 +55,11 @@ test('every CSS variable the portal reads is defined', async () => {
     used.filter(([, name]) => !defined.has(name)).map((pair) => pair.join(': ')),
     [],
   )
-  // Tokens nothing uses are leftovers. --action-text is for the dark set, which only the local dashboard uses.
+  // Tokens nothing uses are leftovers.
   const read = new Set(used.map(([, name]) => name))
   const unused = [...tokensCss.matchAll(/^\s*(--[a-z0-9-]+):/gm)]
     .map((m) => m[1])
-    .filter((name) => !read.has(name) && name !== '--action-text')
+    .filter((name) => !read.has(name))
   assert.deepEqual(unused, [])
 })
 
@@ -68,6 +68,36 @@ test('tokens.json and brand-kit.html are up to date', async () => {
   const stale = 'Run `npm run brand` in portal/ and commit the result.'
   assert.equal(await readFile(new URL('tokens.json', brandDir), 'utf8'), json, stale)
   assert.equal(await readFile(new URL('brand-kit.html', brandDir), 'utf8'), html, stale)
+})
+
+// Colours that look right on both themes: Action and its gradient keep their fill so white text stays
+// readable, the install console and the homepage chip are dark anyway, and the rest are bright marks.
+const sameInBoth = [
+  'action',
+  'action-light',
+  'action-hover',
+  'console',
+  'console-active',
+  'console-text',
+  'online',
+  'signal-soft',
+  'signal-glow',
+  'art-port-ring',
+  'art-chip-light',
+  'art-chip',
+  'art-chip-dark',
+  'art-chip-edge',
+  'art-pin',
+  'art-chip-shadow',
+]
+test('every colour has a dark value, unless it looks right on both themes', () => {
+  const missing = Object.keys(tokens.light).filter((name) => !tokens.dark[name] && !sameInBoth.includes(name))
+  assert.deepEqual(missing, [], 'Add a dark value under ' + darkSelector + ' in brand/tokens.css.')
+  assert.deepEqual(
+    sameInBoth.filter((name) => tokens.dark[name] || !tokens.light[name]),
+    [],
+    'sameInBoth lists a token that has a dark value or no longer exists',
+  )
 })
 
 function contrast(a: string, b: string) {
@@ -82,7 +112,7 @@ function contrast(a: string, b: string) {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-test('core colours keep WCAG AA contrast in the light and dark sets', () => {
+test('text keeps WCAG AA contrast in the light and dark themes', () => {
   for (const [name, set] of [
     ['light', tokens.light],
     ['dark', { ...tokens.light, ...tokens.dark }],
@@ -102,5 +132,23 @@ test('core colours keep WCAG AA contrast in the light and dark sets', () => {
           `${name}: ${text} on ${surface} is ${contrast(set[text], set[surface]).toFixed(2)}:1`,
         )
     assert.ok(contrast('#ffffff', set.action) >= 4.5, `${name}: white on action`)
+    // Secondary text, text on tints, and --paper as the text on ink surfaces (dark buttons, the active
+    // nav item, tooltips) and on danger buttons, which turn light in the dark theme.
+    for (const [text, surface] of [
+      ['ink-soft', 'paper'],
+      ['ink-muted', 'panel'],
+      ['quiet-warm', 'panel'],
+      ['quiet', 'paper-sunk'],
+      ['signal-ink', 'signal-tint-strong'],
+      ['success-ink', 'success-wash'],
+      ['note-ink', 'panel'],
+      ['paper', 'ink'],
+      ['paper', 'ink-raised'],
+      ['paper', 'danger'],
+    ] as const)
+      assert.ok(
+        contrast(set[text], set[surface]) >= 4.5,
+        `${name}: ${text} on ${surface} is ${contrast(set[text], set[surface]).toFixed(2)}:1`,
+      )
   }
 })

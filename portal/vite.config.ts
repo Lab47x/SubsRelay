@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -43,8 +43,18 @@ function sharedFiles(): Plugin {
   }
 }
 
+// brand/theme.js picks the light or dark theme, so it runs inline at the top of <head>, before the page
+// paints. The Worker's Content-Security-Policy allows it by its hash (themeScript in server/index.ts).
+const themeScript = readFileSync(new URL('theme.js', brand), 'utf8')
+function theme(): Plugin {
+  return {
+    name: 'theme',
+    transformIndexHtml: () => [{ tag: 'script', children: themeScript, injectTo: 'head-prepend' }],
+  }
+}
+
 export default defineConfig({
   publicDir: false,
-  plugins: [sharedFiles()],
+  plugins: [theme(), sharedFiles()],
   server: { fs: { allow: ['.', '../brand'] } },
 })

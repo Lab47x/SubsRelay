@@ -48,22 +48,22 @@ func TestColoursComeFromTheBrand(t *testing.T) {
 	}
 }
 
-// The dashboard follows the system's dark setting, so it may read only the tokens that have a dark
-// value, plus a few that look right in both: --action keeps its fill on purpose, --shade darkens
-// it on hover, --shadow is a faint dark shadow, and the type stacks have no colour.
+// The dashboard has a dark theme (brand/theme.js picks it), so it may read only the tokens that have
+// a dark value, plus a few that look right in both: --action keeps its fill on purpose, --shadow is a
+// faint dark shadow, and the type stacks have no colour.
 func TestOnlyTokensWithADarkValue(t *testing.T) {
 	tokens, err := fs.ReadFile(brand.Files, "tokens.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 	css := string(tokens)
-	start := strings.Index(css, ":root[data-theme='auto']")
+	start := strings.Index(css, ":root[data-theme='dark']")
 	if start < 0 {
-		t.Fatal("tokens.css has no dark set under :root[data-theme='auto']")
+		t.Fatal("tokens.css has no dark set under :root[data-theme='dark']")
 	}
 	dark := css[start:]
 	dark = dark[:strings.Index(dark, "}")]
-	allowed := map[string]bool{"--action": true, "--shade": true, "--shadow": true, "--sans": true, "--mono": true}
+	allowed := map[string]bool{"--action": true, "--shadow": true, "--sans": true, "--mono": true}
 	for _, m := range varDef.FindAllStringSubmatch(dark, -1) {
 		allowed[m[1]] = true
 	}
@@ -88,8 +88,9 @@ func TestOnlyTokensWithADarkValue(t *testing.T) {
 func TestPageLoadsTheBrand(t *testing.T) {
 	page := staticFiles(t)["static/index.html"]
 	for _, want := range []string{
-		`<html lang="en" data-theme="auto">`,
+		`<html lang="en">`,
 		`<title>SubsRelay</title>`,
+		`src="brand/theme.js"`,
 		`href="brand/tokens.css"`,
 		`href="brand/fonts.css"`,
 		`src="brand/mark.svg"`,
@@ -101,11 +102,15 @@ func TestPageLoadsTheBrand(t *testing.T) {
 	if strings.Index(page, `href="brand/tokens.css"`) > strings.Index(page, `href="style.css"`) {
 		t.Error("index.html must load brand/tokens.css before style.css")
 	}
+	// theme.js sets the theme before anything paints, so it runs first, from <head>.
+	if strings.Index(page, `src="brand/theme.js"`) > strings.Index(page, `<link`) {
+		t.Error("index.html must run brand/theme.js before it loads any stylesheet")
+	}
 	if strings.Contains(page, "AgenticID") {
 		t.Error("index.html still shows the old name AgenticID")
 	}
 	// The brand route serves these names; keep them in step with brand.go.
-	for _, name := range []string{"tokens.css", "fonts.css", "mark.svg"} {
+	for _, name := range []string{"tokens.css", "theme.js", "fonts.css", "mark.svg"} {
 		if _, err := fs.Stat(brand.Files, name); err != nil {
 			t.Errorf("brand.Files has no %s: %v", name, err)
 		}

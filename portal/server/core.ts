@@ -97,3 +97,6 @@ export function cloudDomain(env: Env) {
     reject('Set a separate domain for Cloud.', 503)
   return domain
 }
+// brand/theme.js runs inline in every page's <head> (vite.config.ts puts it there) so the light or dark
+// theme is set before the page paints. The policy allows that one script by its hash; tests check it.
+export const themeScriptHash = "'sha256-vLtv1jo++14MKK7poJqNIk5CROhqxtoNHD7hGAomVwo='"

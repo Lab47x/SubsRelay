@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from 'react'
-import { ArrowRight, Check, Copy, Terminal, X } from 'lucide-react'
+import { ArrowRight, Check, Copy, Moon, Sun, Terminal, X } from 'lucide-react'
 import { planNames, sites, type Plan } from './shared'
 
 // Local development serves the site and the portal on one origin, and the docs on docs.<that host>.
@@ -52,6 +52,44 @@ export function useSignedIn() {
       set({ handle, plan: plan as Plan })
   }, [])
   return who
+}
+declare global {
+  interface Window {
+    // Set by brand/theme.js, which index.html runs before the page paints.
+    subsrelayTheme?: { pick(theme: 'light' | 'dark'): void }
+  }
+}
+// Switches between the light and dark themes. Which icon shows comes from CSS, so the prerendered
+// button is right before it hydrates; aria-pressed follows data-theme once the page runs. The
+// browser bar's colour (theme-color, which index.html sets from the system setting) follows it too.
+export function ThemeToggle() {
+  const [dark, setDark] = useState<boolean>()
+  useEffect(() => {
+    const root = document.documentElement
+    const read = () => {
+      setDark(root.dataset.theme === 'dark')
+      const paper = getComputedStyle(root).getPropertyValue('--paper').trim()
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+        meta.setAttribute('content', paper)
+    }
+    read()
+    const watch = new MutationObserver(read)
+    watch.observe(root, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => watch.disconnect()
+  }, [])
+  return (
+    <button
+      type="button"
+      className="icon theme-toggle"
+      aria-label="Dark theme"
+      title="Dark theme"
+      aria-pressed={dark}
+      onClick={() => window.subsrelayTheme?.pick(dark ? 'light' : 'dark')}
+    >
+      <Moon className="moon" size={19} />
+      <Sun className="sun" size={19} />
+    </button>
+  )
 }
 export function Brand() {
   return (

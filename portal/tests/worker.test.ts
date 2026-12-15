@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import Stripe from 'stripe'
@@ -105,6 +106,19 @@ test('www redirects to the site, redirects keep the query, and the site has its 
   assert.equal(await shot.text(), '/docs/images/dashboard-keys.webp')
   // /download itself is not a file, so it gets the same page, not a bare "Not found."
   assert.equal(await (await get(env.SITE_ORIGIN + '/download')).text(), '/404.html')
+})
+test('every host’s pages may run the inline theme script, and no other inline script', async () => {
+  const script = await readFile(new URL('../../brand/theme.js', import.meta.url), 'utf8')
+  const hash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`
+  for (const url of [
+    env.SITE_ORIGIN + '/',
+    env.DOCS_ORIGIN + '/quickstart',
+    env.PORTAL_ORIGIN + '/sign-in',
+  ]) {
+    const policy = (await get(url)).headers.get('Content-Security-Policy') ?? ''
+    assert.match(policy, /(^|; )script-src 'self' 'sha256-[\w+/=]+';/, url)
+    assert.ok(policy.includes(`script-src 'self' ${hash};`), 'brand/theme.js changed: update themeScriptHash')
+  }
 })
 test('built files are cached for good on both hosts; portal pages are never cached', async () => {
   for (const origin of [env.SITE_ORIGIN, env.PORTAL_ORIGIN])

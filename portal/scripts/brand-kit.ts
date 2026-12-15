@@ -7,9 +7,11 @@ const read = (file: string) => readFile(new URL(file, brandDir))
 export type Tokens = { light: Record<string, string>; dark: Record<string, string> }
 
 // Colour tokens written as plain hex in tokens.css: the light set from :root and the dark set from
-// the prefers-color-scheme block. Mixes and other values are left out.
+// the data-theme='dark' block. Mixes and other values are left out.
+export const darkSelector = ":root[data-theme='dark'] {"
 export function parseTokens(css: string): Tokens {
-  const dark = css.indexOf('@media (prefers-color-scheme: dark)')
+  const dark = css.indexOf(darkSelector)
+  if (dark < 0) throw new Error('tokens.css has no ' + darkSelector + ' block')
   const pick = (part: string) =>
     Object.fromEntries(
       [...part.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6});/g)].map(([, name, value]) => [name, value]),
@@ -102,7 +104,7 @@ a:hover{background:var(--action)}
 <div class="links"><a download="subsrelay-wordmark.svg" href="${asset(wordmark)}">Download wordmark</a>
 <a download="subsrelay-mark.svg" href="${asset(mark)}">Download symbol</a></div>
 <div class="label">02 / Colors</div><section class="color">${swatches(tokens.light, ['action-text'])}</section>
-<div class="label">03 / Dark set, local dashboard only</div><section class="color" style="${darkVars}">${swatches(dark)}</section>
+<div class="label">03 / Dark theme</div><section class="color" style="${darkVars}">${swatches(dark)}</section>
 <div class="label">04 / Typography and voice</div><section class="type">
 <div><h2>Start on <em>your machine.</em></h2><p>DM Sans carries the interface. Use italic Georgia sparingly for a short phrase in a headline.</p></div>
 <div><small>IBM Plex Mono</small><code>http://localhost:8787/v1</code><p>Use monospace for code, addresses and status labels. Say where a change happens and when it will take effect.</p></div>

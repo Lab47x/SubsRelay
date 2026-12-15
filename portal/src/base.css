@@ -123,7 +123,7 @@ svg {
   left: 16px;
   top: -80px;
   z-index: 10;
-  background: white;
+  background: var(--panel);
   padding: 12px;
 }
 .skip:focus {
@@ -201,7 +201,7 @@ svg {
 }
 .button.dark {
   background: var(--ink);
-  color: white;
+  color: var(--paper);
   border-color: var(--ink);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 13%, transparent),
@@ -220,7 +220,7 @@ svg {
 .button.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: white;
+  color: var(--paper);
 }
 .icon,
 .copy {
@@ -230,6 +230,17 @@ svg {
 }
 .icon svg {
   max-width: 20px;
+}
+/* The light/dark switch shows the theme it switches to. */
+.theme-toggle {
+  color: var(--ink-soft);
+}
+.theme-toggle .sun,
+[data-theme='dark'] .theme-toggle .moon {
+  display: none;
+}
+[data-theme='dark'] .theme-toggle .sun {
+  display: block;
 }
 .textlink {
   font-size: 15px;
@@ -253,7 +264,7 @@ svg {
   font: 13px/1.4 var(--sans);
   border-radius: 6px;
   background: var(--ink-raised);
-  color: white;
+  color: var(--paper);
   padding: 5px 9px;
 }
 @media (hover: hover) {
@@ -274,7 +285,7 @@ svg {
   .topbar nav a:hover,
   .signin-link:hover,
   footer a:not(.brand):hover {
-    color: var(--action);
+    color: var(--action-text);
   }
   .icon:hover,
   .copy:hover {
@@ -349,7 +360,7 @@ select {
   border: 1px solid var(--line-input);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 3%, transparent);
   border-radius: 9px;
-  background: white;
+  background: var(--panel);
   min-width: 0;
   font-size: 16px;
   font-weight: 400;
@@ -367,7 +378,7 @@ label small {
   font-weight: 400;
 }
 .panel {
-  background: white;
+  background: var(--panel);
   border-radius: var(--radius);
   border: 1px solid var(--line);
   padding: 30px;
@@ -376,7 +387,7 @@ label small {
 }
 .stamp {
   background: var(--signal-tint-strong);
-  color: var(--action);
+  color: var(--action-text);
   width: 62px;
   height: 62px;
   border-radius: 17px;

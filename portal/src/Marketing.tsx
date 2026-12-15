@@ -15,7 +15,18 @@ import {
   X,
 } from 'lucide-react'
 import { Flow, N8n, OpenCode, Ollama } from './Flow'
-import { Brand, Start, Alert, CopyButton, Installer, docUrl, portal, web, useSignedIn } from './ui'
+import {
+  Brand,
+  Start,
+  Alert,
+  CopyButton,
+  Installer,
+  ThemeToggle,
+  docUrl,
+  portal,
+  web,
+  useSignedIn,
+} from './ui'
 import { planNames, plans, hasCloud, cloudOpen, type PagePath } from './shared'
 import { request } from './client'
 
@@ -49,6 +60,7 @@ export function Header({ path }: { path: string }) {
           </a>
         </nav>
         <div className="account-links">
+          <ThemeToggle />
           {who ? (
             <>
               <a href={portal('/machines')} className="signin-link" title="Signed in">
@@ -634,7 +646,7 @@ const legal = {
     ],
     [
       'Service providers and cookies',
-      'Cloudflare serves the website, Neon stores account records, Stripe processes payments, and Resend delivers transactional emails with Cloudflare as a backup sender. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist addresses only to confirm that you joined and to tell you when Cloud and Business open. We do not sell personal information.',
+      'Cloudflare serves the website, Neon stores account records, Stripe processes payments, and Resend delivers transactional emails with Cloudflare as a backup sender. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. If you pick the light or dark theme, a cookie shared the same way holds only that choice, for up to a year. We use waitlist addresses only to confirm that you joined and to tell you when Cloud and Business open. We do not sell personal information.',
     ],
     [
       'Retention and choices',

@@ -30,7 +30,7 @@
   align-content: center;
 }
 .topbar nav a[aria-current='page'] {
-  color: var(--action);
+  color: var(--action-text);
 }
 .account-links {
   gap: 26px;
@@ -42,7 +42,7 @@
 .band {
   padding: 100px 0;
   border-top: 1px solid var(--line);
-  background: white;
+  background: var(--panel);
 }
 .band.muted,
 .band.cta {
@@ -94,7 +94,7 @@
   color: var(--ink);
 }
 .steps [aria-expanded='true'] :is(svg, .num) {
-  color: var(--action);
+  color: var(--action-text);
 }
 .example {
   border-radius: 22px;
@@ -122,7 +122,7 @@
     0 3px 4px color-mix(in srgb, var(--shade-warm) 5%, transparent);
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: white;
+  background: var(--panel);
   padding: 20px 24px;
   width: 100%;
   min-width: 0;
@@ -205,7 +205,7 @@
   display: flex;
   align-items: flex-start;
   flex-direction: column;
-  background: white;
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 17px;
   padding: 28px;
@@ -249,7 +249,7 @@
 }
 .points svg {
   background: var(--signal-tint);
-  color: var(--action);
+  color: var(--action-text);
   width: 44px;
   height: 44px;
   padding: 11px;
@@ -294,7 +294,7 @@ details[open] svg {
   font-size: 18px;
 }
 footer {
-  background: white;
+  background: var(--panel);
   border-top: 1px solid var(--line);
   font-size: 14px;
 }
@@ -364,7 +364,7 @@ footer a:not(.brand),
 }
 .plans article.highlight {
   border: 1.5px solid var(--signal-soft);
-  background: linear-gradient(var(--signal-wash), white 38%);
+  background: linear-gradient(var(--signal-wash), var(--panel) 38%);
 }
 .plans .button {
   width: 100%;
@@ -420,7 +420,7 @@ footer a:not(.brand),
 }
 .prose pre,
 .inline-code {
-  background: white;
+  background: var(--panel);
   border-radius: 12px;
   padding: 20px;
   border: 1px solid var(--line);
@@ -465,7 +465,7 @@ footer a:not(.brand),
     left: 0;
     right: 0;
     margin: 0;
-    background: white;
+    background: var(--panel);
     padding: 16px 28px 24px;
     box-shadow: 0 16px 18px color-mix(in srgb, var(--shade) 4%, transparent);
     border-block: 1px solid var(--line);
@@ -509,6 +509,10 @@ footer a:not(.brand),
   .account-links {
     margin-right: -8px;
     gap: 5px;
+  }
+  /* Room for the theme switch: the header button keeps its words on one line without the arrow. */
+  .account-links .button svg {
+    display: none;
   }
   .uses,
   .plans {

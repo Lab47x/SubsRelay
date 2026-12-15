@@ -21,26 +21,26 @@ function escape(text: string) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 }
-export function template(kind: Kind, url: string, name = '', portal = 'https://portal.subsrelay.com') {
+// The short account emails: a sign-up or password link, or a security alert about a machine. The
+// welcome email has its own, longer layout (welcomeMail).
+export function template(
+  kind: Exclude<Kind, 'welcome'>,
+  url: string,
+  name = '',
+  portal = 'https://portal.subsrelay.com',
+) {
   const subject = subjects[kind]
   const detail = {
     verify: 'Confirm your email address to finish creating your SubsRelay account.',
     reset: 'Use this link to choose a new password. If you didn’t request a reset, ignore this email.',
-    welcome:
-      'Your account is ready. Install the SubsRelay app on your computer to link your first machine. If someone else signed you up, the security link below locks the account and blocks all of its machines. Only support can unlock it.',
     linked: `${name} has been linked to your account. If this was unexpected, use the security link to remove it at once.`,
     moved: `Your Cloud address is now assigned to ${name}. If this was unexpected, use the security link to remove that machine at once.`,
   }[kind]
   const security = kind !== 'verify' && kind !== 'reset'
   const label = kind === 'verify' ? 'Verify my email' : kind === 'reset' ? 'Reset password' : 'This wasn’t me'
   const extra = security ? ' The security link expires in 24 hours and signs out all sessions.' : ''
-  // The welcome email points at the install guide; machine notices at the machine list.
-  const next =
-    kind === 'welcome'
-      ? { text: 'Install the SubsRelay app', url: portal.replace('://portal.', '://docs.') + '/install' }
-      : security
-        ? { text: 'Review machines', url: portal + '/machines' }
-        : null
+  // Machine notices point at the machine list.
+  const next = security ? { text: 'Review machines', url: portal + '/machines' } : null
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:${color.paper};color:${color.ink};font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
     <strong style="color:${color.action};font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${subject}</h1>
     <p>${escape(detail + extra)}</p>${next ? '<p><a href="' + escape(next.url) + '">' + next.text + '</a></p>' : ''}
@@ -63,31 +63,54 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
 }
 type Link = { text: string; url: string }
 type Item = Link & { about: string }
-// The layout of the longer, friendlier emails: paragraphs, one button, a short list of links with a
-// line about each, and small print. Every piece is plain text, escaped here.
+// A part of a longer email under its own heading: paragraphs, a list of links with a line about
+// each (numbered when they are steps), and a quieter button of its own.
+type Section = { heading: string; text?: string[]; items?: Item[]; numbered?: boolean; button?: Link }
+// The layout of the longer, friendlier emails: paragraphs, one main button, sections and small
+// print. Every piece is plain text, escaped here.
 function letter(
   subject: string,
-  {
-    intro,
-    button,
-    heading,
-    items,
-    small,
-  }: { intro: string[]; button: Link; heading: string; items: Item[]; small: string[] },
+  { intro, button, sections, small }: { intro: string[]; button: Link; sections: Section[]; small: string[] },
 ) {
   const link = `color:${color.action};font-weight:bold`
+  const pill = 'text-decoration:none;padding:14px 20px;border-radius:9px;display:inline-block'
+  const paragraphs = (text: string[] = []) => text.map((p) => `<p>${escape(p)}</p>`).join('')
+  const number = (s: Section, i: number) => (s.numbered ? i + 1 + '. ' : '')
+  const part = (s: Section) =>
+    `<h2 style="font-size:19px;margin-top:32px">${escape(s.heading)}</h2>${paragraphs(s.text)}` +
+    (s.items ?? [])
+      .map(
+        (item, i) =>
+          `<p>${number(s, i)}<a style="${link}" href="${escape(item.url)}">${escape(item.text)}</a><br>${escape(item.about)}</p>`,
+      )
+      .join('') +
+    (s.button
+      ? `<p style="margin:20px 0"><a style="border:1px solid ${color.ink};color:${color.ink};${pill}" href="${escape(s.button.url)}">${escape(s.button.text)}</a></p>`
+      : '')
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:${color.paper};color:${color.ink};font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
     <strong style="color:${color.action};font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${escape(subject)}</h1>
-    ${intro.map((p) => `<p>${escape(p)}</p>`).join('')}
-    <p style="margin:28px 0"><a style="background:${color.ink};color:white;text-decoration:none;padding:14px 20px;border-radius:9px" href="${escape(button.url)}">${escape(button.text)}</a></p>
-    <h2 style="font-size:19px;margin-top:32px">${escape(heading)}</h2>
-    ${items.map((i) => `<p><a style="${link}" href="${escape(i.url)}">${escape(i.text)}</a><br>${escape(i.about)}</p>`).join('')}
-    ${small.map((p) => `<p style="font-size:13px;color:${color.quiet}">${escape(p)}</p>`).join('')}</div></body></html>`
+    ${paragraphs(intro)}
+    <p style="margin:28px 0"><a style="background:${color.ink};color:white;${pill}" href="${escape(button.url)}">${escape(button.text)}</a></p>
+    ${sections.map(part).join('')}
+    ${small.map((p) => `<p style="font-size:13px;color:${color.quiet};margin-top:32px">${escape(p)}</p>`).join('')}</div></body></html>`
   const text = [
     subject,
     ...intro,
     button.text + ': ' + button.url,
-    heading + '\n\n' + items.map((i) => '- ' + i.text + ': ' + i.url + '\n  ' + i.about).join('\n'),
+    ...sections.map((s) =>
+      [
+        s.heading,
+        ...(s.text ?? []),
+        ...(s.items?.length
+          ? [
+              s.items
+                .map((item, i) => (number(s, i) || '- ') + item.text + ': ' + item.url + '\n   ' + item.about)
+                .join('\n'),
+            ]
+          : []),
+        ...(s.button ? [s.button.text + ': ' + s.button.url] : []),
+      ].join('\n\n'),
+    ),
     ...small,
   ].join('\n\n')
   return { subject, html, text }
@@ -130,14 +153,93 @@ export function waitlistMail(env: Pick<Env, 'PORTAL_ORIGIN' | 'DOCS_ORIGIN'>) {
         'You don’t have to wait to get started. SubsRelay runs free on your own computer today: it turns your AI subscriptions and local models into one OpenAI-compatible API.',
       ],
       button: { text: 'Start with the quickstart', url: env.DOCS_ORIGIN + '/quickstart' },
-      heading: 'Free today',
-      items: freeToday(env),
+      sections: [{ heading: 'Free today', items: freeToday(env) }],
       small: [
         'This address was added to the SubsRelay Cloud waitlist. If that wasn’t you, email support@subsrelay.com and we’ll remove it.',
         'SubsRelay Cloud waitlist',
       ],
     },
   )
+}
+// The email a new account gets once it has a username: what SubsRelay is, the steps to set it up,
+// where to find things, and the security link that locks the account if someone else signed up
+// with this address.
+export function welcomeMail(env: Pick<Env, 'PORTAL_ORIGIN' | 'DOCS_ORIGIN'>, url: string, handle = '') {
+  const docs = env.DOCS_ORIGIN,
+    portal = env.PORTAL_ORIGIN
+  return letter(subjects.welcome, {
+    intro: [
+      'Thanks for signing up. Your account is ready' +
+        (handle ? ' and your username is ' + handle + '.' : '.'),
+      'SubsRelay turns the AI subscriptions you already pay for, and models on your own computer, into one OpenAI-compatible API. Your apps call it like any other API, and it runs on your machine.',
+      'You’re on Free: no limit on runs or machines, for personal, non-commercial use.',
+    ],
+    button: { text: 'Follow the quickstart', url: docs + '/quickstart#install' },
+    sections: [
+      {
+        heading: 'Set up in three steps',
+        numbered: true,
+        items: [
+          {
+            text: 'Install the SubsRelay app',
+            url: docs + '/install',
+            about: 'One command on macOS, Linux or Windows.',
+          },
+          {
+            text: 'Run agid to connect your models',
+            url: docs + '/quickstart#connect',
+            about:
+              'Setup finds Claude Code, Codex and Antigravity, helps you sign in to the ones you pick, and gives you your first API key. Copy it: it’s shown once.',
+          },
+          {
+            text: 'Link this computer',
+            url: docs + '/account',
+            about: 'Setup opens your portal. Check that the code matches your terminal, then approve.',
+          },
+        ],
+      },
+      {
+        heading: 'Good to know',
+        items: [
+          {
+            text: 'Connect your apps',
+            url: docs + '/integrations',
+            about: 'Step-by-step setup for OpenAI SDKs, LangChain, Cline, Zed, n8n and more.',
+          },
+          {
+            text: 'Your portal',
+            url: portal + '/machines',
+            about: 'See your linked machines, and add an authenticator app under Security.',
+          },
+          {
+            text: 'Troubleshooting',
+            url: docs + '/troubleshooting',
+            about: 'Fixes for common problems. Run agid doctor to check everything at once.',
+          },
+          {
+            text: cloudOpen ? 'SubsRelay Cloud' : 'SubsRelay Cloud is coming soon',
+            url: portal + '/cloud',
+            about: cloudOpen
+              ? 'Reach your computer from anywhere with a public HTTPS address.'
+              : 'Reach your computer from anywhere with a public HTTPS address. Join the waitlist in your portal.',
+          },
+          {
+            text: 'Contact support',
+            url: 'mailto:support@subsrelay.com',
+            about: 'Questions or problems? Email support@subsrelay.com.',
+          },
+        ],
+      },
+      {
+        heading: 'Didn’t sign up?',
+        text: [
+          'If someone else created this account with your email address, use the link below. It locks the account, signs out every session and blocks all of its machines. Only support can unlock it. The link works once, for 24 hours.',
+        ],
+        button: { text: 'This wasn’t me', url },
+      },
+    ],
+    small: ['SubsRelay account notifications'],
+  })
 }
 // Resend statuses that mean Resend cannot send for us right now: a refused or suspended key, an
 // unverified domain, a quota or rate limit, or a fault on its side. Anything else is a problem with
@@ -205,7 +307,8 @@ async function sendDue(sql: Sql, env: Env, user: string | null = null) {
         and (${user}::text is null or user_id=${user})
         order by next_attempt limit 10 for update skip locked
     ) update mail_queue q set next_attempt=now()+interval '2 minutes' from jobs j,"user" u
-      where j.id=q.id and u.id=q.user_id returning q.id,q.kind,q.machine_name,u.email`
+      where j.id=q.id and u.id=q.user_id returning q.id,q.kind,q.machine_name,u.email,
+      (select handle from profiles p where p.user_id=q.user_id) as handle`
     let sent = 0
     for (const row of batch) {
       const token = createHmac('sha256', env.BETTER_AUTH_SECRET)
@@ -214,12 +317,11 @@ async function sendDue(sql: Sql, env: Env, user: string | null = null) {
       await sql`update mail_queue set token_hash=${await hash(token)},expires_at=now()+interval '24 hours' where id=${row.id}`
       const url = env.PORTAL_ORIGIN + '/recover#' + token
       try {
-        await deliver(
-          env,
-          row.email,
-          template(row.kind, url, row.machine_name, env.PORTAL_ORIGIN),
-          'alert/' + row.id,
-        )
+        const content =
+          row.kind === 'welcome'
+            ? welcomeMail(env, url, row.handle ?? '')
+            : template(row.kind, url, row.machine_name, env.PORTAL_ORIGIN)
+        await deliver(env, row.email, content, 'alert/' + row.id)
         await sql`update mail_queue set sent_at=now() where id=${row.id}`
         sent++
       } catch {

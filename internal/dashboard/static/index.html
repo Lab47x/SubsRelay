@@ -22,6 +22,16 @@
   </form>
 </div>
 
+<div id="gone" class="login hidden">
+  <div class="card login-card gone-card" role="status">
+    <h1 class="brand"><img src="brand/mark.svg" alt="" width="28" height="28">SubsRelay</h1>
+    <p><strong>SubsRelay is uninstalled.</strong></p>
+    <ul id="gone-steps" class="un-steps"></ul>
+    <p class="muted" id="gone-text"></p>
+    <p class="muted small">You can close this tab.</p>
+  </div>
+</div>
+
 <div id="app" class="app hidden">
   <nav class="sidebar">
     <div class="brand"><img src="brand/mark.svg" alt="" width="22" height="22">SubsRelay</div>
@@ -202,6 +212,24 @@
           <button type="button" id="pw-remove" class="hidden">Remove password</button></p>
         <p class="small" id="pw-result" role="status"></p>
       </form>
+      <div id="uninstall" class="card step uninstall hidden">
+        <div class="card-head"><h3>Uninstall SubsRelay</h3></div>
+        <p class="muted">Remove SubsRelay from this computer. Your programs that use it stop working.</p>
+        <div class="choices" role="radiogroup" aria-label="What to remove">
+          <label class="choice"><input type="radio" name="un-mode" value="everything">
+            <span><strong>Remove everything</strong><span class="muted small">The program and all its files: settings, API keys, usage, sign-ins. This computer leaves your SubsRelay account.</span></span></label>
+          <label class="choice"><input type="radio" name="un-mode" value="program">
+            <span><strong>Remove the program only</strong><span class="muted small">Keep your settings, API keys, sign-ins and usage in their folder, so installing SubsRelay again carries on from there.</span></span></label>
+        </div>
+        <div id="un-plan" class="un-plan hidden">
+          <h4>This removes</h4><ul id="un-removes"></ul>
+          <h4>It keeps</h4><ul id="un-keeps"></ul>
+        </div>
+        <p class="muted small hidden" id="un-remote">SubsRelay can be reached from other computers, so it is uninstalled only on this computer: run <code>agid uninstall</code> there.</p>
+        <p><button type="button" class="danger" id="un-go" disabled>Uninstall</button></p>
+        <ul class="un-steps hidden" id="un-steps"></ul>
+        <p class="small" id="un-result" role="status"></p>
+      </div>
     </section>
   </main>
 </div>

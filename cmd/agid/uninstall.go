@@ -239,3 +239,19 @@ func waitStopped(ctx context.Context, wait time.Duration, yes bool) (bool, error
 		}
 	}
 }
+
+// finishUninstall ends the dashboard's Uninstall once the server has
+// stopped and closed its files: it deletes them, and on macOS has launchd
+// let go of this SubsRelay, which it would otherwise start again.
+func finishUninstall(u *uninstall.Uninstaller, m uninstall.Mode) {
+	fmt.Fprintln(os.Stderr, "Uninstalling SubsRelay, as asked in the dashboard.")
+	r := u.RemoveFiles(m, os.Getpid())
+	for _, s := range r.Steps {
+		if s.Err != "" {
+			fmt.Fprintf(os.Stderr, "  ✗ %s: %s\n", s.What, s.Err)
+		} else {
+			fmt.Fprintf(os.Stderr, "  ✓ %s\n", s.What)
+		}
+	}
+	_ = service.Unload()
+}

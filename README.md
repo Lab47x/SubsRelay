@@ -40,7 +40,7 @@ agid uninstall --all           # everything
 agid uninstall --keep-data     # the program only
 ```
 
-The `agid` menu has the same choice under "Uninstall SubsRelay". Either way SubsRelay stops running in the background and starting at login, the "SubsRelay dashboard" shortcut goes, and the `agid` program (which serves the dashboard too) is deleted.
+The `agid` menu has the same choice under "Uninstall SubsRelay", and so does the dashboard, at the bottom of Settings: it shows what each choice removes and keeps, asks once more, then SubsRelay stops and deletes its files (a dashboard other computers can reach doesn't offer it; run `agid uninstall` on the computer). Either way SubsRelay stops running in the background and starting at login, the "SubsRelay dashboard" shortcut goes, and the `agid` program (which serves the dashboard too) is deleted.
 
 - **Remove everything** also unlinks this computer from your SubsRelay account and deletes the data folder (`~/.agenticid`): settings, API keys, usage and logs, the agents' sign-ins for SubsRelay, SubsRelay's own copies of Claude Code and Codex, and the default working folder. If SubsRelay can't reach your account, it unlinks the computer here and asks you to remove it in the portal. On Windows it also takes the program's folder off your PATH when nothing else is in it. A data folder set with `AGID_HOME` loses only SubsRelay's own files, and stays if anything else is in it.
 - **Remove the program only** keeps the data folder and the account link. Install SubsRelay again and it carries on with the same keys and settings.

@@ -137,7 +137,9 @@ export function ClaudeCode() {
           <p>
             SubsRelay needs Claude Code v2.1.259 or later (v2.1.322 or later for your app’s own tools). If
             yours is missing or too old, setup offers to install SubsRelay’s own copy of the official build,
-            checked against Anthropic’s signature, and keeps it up to date. Your own install is left alone.
+            checked against Anthropic’s signature, and keeps it up to date. Your own install is left alone. On
+            Windows, a Claude Code installed with npm works: SubsRelay finds the native{' '}
+            <code>claude.exe</code> inside the package.
           </p>
         </Step>
         <Step title="Pick Claude Code and sign in">

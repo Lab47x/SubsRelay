@@ -452,9 +452,8 @@ export function Install() {
           setup offers to install SubsRelay’s own copy of the official build, kept apart from yours.
         </li>
         <li>
-          On Windows, SubsRelay runs only native <code>.exe</code> files. Install Claude Code with its native
-          installer. For Codex installed with npm, SubsRelay finds the native <code>codex.exe</code> inside
-          the package.
+          On Windows, SubsRelay runs only native <code>.exe</code> files. For Claude Code and Codex installed
+          with npm, it finds the native <code>claude.exe</code> or <code>codex.exe</code> inside the package.
         </li>
         <li>Antigravity works on Linux and Windows. It isn’t offered on macOS yet.</li>
       </ul>

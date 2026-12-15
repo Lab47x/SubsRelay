@@ -59,6 +59,12 @@ func TestRunTaskScript(t *testing.T) {
 	if wait < 0 || run < wait || !strings.Contains(s, "$c.ConnectAsync('127.0.0.1', 8787).Wait(500)") || strings.Contains(s, "/ENABLE") {
 		t.Fatalf("script:\n%s", s)
 	}
+	// A round ends after 10 seconds, and after 20 checks even where the
+	// clock or the connection can't be made.
+	if !strings.Contains(s, "$end = (Get-Date).AddSeconds(10)") || !strings.Contains(s, "$j -lt 20 -and (Get-Date) -lt $end") ||
+		!strings.Contains(s, "$i -lt 6;") || !strings.Contains(s, "if ($c) { $c.Close() }") {
+		t.Fatalf("script rounds:\n%s", s)
+	}
 
 	args, _ = helperArgs(7, true, "[::1]:9000")
 	s = decode(t, args[5])

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,8 +22,35 @@ import (
 
 const (
 	adminCookie = "agid_admin"
-	adminTTL    = 12 * time.Hour
+	// adminTTL is how long a dashboard sign-in lasts when other computers
+	// can reach the dashboard; localTTL when only this computer can, renewed
+	// as the dashboard is used, so it stays signed in like other apps.
+	adminTTL = 12 * time.Hour
+	localTTL = 30 * 24 * time.Hour
 )
+
+// sessionTTL is how long a dashboard sign-in made or used with r lasts. The
+// long one needs a loopback listen address and a request that came straight
+// from this computer: a proxy or tunnel here can make the dashboard reachable
+// from other devices, and says so in a forwarding header. A header can only
+// make a sign-in shorter.
+func (s *Server) sessionTTL(r *http.Request) time.Duration {
+	if host, _, err := net.SplitHostPort(s.Cfg.Listen); err != nil || !isLoopbackHost(host) {
+		return adminTTL
+	}
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return adminTTL
+		}
+	}
+	return localTTL
+}
+
+func (s *Server) setAdminCookie(w http.ResponseWriter, r *http.Request, tok string) {
+	ttl := s.sessionTTL(r)
+	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: tok, Path: "/dashboard", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: int(ttl.Seconds())})
+}
 
 func (s *Server) mountDashboard(mux *http.ServeMux) {
 	static, _ := fs.Sub(dashboard.Files, "static")
@@ -88,6 +116,9 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 			writeJSON(w, 401, map[string]any{"error": "login required", "password_set": s.passwordHash() != ""})
 			return
 		}
+		if ttl := s.sessionTTL(r); ttl > adminTTL && s.Store.RenewAdminSession(c.Value, ttl) {
+			s.setAdminCookie(w, r, c.Value)
+		}
 		if r.Method != http.MethodGet && r.Header.Get("X-Agid-Dashboard") != "1" {
 			writeJSON(w, 403, map[string]any{"error": "missing X-Agid-Dashboard header"})
 			return
@@ -98,11 +129,10 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) startAdminSession(w http.ResponseWriter, r *http.Request) error {
 	tok := keys.RandomToken(40)
-	if err := s.Store.AddAdminSession(tok, adminTTL); err != nil {
+	if err := s.Store.AddAdminSession(tok, s.sessionTTL(r)); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: tok, Path: "/dashboard", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: int(adminTTL.Seconds())})
+	s.setAdminCookie(w, r, tok)
 	return nil
 }
 

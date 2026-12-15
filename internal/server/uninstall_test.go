@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -112,6 +113,35 @@ func TestUninstallRemote(t *testing.T) {
 	e, call, c := settingsEnv(t)
 	f := &fakeUninstall{finished: make(chan uninstall.Mode, 1)}
 	e.srv.Uninstall = f.hooks(e.dir)
+
+	// On a loopback address, a request through a proxy or tunnel names its
+	// client in a forwarding header: the dashboard may then be reachable from
+	// other devices, so it gets the same answer as a LAN address.
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
+		for _, method := range []string{"GET", "POST"} {
+			req, _ := http.NewRequest(method, e.ts.URL+"/dashboard/api/uninstall", strings.NewReader(`{"mode":"everything"}`))
+			req.Header.Set("X-Agid-Dashboard", "1")
+			req.Header.Set(h, "203.0.113.7")
+			r, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := decode(t, r)
+			if method == "GET" && (r.StatusCode != 200 || m["local"] != false) {
+				t.Fatalf("plan through a proxy (%s): %d %v", h, r.StatusCode, m)
+			}
+			if method == "POST" && (r.StatusCode != 403 || !strings.Contains(fmt.Sprint(m["error"]), "agid uninstall")) {
+				t.Fatalf("uninstall through a proxy (%s): %d %v", h, r.StatusCode, m)
+			}
+		}
+	}
+	if len(f.removed) != 0 {
+		t.Fatalf("removed through a proxy: %v", f.removed)
+	}
+	if code, m := call("GET", "uninstall", "", c); code != 200 || m["local"] != true {
+		t.Fatalf("plan straight from this computer: %d %v", code, m)
+	}
+
 	e.srv.Cfg.Listen = "0.0.0.0:8787"
 	if code, m := call("GET", "uninstall", "", c); code != 200 || m["local"] != false {
 		t.Fatalf("plan: %d %v", code, m)

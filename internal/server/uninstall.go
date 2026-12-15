@@ -38,7 +38,7 @@ func (s *Server) apiUninstallPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"available":                   true,
-		"local":                       s.localOnly(),
+		"local":                       s.localOnly() && direct(r),
 		"data_dir":                    u.DataDir,
 		string(uninstall.Everything):  u.Summary(uninstall.Everything),
 		string(uninstall.ProgramOnly): u.Summary(uninstall.ProgramOnly),
@@ -46,15 +46,16 @@ func (s *Server) apiUninstallPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiUninstall removes SubsRelay. Only a dashboard that this computer alone
-// can reach may: on a LAN address, a guessed or leaked dashboard password
-// would otherwise let anyone there delete it. There, `agid uninstall` does.
+// can reach may: on a LAN address, or behind a proxy or tunnel that says so
+// in a forwarding header, a guessed or leaked dashboard password would
+// otherwise let anyone there delete it. There, `agid uninstall` does.
 func (s *Server) apiUninstall(w http.ResponseWriter, r *http.Request) {
 	if s.Uninstall == nil {
 		writeJSON(w, 404, map[string]any{"error": "SubsRelay can't be uninstalled from here"})
 		return
 	}
-	if !s.localOnly() {
-		writeJSON(w, 403, map[string]any{"error": "SubsRelay can be reached from other computers, so uninstall it on this computer: run agid uninstall"})
+	if !s.localOnly() || !direct(r) {
+		writeJSON(w, 403, map[string]any{"error": "This dashboard can be reached from other devices, so uninstall SubsRelay on this computer: run agid uninstall"})
 		return
 	}
 	var body struct {

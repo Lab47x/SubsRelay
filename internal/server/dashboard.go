@@ -35,15 +35,22 @@ const (
 // from other devices, and says so in a forwarding header. A header can only
 // make a sign-in shorter.
 func (s *Server) sessionTTL(r *http.Request) time.Duration {
-	if host, _, err := net.SplitHostPort(s.Cfg.Listen); err != nil || !isLoopbackHost(host) {
+	if host, _, err := net.SplitHostPort(s.Cfg.Listen); err != nil || !isLoopbackHost(host) || !direct(r) {
 		return adminTTL
 	}
+	return localTTL
+}
+
+// direct reports whether r came straight to SubsRelay: a proxy or tunnel in
+// front of it, which can make a loopback dashboard reachable from other
+// devices, names the client in a forwarding header.
+func direct(r *http.Request) bool {
 	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
 		if r.Header.Get(h) != "" {
-			return adminTTL
+			return false
 		}
 	}
-	return localTTL
+	return true
 }
 
 func (s *Server) setAdminCookie(w http.ResponseWriter, r *http.Request, tok string) {

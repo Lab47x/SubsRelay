@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
 import { docPaths } from '../src/docs/registry'
 import { dockerImage, pages } from '../src/shared'
+import { themeScriptHash } from '../server/core'
 
 // The docs have a host of their own; in development that is docs.localhost on the dev server's port.
 const docs = (path: string) => 'http://docs.localhost:5173' + path
@@ -253,9 +254,21 @@ test('the theme follows the system until you pick one, and the pick outlasts a r
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   const darkBackground = await background()
+  // The browser bar's colour follows the theme in use, not only the system setting.
+  const bars = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute('content')),
+    )
+  const paper = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim())
+  const darkPaper = await paper()
+  expect(await bars()).toEqual([darkPaper, darkPaper])
   await toggle.click()
   expect(await theme()).toBe('light')
   expect(await background()).not.toBe(darkBackground)
+  const lightPaper = await paper()
+  expect(lightPaper).not.toBe(darkPaper)
+  expect(await bars()).toEqual([lightPaper, lightPaper])
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   expect(await picked()).toBe('light')
   // The pick holds over a reload, on other pages, and when the system setting changes.
@@ -292,18 +305,25 @@ test('the portal’s sign-in screens and its header have the theme switch too', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 })
 })
-test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
+test('a prerendered page shows the current year after it hydrates, and its theme script may run', async ({
+  page,
+}) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the
-  // Worker does. `npm run build` runs before this in CI.
+  // Worker does, with the Worker's script policy: it allows the inline theme script only by its hash.
+  // `npm run build` runs before this in CI.
   const dist = fileURLToPath(new URL('../dist/', import.meta.url))
   expect(existsSync(dist + 'index.html'), 'run npm run build first').toBeTruthy()
   await page.route(
     (url) => url.pathname === '/' || url.pathname.startsWith('/assets/'),
     (route) => {
       const path = new URL(route.request().url()).pathname
-      return route.fulfill({ path: dist + (path === '/' ? 'index.html' : path.slice(1)) })
+      return route.fulfill({
+        path: dist + (path === '/' ? 'index.html' : path.slice(1)),
+        headers: { 'Content-Security-Policy': `script-src 'self' ${themeScriptHash}` },
+      })
     },
   )
+  await page.emulateMedia({ colorScheme: 'dark' })
   const errors: string[] = []
   page.on('console', (msg) => {
     if (msg.type() === 'error' && /hydrat|Minified React error/i.test(msg.text())) errors.push(msg.text())
@@ -312,6 +332,9 @@ test('a prerendered page shows the current year after it hydrates', async ({ pag
   await page.goto('/')
   await expect(page.locator('footer .copyright')).toHaveText('© 2031 SubsRelay')
   expect(errors).toEqual([])
+  // If the build changed the inline script's text, the policy would block it: no theme, no switch.
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  expect(await page.evaluate(() => typeof window.subsrelayTheme?.pick)).toBe('function')
 })
 test('docs: only the docs host loads the docs bundle, and a prerendered docs page hydrates', async ({
   page,

@@ -60,12 +60,18 @@ declare global {
   }
 }
 // Switches between the light and dark themes. Which icon shows comes from CSS, so the prerendered
-// button is right before it hydrates; aria-pressed follows data-theme once the page runs.
+// button is right before it hydrates; aria-pressed follows data-theme once the page runs. The
+// browser bar's colour (theme-color, which index.html sets from the system setting) follows it too.
 export function ThemeToggle() {
   const [dark, setDark] = useState<boolean>()
   useEffect(() => {
     const root = document.documentElement
-    const read = () => setDark(root.dataset.theme === 'dark')
+    const read = () => {
+      setDark(root.dataset.theme === 'dark')
+      const paper = getComputedStyle(root).getPropertyValue('--paper').trim()
+      for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
+        meta.setAttribute('content', paper)
+    }
     read()
     const watch = new MutationObserver(read)
     watch.observe(root, { attributes: true, attributeFilter: ['data-theme'] })

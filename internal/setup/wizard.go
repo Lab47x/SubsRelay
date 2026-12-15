@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -421,6 +423,9 @@ func (w *Wizard) finish() error {
 		return nil
 	}
 	say("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	// A SubsRelay already running is restarted with the saved settings: wait
+	// for the new one, not an answer from the one it replaces.
+	old, up := Instance(w.ctx, w.cfg)
 	if err := w.opts.ServiceInstall(); err != nil {
 		say("  %s SubsRelay couldn't start in the background: %v", badS, err)
 		if w.opts.ServeHere == nil {
@@ -439,7 +444,7 @@ func (w *Wizard) finish() error {
 		}
 		return w.opts.ServeHere()
 	}
-	if !WaitReady(w.ctx, w.cfg, 30*time.Second) {
+	if !WaitRestarted(w.ctx, w.cfg, old, up, 30*time.Second) {
 		say("  %s SubsRelay hasn't answered at %s yet. See %s, then run %s.", badS, BaseURL(w.cfg),
 			bold.Render("agid service status"), bold.Render("agid dashboard"))
 		return nil
@@ -509,19 +514,42 @@ func probeClient(cfg *config.Config) *http.Client {
 
 // WaitReady waits up to d for SubsRelay to answer at the address in cfg.
 func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
-	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
-	client := probeClient(cfg)
-	deadline := time.Now().Add(d)
-	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
+	return waitHealth(ctx, cfg, d, 500*time.Millisecond, func(_ string, up bool) bool { return up })
+}
+
+// Instance asks the SubsRelay at the address in cfg which process answers.
+// It reports that process's instance (empty from versions before 1.1.1,
+// which don't say) and whether anything answered.
+func Instance(ctx context.Context, cfg *config.Config) (string, bool) {
+	inst, up := healthz(ctx, probeClient(cfg), healthzURL(cfg))
+	return inst, up
+}
+
+// WaitRestarted waits up to d for a SubsRelay other than the one Instance
+// found before a restart (old, and whether it answered) to answer. The one
+// being replaced can answer for a few seconds after the restart was asked
+// for, so an answer from it doesn't count. Anything that answers after
+// SubsRelay was seen down is the new one, which is how two versions that
+// don't report an instance are told apart.
+func WaitRestarted(ctx context.Context, cfg *config.Config, old string, wasUp bool, d time.Duration) bool {
+	down := !wasUp
+	return waitHealth(ctx, cfg, d, 200*time.Millisecond, func(inst string, up bool) bool {
+		if !up {
+			down = true
 			return false
 		}
-		if resp, err := client.Do(req); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return true
-			}
+		return down || inst != old
+	})
+}
+
+// waitHealth asks /healthz every interval for up to d, until done says the
+// answer (the instance, and whether anything answered) is the one wanted.
+func waitHealth(ctx context.Context, cfg *config.Config, d, interval time.Duration, done func(inst string, up bool) bool) bool {
+	url, client := healthzURL(cfg), probeClient(cfg)
+	deadline := time.Now().Add(d)
+	for {
+		if done(healthz(ctx, client, url)) {
+			return true
 		}
 		if time.Now().After(deadline) {
 			return false
@@ -529,9 +557,35 @@ func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(interval):
 		}
 	}
+}
+
+func healthzURL(cfg *config.Config) string {
+	return strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
+}
+
+// healthz asks url once: whether SubsRelay answered, and the instance it
+// reported.
+func healthz(ctx context.Context, client *http.Client, url string) (string, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	var body struct {
+		Instance string `json:"instance"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&body)
+	return body.Instance, true
 }
 
 // chooseProviders asks which providers to use, starting from chosen, and

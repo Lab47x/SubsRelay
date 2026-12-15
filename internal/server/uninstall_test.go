@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,5 +160,50 @@ func TestUninstallRemote(t *testing.T) {
 	}
 	if code, _ := call("POST", "uninstall", `{"mode":"everything"}`, c); code != 404 {
 		t.Fatalf("Docker uninstall: %d", code)
+	}
+}
+
+// TestUninstallAndUpdateRefuseEachOther: while Update now runs, Uninstall is
+// refused, and once Uninstall has begun, so is Update now, which could put
+// the program back.
+func TestUninstallAndUpdateRefuseEachOther(t *testing.T) {
+	e, call, c := settingsEnv(t)
+	f := &fakeUninstall{finished: make(chan uninstall.Mode, 1)}
+	e.srv.Uninstall = f.hooks(e.dir)
+	release := make(chan struct{})
+	// Let a held update go before the server stops, even if the test fails.
+	letGo := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(letGo)
+	var installs atomic.Int32
+	e.srv.Release = Release{Version: "1.0.0", Newer: func() string { return "1.0.1" }, Command: "agid update",
+		Update: func(ctx context.Context) (Updated, error) {
+			<-release
+			installs.Add(1)
+			return Updated{Version: "1.0.1"}, nil
+		}}
+
+	updated := make(chan int, 1)
+	go func() { code, _ := call("POST", "update", "", c); updated <- code }()
+	waitFor(t, func() bool { return e.srv.updating.Load() })
+	if code, m := call("POST", "uninstall", `{"mode":"everything"}`, c); code != 409 || !strings.Contains(fmt.Sprint(m["error"]), "updating") {
+		t.Fatalf("uninstall during an update: %d %v", code, m)
+	}
+	if len(f.removed) != 0 || e.srv.uninstalling.Load() {
+		t.Fatalf("uninstall began during an update: %v", f.removed)
+	}
+	letGo()
+	if code := <-updated; code != 200 {
+		t.Fatalf("update: %d", code)
+	}
+
+	if code, m := call("POST", "uninstall", `{"mode":"everything"}`, c); code != 200 {
+		t.Fatalf("uninstall: %d %v", code, m)
+	}
+	<-f.finished
+	if code, m := call("POST", "update", "", c); code != 409 || !strings.Contains(fmt.Sprint(m["error"]), "uninstalled") {
+		t.Fatalf("update during an uninstall: %d %v", code, m)
+	}
+	if n := installs.Load(); n != 1 {
+		t.Fatalf("installs = %d, want 1", n)
 	}
 }

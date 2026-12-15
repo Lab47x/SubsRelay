@@ -116,6 +116,8 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .update { margin-bottom: 20px; }
 .update p { margin: 0; }
 .update .card-head button.link { padding: 0; font-size: 12px; }
+.update-now { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.update-now + pre { margin-top: 12px; }
 .new-key h4 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
 .new-key .card-head h3 { font-size: 15px; }
 .copy-row { display: flex; gap: 8px; align-items: stretch; }

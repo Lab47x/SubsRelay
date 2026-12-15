@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -108,7 +109,8 @@ func TestInstall(t *testing.T) {
 	if b, _ := os.ReadFile(exe); string(b) != "new linux agid" {
 		t.Fatalf("linux: program is %q", b)
 	}
-	if fi, _ := os.Stat(exe); fi.Mode().Perm()&0o100 == 0 {
+	// Windows has no executable bit, so only a Unix host can check it.
+	if fi, _ := os.Stat(exe); runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
 		t.Fatalf("linux: not executable: %v", fi.Mode())
 	}
 

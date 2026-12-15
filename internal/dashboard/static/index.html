@@ -50,7 +50,11 @@
   <main>
     <div id="update" class="card notice update hidden" role="status">
       <div class="card-head"><h3 id="update-title"></h3><button id="update-later" class="link" type="button">Not now</button></div>
-      <p class="muted">To update, run this in a terminal on this computer. SubsRelay restarts with the new version, and your keys and settings stay as they are.</p>
+      <p id="update-how" class="muted">To update, run this in a terminal on this computer. SubsRelay restarts with the new version, and your keys and settings stay as they are.</p>
+      <div id="update-now-row" class="update-now hidden">
+        <button id="update-now" class="primary" type="button">Update now</button>
+        <span id="update-state" class="muted small" aria-live="polite"></span>
+      </div>
       <pre id="update-command"></pre>
     </div>
     <header class="topbar">

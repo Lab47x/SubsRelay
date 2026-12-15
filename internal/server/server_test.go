@@ -825,3 +825,29 @@ func TestRootOpensTheDashboard(t *testing.T) {
 		t.Errorf("/nope: %d, want 404", r.StatusCode)
 	}
 }
+
+// TestHealthzInstance checks that /healthz names the process that answers,
+// so a restart can tell the new SubsRelay from the one it replaces.
+func TestHealthzInstance(t *testing.T) {
+	instance := func(e *env) string {
+		t.Helper()
+		r, err := http.Get(e.ts.URL + "/healthz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var body struct{ Status, Instance string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Status != "ok" {
+			t.Fatalf("healthz: %+v, %v", body, err)
+		}
+		return body.Instance
+	}
+	a, b := newEnv(t, nil), newEnv(t, nil)
+	first := instance(a)
+	if first == "" || instance(a) != first {
+		t.Fatalf("instance %q is not steady", first)
+	}
+	if instance(b) == first {
+		t.Fatal("two servers report the same instance")
+	}
+}

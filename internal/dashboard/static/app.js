@@ -541,7 +541,8 @@
 
   // ---- version and update notice ----
   // The running version, and a notice when a newer release is out. "Not now" hides the notice
-  // for that release until a newer one comes out.
+  // for that release until a newer one comes out. Where SubsRelay can update itself, Update now
+  // installs the release and restarts SubsRelay, and the page waits for the new version.
   async function loadVersion() {
     const d = await api("version");
     $("version").textContent = d.version && d.version !== "dev" ? " · " + d.version : "";
@@ -551,10 +552,46 @@
     if (!d.update) return;
     $("update-title").textContent = `SubsRelay ${d.update} is out (you have ${d.version})`;
     $("update-command").textContent = d.command;
+    $("update-now-row").classList.toggle("hidden", !d.can_update);
+    $("update-how").textContent = d.can_update
+      ? "Update now downloads it, checks it and restarts SubsRelay with it, which takes a few seconds. Your keys and settings stay as they are. Or run this in a terminal on this computer:"
+      : "To update, run this in a terminal on this computer. SubsRelay restarts with the new version, and your keys and settings stay as they are.";
+    $("update-now").onclick = () => updateNow(d.update);
     $("update-later").onclick = () => {
       try { localStorage.setItem("subsrelay-update-later", d.update); } catch {}
       $("update").classList.add("hidden");
     };
+  }
+
+  async function updateNow(release) {
+    const busy = (on) => { $("update-now").disabled = on; $("update-later").disabled = on; };
+    const say = (text) => { $("update-state").textContent = text; };
+    busy(true);
+    say(`Downloading SubsRelay ${release}…`);
+    let r;
+    try {
+      r = await api("update", { method: "POST" });
+    } catch (err) {
+      busy(false);
+      say(err.message === "login required" ? "" : err.message);
+      return;
+    }
+    if (!r.restarting) {
+      $("update-now").classList.add("hidden");
+      say(`SubsRelay ${r.version} is installed. Stop SubsRelay where it runs and start it again (agid serve) to use it.`);
+      return;
+    }
+    say(`Restarting SubsRelay with ${r.version}…`);
+    // The old SubsRelay answers until it stops, then nothing does until the new one starts.
+    const until = Date.now() + 90000;
+    while (Date.now() < until) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      const res = await fetch("api/version", { credentials: "same-origin", headers: { "X-Agid-Dashboard": "1" } }).catch(() => null);
+      if (res && res.status === 401) return location.reload(); // the new one asks to sign in again
+      const v = res && res.ok ? await res.json().catch(() => null) : null;
+      if (v && v.version === r.version) return location.reload();
+    }
+    say("SubsRelay hasn't come back yet. Check it with `agid service status`, or start it with `agid service restart`.");
   }
 
   // Opens the page in the address, or else Get started while something there is left to do.

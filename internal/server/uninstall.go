@@ -74,6 +74,14 @@ func (s *Server) apiUninstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, map[string]any{"error": "SubsRelay is already being uninstalled"})
 		return
 	}
+	// Update now could put the program back, or restart it, while it goes.
+	// Each sets its own flag before it reads the other's, so of two at once
+	// at least one sees the other.
+	if s.updating.Load() {
+		s.uninstalling.Store(false)
+		writeJSON(w, 409, map[string]any{"error": "SubsRelay is updating. Try again once it has restarted."})
+		return
+	}
 	u, err := s.Uninstall.New()
 	if err != nil {
 		s.uninstalling.Store(false)

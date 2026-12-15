@@ -123,8 +123,8 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .copy-row button { flex-shrink: 0; }
 .copy-row.top { align-items: flex-start; }
 .copy-row.top button { padding: 8px 13px; }
-.new-key a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.new-key a:hover { color: var(--ink); }
+.new-key a, #app-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.new-key a:hover, #app-text a:hover { color: var(--ink); }
 .use { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; margin: 0 0 12px; }
 .use dt { color: var(--quiet); font-size: 12px; }
 .use dd { margin: 0; min-width: 0; }
@@ -135,3 +135,6 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .try .tabs button { font-weight: 500; font-size: 12px; padding: 3px 10px; }
 .try .tabs button[aria-selected=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .try pre { white-space: pre; }
+.app-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.app-links a.button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 540; }
+.app-links a.button:hover { background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }

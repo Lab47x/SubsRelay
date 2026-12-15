@@ -124,7 +124,11 @@
       if (!acct.linked && link.running) linkTimer = setTimeout(() => { if (state.page === "start") loadStart().catch(() => {}); }, 3000);
     }
     setPill("key-state", d.keys > 0);
-    $("base-url").textContent = location.origin + "/v1";
+    $("base-url").textContent = $("app-url").textContent = d.base_url;
+    setPill("app-state", d.used);
+    $("app-text").innerHTML = d.used
+      ? `An app has called SubsRelay. See its requests in <a href="#logs">Logs</a>.`
+      : d.keys > 0 ? "This step is done when an app sends its first request with one of your keys." : "Create an API key first.";
     return d;
   }
   $("link-start").addEventListener("click", async () => {

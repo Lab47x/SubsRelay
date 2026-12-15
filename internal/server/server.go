@@ -41,6 +41,9 @@ type Server struct {
 	Log       *slog.Logger
 	// Account refuses Runs while the Machine is not linked; nil requires no Account.
 	Account *account.Account
+	// Startup turns starting SubsRelay at login on and off; nil when this
+	// system has no such setting, as in Docker.
+	Startup Startup
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -61,12 +64,20 @@ type Options struct {
 	Providers *provider.Registry // the providers and their model ids
 	Log       *slog.Logger
 	Account   *account.Account // the Machine's link to its Account; nil for none
+	Startup   Startup          // starting at login; nil where it can't be set
+}
+
+// Startup turns starting SubsRelay in the background at login on and off.
+// Neither starts nor stops the SubsRelay that is running.
+type Startup interface {
+	StartsAtLogin() (bool, error)
+	SetStartAtLogin(on bool) error
 }
 
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		Account:  o.Account,
+		Account: o.Account, Startup: o.Startup,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }

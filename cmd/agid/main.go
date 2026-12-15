@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
+	"github.com/lab47x/agenticid/internal/proc"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/service"
@@ -135,6 +137,13 @@ func main() {
 	}
 }
 
+// serviceStartup is starting at login for the dashboard: the background
+// service, switched on and off without starting or stopping this SubsRelay.
+type serviceStartup struct{}
+
+func (serviceStartup) StartsAtLogin() (bool, error)  { return service.StartsAtLogin() }
+func (serviceStartup) SetStartAtLogin(on bool) error { return service.SetStartAtLogin(on) }
+
 func serviceInstaller() func() error {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return nil // containers run `agid serve` as their main process
@@ -211,13 +220,46 @@ func openStore() (*config.Config, *store.Store, []byte, error) {
 
 // ---- serve ----
 
-func serve(ctx context.Context, args []string) error {
+// openServeLog opens logs/agid.log in the data folder for `agid serve
+// --background`. A log past 10 MB is moved to agid.log.1 first, replacing
+// the one before.
+func openServeLog() (*os.File, error) {
+	dir := config.Path("logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	p := filepath.Join(dir, "agid.log")
+	if fi, err := os.Stat(p); err == nil && fi.Size() > 10<<20 {
+		_ = os.Rename(p, p+".1")
+	}
+	return os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+}
+
+func serve(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "", "address to listen on (default from config, 127.0.0.1:8787)")
 	insecure := fs.Bool("allow-insecure-remote", false, "allow a non-localhost address without TLS (for Docker, behind a host port bound to 127.0.0.1)")
 	jsonLogs := fs.Bool("json-logs", false, "log as JSON")
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
+	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
 	fs.Parse(args)
+	var logOut io.Writer = os.Stderr
+	if *background {
+		f, ferr := openServeLog()
+		if ferr != nil {
+			return ferr
+		}
+		defer f.Close()
+		// Nothing reads the console from here on: errors go to the log too.
+		defer func() {
+			if err != nil {
+				fmt.Fprintf(f, "time=%s level=ERROR msg=%q\n", time.Now().Format(time.RFC3339), "SubsRelay stopped: "+err.Error())
+			}
+		}()
+		logOut = f
+		proc.HideWindows()
+		_ = proc.Detach()
+	}
 	if *wait && !config.Exists() {
 		fmt.Fprintln(os.Stderr, "SubsRelay is not set up yet. Run: docker compose exec -it agenticid agid setup")
 		for !config.Exists() {
@@ -259,9 +301,9 @@ func serve(ctx context.Context, args []string) error {
 			"or pass --allow-insecure-remote when a firewall or Docker port binding keeps it private", cfg.Listen)
 	}
 
-	var handler slog.Handler = slog.NewTextHandler(os.Stderr, nil)
+	var handler slog.Handler = slog.NewTextHandler(logOut, nil)
 	if *jsonLogs {
-		handler = slog.NewJSONHandler(os.Stderr, nil)
+		handler = slog.NewJSONHandler(logOut, nil)
 	}
 	log := slog.New(handler)
 	for _, w := range pol.Warnings() {
@@ -278,8 +320,12 @@ func serve(ctx context.Context, args []string) error {
 		log.Warn(s.Problem)
 	}
 	go acct.Run(ctx, log, time.Minute)
+	var startup server.Startup
+	if serviceInstaller() != nil && os.Getenv("AGID_HEADLESS") == "" {
+		startup = serviceStartup{}
+	}
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: reg, Log: log, Account: acct})
+		Providers: reg, Log: log, Account: acct, Startup: startup})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,

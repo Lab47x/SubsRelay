@@ -233,7 +233,7 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **Logs:** recent requests with filters and error details
 - **API keys:** create, revoke, rotate, turn off and on, change scope
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
-- **Settings:** the working folder and the dashboard password, saved to `config.toml` and used at once; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
+- **Settings:** the working folder and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
 
 Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
 
@@ -258,6 +258,10 @@ agid service uninstall
 ```
 
 The service runs as your user, because the CLIs keep their sign-ins in your profile (on macOS, Claude Code keeps SubsRelay's sign-in in your login keychain).
+
+On Windows, the logon task is for your own sign-in only and runs with your normal rights, so installing it needs no administrator terminal. It runs `agid serve --background`, which opens no console window and logs to `logs\agid.log` in the data folder; it keeps running on battery and has no time limit. A task made by SubsRelay 1.0.0 from an administrator terminal can only be replaced from one: run `schtasks /Delete /TN AgenticID /F` there once.
+
+Turn starting at login off or on in the dashboard (Settings). That leaves SubsRelay running either way.
 
 ## Security
 

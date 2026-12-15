@@ -149,3 +149,46 @@ func TestSettingsKeepServeFlags(t *testing.T) {
 		t.Fatalf("config.toml listen %q, want %q", saved.Listen, onDisk)
 	}
 }
+
+// fakeStartup stands in for the system's start-at-login setting.
+type fakeStartup struct {
+	on  bool
+	err error
+}
+
+func (f *fakeStartup) StartsAtLogin() (bool, error) { return f.on, nil }
+func (f *fakeStartup) SetStartAtLogin(on bool) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.on = on
+	return nil
+}
+
+// TestSettingsStartAtLogin turns starting at login off and on from the
+// dashboard, and hides it where the system has no such setting.
+func TestSettingsStartAtLogin(t *testing.T) {
+	e, call, c := settingsEnv(t)
+	if _, m := call("GET", "settings", "", c); m["start_at_login"].(map[string]any)["available"] != false {
+		t.Fatalf("without a system setting: %v", m["start_at_login"])
+	}
+	if code, _ := call("POST", "settings/start-at-login", `{"on":true}`, c); code != 404 {
+		t.Fatalf("set without a system setting: %d", code)
+	}
+
+	st := &fakeStartup{on: true}
+	e.srv.Startup = st
+	if _, m := call("GET", "settings", "", c); m["start_at_login"].(map[string]any)["on"] != true {
+		t.Fatalf("on: %v", m["start_at_login"])
+	}
+	if code, m := call("POST", "settings/start-at-login", `{"on":false}`, c); code != 200 || m["on"] != false || st.on {
+		t.Fatalf("turn off: %d %v", code, m)
+	}
+	if code, _ := call("POST", "settings/start-at-login", `{}`, c); code != 400 {
+		t.Fatalf("no on/off: %d", code)
+	}
+	st.err = fmt.Errorf("Windows refused")
+	if code, m := call("POST", "settings/start-at-login", `{"on":true}`, c); code != 500 || !strings.Contains(fmt.Sprint(m["error"]), "refused") {
+		t.Fatalf("refused: %d %v", code, m)
+	}
+}

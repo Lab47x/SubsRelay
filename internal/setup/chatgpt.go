@@ -49,7 +49,7 @@ func (w *Wizard) setupChatGPT() outcome {
 		return back
 	case "yes":
 	default:
-		say("  %s ChatGPT is not signed in for SubsRelay, so it stays off. Run `agid login chatgpt` later.", badS)
+		say("  %s ChatGPT stays off for now. Turn it on later with `agid login chatgpt`.", offS)
 		return off
 	}
 	cred, err := SignInChatGPT(w.ctx, config.Home(), Headless())

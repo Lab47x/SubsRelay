@@ -60,6 +60,17 @@ func (s *Server) apiStart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// apiLinkState answers only the link and the Account, which is all the page
+// asks every few seconds while a link waits for approval: /start runs every
+// agent's checks.
+func (s *Server) apiLinkState(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"link": s.linkState()}
+	if s.Account != nil && s.Account.Enforced() {
+		out["account"] = s.Account.Status()
+	}
+	writeJSON(w, 200, out)
+}
+
 func (s *Server) linkState() map[string]any {
 	s.linking.mu.Lock()
 	defer s.linking.mu.Unlock()
@@ -73,7 +84,7 @@ func (s *Server) linkState() map[string]any {
 // apiLink starts linking this Machine to the Owner's Account, as `agid link`
 // does, and answers with the portal address and the code to compare there.
 // The link finishes in the background once the Owner approves it; the page
-// asks /start until it shows. A link already waiting is answered again.
+// asks GET /link until it shows. A link already waiting is answered again.
 func (s *Server) apiLink(w http.ResponseWriter, r *http.Request) {
 	if s.Account == nil || !s.Account.Enforced() {
 		writeJSON(w, 400, map[string]any{"error": "this build of SubsRelay needs no account"})

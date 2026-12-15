@@ -88,7 +88,7 @@
   // ---- get started ----
   // What is left to set up: the agents (each with a test prompt), the link to the SubsRelay
   // account, and a first API key. While a link waits for approval in the portal, the page asks
-  // again every few seconds.
+  // for the link's state every few seconds.
   const setPill = (id, done) => { $(id).className = "pill " + (done ? "ok" : "off"); $(id).textContent = done ? "Done" : "To do"; };
   let linkTimer = 0;
   // Each agent's last test prompt, by name, so the page keeps it when it asks /start again.
@@ -121,11 +121,22 @@
         $("link-url").href = link.url;
         $("link-wait").textContent = "Waiting for you to approve it" + (link.expires ? ` (until ${new Date(link.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})` : "") + "…";
       }
-      if (!acct.linked && link.running) linkTimer = setTimeout(() => { if (state.page === "start") loadStart().catch(() => {}); }, 3000);
+      if (!acct.linked && link.running) linkTimer = setTimeout(waitForLink, 3000);
     }
     setPill("key-state", d.keys > 0);
     $("base-url").textContent = location.origin + "/v1";
     return d;
+  }
+  // While a link waits for approval, ask only for its state (/start runs every agent's checks),
+  // and load the whole page again once it ends or a new code shows.
+  async function waitForLink() {
+    if (state.page !== "start") return;
+    const d = await api("link").catch(() => null);
+    if (!d || (d.link.running && !d.account?.linked && (d.link.code || "") === $("link-code").textContent)) {
+      linkTimer = setTimeout(waitForLink, 3000);
+      return;
+    }
+    loadStart().catch(() => {});
   }
   $("link-start").addEventListener("click", async () => {
     $("link-error").textContent = "";

@@ -30,6 +30,7 @@ var (
 	title = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#D97757"))
 	okS   = lipgloss.NewStyle().Foreground(lipgloss.Color("#2B8A4B")).Render("✓")
 	badS  = lipgloss.NewStyle().Foreground(lipgloss.Color("#C2362B")).Render("✗")
+	offS  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8A8A85")).Render("○") // not set up yet: nothing wrong
 	dim   = lipgloss.NewStyle().Foreground(lipgloss.Color("#8A8A85"))
 	bold  = lipgloss.NewStyle().Bold(true)
 )
@@ -264,11 +265,23 @@ func (w *Wizard) settingsDir(name string) string {
 	return w.cfg.ClaudeSettingsDir()
 }
 
-func line(s provider.Readiness, label string) string {
-	mark := badS
-	if s.Ready {
-		mark = okS
+// mark is ✓ for a provider runs can use, ○ for one simply not set up yet
+// (not installed, not signed in, or not offered here), and ✗ for a problem to
+// fix, such as a version that is too old or a launcher SubsRelay refuses.
+func mark(s provider.Readiness) string {
+	switch {
+	case s.Ready:
+		return okS
+	case s.TooOld:
+		return badS
+	case s.Path == "" && s.Detail != "not installed" && s.Detail != provider.AntigravityOnMac:
+		return badS
 	}
+	return offS
+}
+
+func line(s provider.Readiness, label string) string {
+	mark := mark(s)
 	ver := ""
 	if s.Version != "" {
 		ver = " " + s.Version
@@ -287,12 +300,12 @@ func (w *Wizard) runInteractive() error {
 	say(line(w.claude, "Claude Code"))
 	say(line(w.codex, "Codex"))
 	say(line(w.agy, "Antigravity"))
-	orMark := badS
+	orMark := offS
 	if w.sec.OpenRouterKey != "" {
 		orMark = okS
 	}
 	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
-	gptMark, gptDetail := badS, "not signed in"
+	gptMark, gptDetail := offS, "not signed in"
 	if c := chatgptSaved(config.Home()); c != nil && c.ClientID != "" {
 		gptMark, gptDetail = okS, "signed in as "+c.Email
 	}
@@ -581,7 +594,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 			return back
 		case "install":
 		default:
-			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", badS, label)
+			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", offS, label)
 			return off
 		}
 		if !w.installCopy(name) {
@@ -604,20 +617,49 @@ func (w *Wizard) setupCLI(name string) outcome {
 	} else if name == provider.NameCodex && w.cfg.Codex.Auth != "" {
 		auth = w.cfg.Codex.Auth
 	}
+	savedKey := w.sec.AnthropicAPIKey
 	planLabel := "Sign in with my Claude subscription (recommended)"
 	keyLabel := "Use an Anthropic API key (billed per token)"
 	if name == provider.NameCodex {
+		savedKey = w.sec.CodexAPIKey
 		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
 	}
-	switch v := choose("How should "+label+" sign in?", "", auth,
-		huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key")); v {
-	case goBack:
-		return back
-	case "subscription", "api_key":
-		auth = v
+	headless := Headless()
+	step := LoginClaude(st.Path, dir)
+	if name == provider.NameCodex {
+		step = LoginCodex(st.Path, dir, headless)
 	}
 
-	if auth == "api_key" {
+	// One question: how it signs in. Picking the sign-in starts it.
+	var opts []huh.Option[string]
+	value := "subscription"
+	switch {
+	case auth == "subscription" && st.SignedIn:
+		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+st.Detail, "keep")), "keep"
+	case auth == "api_key" && savedKey != "":
+		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
+	case auth == "api_key":
+		value = "api_key"
+	}
+	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
+		huh.NewOption("Not now: leave "+label+" off", "skip"))
+	desc := "SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings, instructions and history stay out of API runs."
+	if !st.SignedIn {
+		if headless {
+			desc += " Signing in runs `" + step.Display + "`: open the link it prints on any device, sign in, and paste the code back if asked."
+		} else {
+			desc += " Signing in runs `" + step.Display + "`, which opens the sign-in page in your browser."
+		}
+	}
+	choice := choose("How should "+label+" sign in for SubsRelay?", desc, value, opts...)
+	switch {
+	case choice == goBack:
+		return back
+	case choice == "keep" && auth == "api_key":
+		w.useCLI(name, st)
+		say("  %s %s will use the saved API key", okS, label)
+		return on
+	case choice == "api_key":
 		key := ""
 		if err := huh.NewInput().Title("Paste the API key").EchoMode(huh.EchoModePassword).Value(&key).
 			Validate(func(s string) error {
@@ -636,6 +678,9 @@ func (w *Wizard) setupCLI(name string) outcome {
 		w.useCLI(name, st)
 		say("  %s %s will use the API key", okS, label)
 		return on
+	case choice != "keep" && choice != "subscription":
+		say("  %s %s stays off for now. Turn it on later with `agid setup` or `agid login %s`.", offS, label, name)
+		return off
 	}
 
 	if name == provider.NameClaude {
@@ -644,28 +689,16 @@ func (w *Wizard) setupCLI(name string) outcome {
 		w.cfg.Codex.Auth = "subscription"
 	}
 	w.useCLI(name, st)
-	if !st.SignedIn {
-		say(dim.Render("  SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
-		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
-	}
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
-		headless := Headless()
-		step := LoginClaude(st.Path, dir)
-		if name == provider.NameCodex {
-			step = LoginCodex(st.Path, dir, headless)
-		}
-		hint := "Your browser will open the sign-in page."
-		if headless {
-			hint = "No browser here: open the link it prints on any device, sign in, and paste the code back if asked."
-		}
-		v := choose("Sign in to "+label+" for SubsRelay now?",
-			"Runs `"+step.Display+"` with SubsRelay's settings folder. "+hint, "",
-			huh.NewOption("Sign in now", "yes"), huh.NewOption("Not now", "no"))
-		if v == goBack {
-			return back
-		}
-		if v != "yes" {
-			break
+		if attempt > 0 {
+			v := choose("Sign-in didn't finish. Try again?", "", "",
+				huh.NewOption("Try again", "yes"), huh.NewOption("Not now", "no"))
+			if v == goBack {
+				return back
+			}
+			if v != "yes" {
+				break
+			}
 		}
 		if err := step.Run(); err != nil {
 			say("  %s Sign-in did not finish: %v", badS, err)
@@ -711,7 +744,7 @@ func (w *Wizard) setupAntigravity() outcome {
 			return back
 		}
 		if v != "yes" {
-			say("  %s Antigravity is not signed in for SubsRelay, so it stays off. Run `agid login antigravity` later.", badS)
+			say("  %s Antigravity stays off for now. Turn it on later with `agid login antigravity`.", offS)
 			return off
 		}
 		step := LoginAntigravity(st.Path, dir)

@@ -135,9 +135,14 @@ func (u *Uninstaller) Summary(m Mode) Summary {
 }
 
 // workspaceInData reports whether the working folder is inside the data
-// folder, as it is by default, so that removing everything removes it.
+// folder, as it is by default, so that removing everything removes it. A
+// working folder that is a folder chosen with AGID_HOME itself is not: only
+// SubsRelay's own files go from there, so the user's files in it stay.
 func (u *Uninstaller) workspaceInData() bool {
-	return u.Workspace != "" && within(u.Workspace, u.DataDir)
+	if u.Workspace == "" || !within(u.Workspace, u.DataDir) {
+		return false
+	}
+	return u.DefaultData || filepath.Clean(u.Workspace) != filepath.Clean(u.DataDir)
 }
 
 func (u *Uninstaller) dataExists() bool {

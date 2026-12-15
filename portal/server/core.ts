@@ -66,14 +66,19 @@ export async function hash(input: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   return Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('')
 }
-export async function limit(sql: DB, key: string, max: number, seconds = 300) {
+// Counts one use of a key and says whether it is still within max uses in the window.
+export async function withinLimit(sql: DB, key: string, max: number, seconds = 300) {
   const bucket = await hash(key)
   const [row] = await sql`insert into request_limits values (${bucket},1,now()+${seconds}*interval '1 second')
     on conflict(bucket) do update set
       hits=case when request_limits.expires_at<=now() then 1 else request_limits.hits+1 end,
       expires_at=case when request_limits.expires_at<=now() then excluded.expires_at else request_limits.expires_at end
     returning hits`
-  if (row.hits > max) reject('Too many attempts. Please wait a few minutes.', 429)
+  return row.hits <= max
+}
+export async function limit(sql: DB, key: string, max: number, seconds = 300) {
+  if (!(await withinLimit(sql, key, max, seconds)))
+    reject('Too many attempts. Please wait a few minutes.', 429)
 }
 export function cloudDomain(env: Env) {
   const domain = env.CLOUD_DOMAIN?.toLowerCase()

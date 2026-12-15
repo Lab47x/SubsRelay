@@ -1,7 +1,16 @@
 import type { Sql } from 'postgres'
 import { z } from 'zod'
 import { type Account, cloudOpen, hasCloud, nameError, suffix } from '../src/shared'
-import { cloudDomain, hash, reject, type DB, type Env, type Identity, type Profile } from './core'
+import {
+  cloudDomain,
+  hash,
+  reject,
+  withinLimit,
+  type DB,
+  type Env,
+  type Identity,
+  type Profile,
+} from './core'
 import { verifyOtp, verified } from './auth'
 
 async function find(sql: DB, id: Identity, lock = false) {
@@ -33,6 +42,17 @@ export async function createProfile(sql: Sql, user: Identity, name: string) {
     }
   }
   reject('Please choose a different name.', 409)
+}
+// Most waitlist confirmations sent in an hour. Each address gets one confirmation at most, but anyone
+// can enter any address, so this keeps a flood of made-up ones from spending the email quota or the
+// domain's reputation. Addresses past the cap still join; they just aren't sent a confirmation.
+export const waitlistMailPerHour = 100
+// Adds an address to the waitlist. Says whether to send it the confirmation: only a new address
+// gets one, so nobody can send the same person a stream of them.
+export async function joinWaitlist(sql: DB, email: string) {
+  const [added] =
+    await sql`insert into waitlist(email) values(${email}) on conflict do nothing returning email`
+  return !!added && (await withinLimit(sql, 'waitlist-mail', waitlistMailPerHour, 3600))
 }
 export async function sessionState(sql: DB, env: Env, id: Identity) {
   const p = await find(sql, id)

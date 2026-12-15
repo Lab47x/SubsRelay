@@ -4,7 +4,16 @@ import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import type { Sql } from 'postgres'
-import { createProfile, device, sessionState, profile, redeem, redeemInvite } from '../server/accounts'
+import {
+  createProfile,
+  device,
+  joinWaitlist,
+  sessionState,
+  profile,
+  redeem,
+  redeemInvite,
+  waitlistMailPerHour,
+} from '../server/accounts'
 import { createAuth, startMfa, mfaAction, verifyOtp, verified } from '../server/auth'
 import { type Env, hash, limit } from '../server/core'
 import { processMail, recover, sendNow } from '../server/mail'
@@ -234,6 +243,16 @@ test('a welcome security link locks the account, and the portal then says so ins
   assert.deepEqual(await recover(sql, welcome.text.split('#').at(-1)!), { locked: true })
   assert.deepEqual(await sessionState(sql, env, lena), { stage: 'locked' })
   await assert.rejects(profile(sql, lena), /locked/)
+})
+test('only a new waitlist address gets a confirmation, and at most a capped number an hour', async () => {
+  assert.equal(await joinWaitlist(sql, 'first@example.com'), true)
+  assert.equal(await joinWaitlist(sql, 'first@example.com'), false)
+  for (let i = 1; i < waitlistMailPerHour; i++)
+    assert.equal(await joinWaitlist(sql, 'person' + i + '@example.com'), true)
+  // Past the cap the address still joins, without an email.
+  assert.equal(await joinWaitlist(sql, 'late@example.com'), false)
+  assert.equal((await count("waitlist where email='late@example.com'")).n, 1)
+  await db.exec('delete from waitlist')
 })
 test('database-backed request limits persist between calls', async () => {
   await limit(sql, 'test', 1)

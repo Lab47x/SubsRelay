@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 import type { Sql } from 'postgres'
 import tokens from '../../brand/tokens.json'
+import { cloudOpen } from '../src/shared'
 import { type Env, hash, reject } from './core'
 
 const color = tokens.light
@@ -59,6 +60,84 @@ export function template(kind: Kind, url: string, name = '', portal = 'https://p
       ': ' +
       url,
   }
+}
+type Link = { text: string; url: string }
+type Item = Link & { about: string }
+// The layout of the longer, friendlier emails: paragraphs, one button, a short list of links with a
+// line about each, and small print. Every piece is plain text, escaped here.
+function letter(
+  subject: string,
+  {
+    intro,
+    button,
+    heading,
+    items,
+    small,
+  }: { intro: string[]; button: Link; heading: string; items: Item[]; small: string[] },
+) {
+  const link = `color:${color.action};font-weight:bold`
+  const html = `<!doctype html><html lang="en"><body style="margin:0;background:${color.paper};color:${color.ink};font:16px/1.6 Arial,sans-serif"><div style="max-width:500px;margin:auto;padding:40px 24px">
+    <strong style="color:${color.action};font-size:21px">SubsRelay</strong><h1 style="font-size:27px;line-height:1.2">${escape(subject)}</h1>
+    ${intro.map((p) => `<p>${escape(p)}</p>`).join('')}
+    <p style="margin:28px 0"><a style="background:${color.ink};color:white;text-decoration:none;padding:14px 20px;border-radius:9px" href="${escape(button.url)}">${escape(button.text)}</a></p>
+    <h2 style="font-size:19px;margin-top:32px">${escape(heading)}</h2>
+    ${items.map((i) => `<p><a style="${link}" href="${escape(i.url)}">${escape(i.text)}</a><br>${escape(i.about)}</p>`).join('')}
+    ${small.map((p) => `<p style="font-size:13px;color:${color.quiet}">${escape(p)}</p>`).join('')}</div></body></html>`
+  const text = [
+    subject,
+    ...intro,
+    button.text + ': ' + button.url,
+    heading + '\n\n' + items.map((i) => '- ' + i.text + ': ' + i.url + '\n  ' + i.about).join('\n'),
+    ...small,
+  ].join('\n\n')
+  return { subject, html, text }
+}
+// What anyone can use for free today, with no waiting.
+function freeToday(env: Pick<Env, 'PORTAL_ORIGIN' | 'DOCS_ORIGIN'>): Item[] {
+  return [
+    {
+      text: 'Install SubsRelay',
+      url: env.DOCS_ORIGIN + '/install',
+      about: 'One command on macOS, Linux or Windows.',
+    },
+    {
+      text: 'Create a free account',
+      url: env.PORTAL_ORIGIN + '/sign-up',
+      about: 'Link your computers. Free has no limit on runs or machines, for personal, non-commercial use.',
+    },
+    {
+      text: 'Connect your models',
+      url: env.DOCS_ORIGIN + '/providers',
+      about: 'Use Claude, ChatGPT, Antigravity, OpenRouter or models on your own computer.',
+    },
+    {
+      text: 'Browse integrations',
+      url: env.DOCS_ORIGIN + '/integrations',
+      about: 'Step-by-step setup for OpenAI SDKs, LangChain, Cline, Zed, n8n and more.',
+    },
+  ]
+}
+// The confirmation a new waitlist address gets. Nothing in it comes from the visitor, so the form
+// can't be used to send anyone a message of someone else's choosing.
+export function waitlistMail(env: Pick<Env, 'PORTAL_ORIGIN' | 'DOCS_ORIGIN'>) {
+  return letter(
+    cloudOpen ? 'You’re on the list for SubsRelay Cloud' : 'You’re on the SubsRelay Cloud waitlist',
+    {
+      intro: [
+        cloudOpen
+          ? 'Thanks for joining. We’re inviting people to Cloud in batches, and we’ll email you when your invitation is ready.'
+          : 'Thanks for joining. We’ll email you when SubsRelay Cloud and Business open. Cloud gives your computer a public HTTPS address, so your apps can reach SubsRelay from anywhere.',
+        'You don’t have to wait to get started. SubsRelay runs free on your own computer today: it turns your AI subscriptions and local models into one OpenAI-compatible API.',
+      ],
+      button: { text: 'Start with the quickstart', url: env.DOCS_ORIGIN + '/quickstart' },
+      heading: 'Free today',
+      items: freeToday(env),
+      small: [
+        'This address was added to the SubsRelay Cloud waitlist. If that wasn’t you, email support@subsrelay.com and we’ll remove it.',
+        'SubsRelay Cloud waitlist',
+      ],
+    },
+  )
 }
 // Resend statuses that mean Resend cannot send for us right now: a refused or suspended key, an
 // unverified domain, a quota or rate limit, or a fault on its side. Anything else is a problem with

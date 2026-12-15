@@ -550,12 +550,18 @@ function Waitlist() {
             {import.meta.env?.DEV
               ? 'Saved in this demo only. No email was sent.'
               : cloudOpen
-                ? 'We’ll email you when an invitation is available.'
-                : 'We’ll email you when Cloud and Business open.'}
+                ? 'New sign-ups get a confirmation email, and we’ll email you when an invitation is available.'
+                : 'New sign-ups get a confirmation email, and we’ll email you when Cloud and Business open.'}{' '}
+            You can use SubsRelay free on your own computer today.
           </p>
-          <a className="button" href="/">
-            Back to home
-          </a>
+          <div className="actions">
+            <a className="button primary" href={docUrl('/quickstart')}>
+              Start free <ArrowRight size={16} />
+            </a>
+            <a className="button" href="/">
+              Back to home
+            </a>
+          </div>
         </div>
       ) : (
         <form className="panel stack" method="post" onSubmit={submit}>
@@ -577,7 +583,7 @@ function Waitlist() {
           <small>
             {import.meta.env?.DEV
               ? 'Local preview. This form only saves to this browser.'
-              : 'We’ll use this address only to tell you about Cloud and Business.'}
+              : 'We’ll send a confirmation, then use this address only to tell you about Cloud and Business.'}
           </small>
         </form>
       )}
@@ -628,7 +634,7 @@ const legal = {
     ],
     [
       'Service providers and cookies',
-      'Cloudflare serves the website, Neon stores account records, Stripe processes payments, and Resend delivers transactional emails with Cloudflare as a backup sender. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist addresses only to tell you when Cloud and Business open. We do not sell personal information.',
+      'Cloudflare serves the website, Neon stores account records, Stripe processes payments, and Resend delivers transactional emails with Cloudflare as a backup sender. Essential host-only cookies support authentication. When you are signed in, one more cookie, shared with subsrelay.com, holds only your username and plan so the website can link you to your portal; it cannot sign you in. We use waitlist addresses only to confirm that you joined and to tell you when Cloud and Business open. We do not sell personal information.',
     ],
     [
       'Retention and choices',

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/managed"
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // Minimum CLI versions. Codex needs permission profiles that extend the
@@ -178,7 +179,7 @@ func resolveCLI(bin, name, managedRoot string) (path, reason string) {
 func runCLI(ctx context.Context, path string, env []string, args ...string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := proc.Prepare(exec.CommandContext(ctx, path, args...))
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	code := 0

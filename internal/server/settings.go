@@ -12,8 +12,8 @@ import (
 )
 
 // The dashboard's Settings page: the working folder, who can reach the API
-// (shown; changed in config.toml) and the dashboard password. A change is
-// written to config.toml first and then used at once.
+// (shown; changed in config.toml), the dashboard password and starting at
+// login. A change to config.toml is written first and then used at once.
 
 // settingsLock guards the settings the dashboard can change while the server
 // runs. The working folder has its own lock in the policy, which reads it on
@@ -50,12 +50,50 @@ func (s *Server) localOnly() bool {
 
 func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"workspace":    s.Policy.Workspace(),
-		"listen":       s.Cfg.Listen,
-		"local":        s.localOnly(),
-		"config_file":  config.Path("config.toml"),
-		"password_set": s.passwordHash() != "",
+		"workspace":      s.Policy.Workspace(),
+		"listen":         s.Cfg.Listen,
+		"local":          s.localOnly(),
+		"config_file":    config.Path("config.toml"),
+		"password_set":   s.passwordHash() != "",
+		"start_at_login": s.startAtLogin(),
 	})
+}
+
+// startAtLogin reports whether SubsRelay starts at login, for the page.
+func (s *Server) startAtLogin() map[string]any {
+	if s.Startup == nil {
+		return map[string]any{"available": false}
+	}
+	on, err := s.Startup.StartsAtLogin()
+	st := map[string]any{"available": true, "on": on}
+	if err != nil {
+		st["error"] = err.Error()
+	}
+	return st
+}
+
+// apiSetStartAtLogin turns starting at login on or off. SubsRelay keeps
+// running either way.
+func (s *Server) apiSetStartAtLogin(w http.ResponseWriter, r *http.Request) {
+	if s.Startup == nil {
+		writeJSON(w, 404, map[string]any{"error": "starting at login can't be set on this system"})
+		return
+	}
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil || body.On == nil {
+		writeJSON(w, 400, map[string]any{"error": "bad request body"})
+		return
+	}
+	s.settings.save.Lock()
+	defer s.settings.save.Unlock()
+	if err := s.Startup.SetStartAtLogin(*body.On); err != nil {
+		writeJSON(w, 500, map[string]any{"error": "Could not change starting at login: " + err.Error()})
+		return
+	}
+	s.Log.Info("start at login changed in the dashboard", "on", *body.On)
+	writeJSON(w, 200, s.startAtLogin())
 }
 
 // apiSetWorkspace changes the working folder. Runs that start afterwards use

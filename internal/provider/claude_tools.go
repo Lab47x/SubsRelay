@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // MinClaudeToolsVersion is the oldest Claude Code that client tools were
@@ -141,7 +143,7 @@ func (c *Claude) StartTools(req Request, tools []Tool) (ToolRun, error) {
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
 	)
 
-	cmd := exec.CommandContext(r.ctx, bin, args...)
+	cmd := proc.Prepare(exec.CommandContext(r.ctx, bin, args...))
 	cmd.Dir, cmd.Env = req.Grant.Folder, env
 	cmd.Stdin = strings.NewReader(req.Prompt)
 	cmd.Stderr = &r.stderr

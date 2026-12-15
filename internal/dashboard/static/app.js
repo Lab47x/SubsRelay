@@ -168,7 +168,8 @@
 
   // ---- settings ----
   // The working folder and the dashboard password are saved to config.toml and used at once. Who
-  // can reach the API is only shown: a new address needs TLS settings and a restart.
+  // can reach the API is only shown: a new address needs TLS settings and a restart. Starting at
+  // login is the system's own setting (a logon task, launchd or systemd), shown where it exists.
   const say = (id, text, ok) => { $(id).className = "small " + (ok ? "result-ok" : "error"); $(id).textContent = text.charAt(0).toUpperCase() + text.slice(1); };
   async function loadSettings() {
     const d = await api("settings");
@@ -190,8 +191,31 @@
     $("pw-current").required = d.password_set;
     $("pw-remove").classList.toggle("hidden", !d.password_set);
     $("pw-save").textContent = d.password_set ? "Change password" : "Set password";
+    showStartAtLogin(d.start_at_login);
     return d;
   }
+  function showStartAtLogin(st) {
+    $("login-start").classList.toggle("hidden", !st.available);
+    if (!st.available) return;
+    $("login-start-state").className = "pill " + (st.on ? "ok" : "off");
+    $("login-start-state").textContent = st.on ? "On" : "Off";
+    $("login-start-text").innerHTML = st.on
+      ? "SubsRelay starts in the background when you sign in to this computer."
+      : "SubsRelay doesn&rsquo;t start by itself. After a restart, run <code>agid serve</code> to start it.";
+    $("login-start-toggle").textContent = st.on ? "Turn off" : "Turn on";
+    $("login-start-toggle").dataset.on = st.on ? "1" : "";
+    if (st.error) say("login-start-result", st.error, false);
+  }
+  $("login-start-toggle").addEventListener("click", async () => {
+    const on = !$("login-start-toggle").dataset.on;
+    $("login-start-toggle").disabled = true;
+    $("login-start-result").textContent = "";
+    try {
+      showStartAtLogin(await api("settings/start-at-login", { method: "POST", body: JSON.stringify({ on }) }));
+      say("login-start-result", on ? "Turned on. SubsRelay keeps running now too." : "Turned off. SubsRelay keeps running until you restart or sign out.", true);
+    } catch (err) { if (err.message !== "login required") say("login-start-result", err.message, false); }
+    $("login-start-toggle").disabled = false;
+  });
   $("ws-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("ws-result").textContent = "";

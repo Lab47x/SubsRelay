@@ -4,7 +4,7 @@
 //
 //	Linux:   systemd user unit (~/.config/systemd/user/agenticid.service) + linger
 //	macOS:   launchd agent (~/Library/LaunchAgents/dev.agenticid.plist)
-//	Windows: scheduled task that starts at logon
+//	Windows: scheduled task that starts at the user's own logon (no admin rights needed)
 package service
 
 import (
@@ -18,7 +18,11 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 )
 
-const name = "agenticid"
+const (
+	name     = "agenticid"
+	taskName = "AgenticID" // the Windows scheduled task
+	label    = "dev.agenticid"
+)
 
 func exe() (string, error) {
 	p, err := os.Executable()
@@ -36,35 +40,18 @@ func runCmd(name string, args ...string) error {
 	return nil
 }
 
+// goos is the system SubsRelay runs on.
+var goos = runtime.GOOS
+
 // Install writes and starts the service.
 func Install() error {
 	bin, err := exe()
 	if err != nil {
 		return err
 	}
-	home, _ := os.UserHomeDir()
-	agidHome := config.Home()
-	switch runtime.GOOS {
+	switch goos {
 	case "linux":
-		dir := filepath.Join(home, ".config", "systemd", "user")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		unit := fmt.Sprintf(`[Unit]
-Description=SubsRelay API gateway for Claude Code, Codex, Antigravity, ChatGPT, local models and OpenRouter
-After=network-online.target
-
-[Service]
-ExecStart=%s serve
-Environment=AGID_HOME=%s
-Environment=PATH=%s
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-`, bin, agidHome, servicePath(home))
-		if err := os.WriteFile(filepath.Join(dir, name+".service"), []byte(unit), 0o644); err != nil {
+		if err := writeUnit(bin); err != nil {
 			return err
 		}
 		if err := runCmd("systemctl", "--user", "daemon-reload"); err != nil {
@@ -79,17 +66,76 @@ WantedBy=default.target
 		}
 		return nil
 	case "darwin":
-		dir := filepath.Join(home, "Library", "LaunchAgents")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		p, err := plistPath()
+		if err != nil {
 			return err
 		}
-		logDir := filepath.Join(agidHome, "logs")
-		_ = os.MkdirAll(logDir, 0o700)
-		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+		_ = exec.Command("launchctl", "unload", p).Run()
+		if err := writePlist(bin); err != nil {
+			return err
+		}
+		return runCmd("launchctl", "load", "-w", p)
+	case "windows":
+		// A logon task runs in the user's session, where Claude and Codex
+		// keep their sign-ins. A SYSTEM service would not see them.
+		if err := registerTask(bin); err != nil {
+			return err
+		}
+		return runCmd("schtasks", "/Run", "/TN", taskName)
+	}
+	return fmt.Errorf("background service is not supported on %s; run `agid serve` instead", goos)
+}
+
+// writeUnit writes the systemd user unit.
+func writeUnit(bin string) error {
+	home, _ := os.UserHomeDir()
+	dir := filepath.Join(home, ".config", "systemd", "user")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	unit := fmt.Sprintf(`[Unit]
+Description=SubsRelay API gateway for Claude Code, Codex, Antigravity, ChatGPT, local models and OpenRouter
+After=network-online.target
+
+[Service]
+ExecStart=%s serve
+Environment=AGID_HOME=%s
+Environment=PATH=%s
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+`, bin, config.Home(), servicePath(home))
+	return os.WriteFile(filepath.Join(dir, name+".service"), []byte(unit), 0o644)
+}
+
+func plistPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), nil
+}
+
+// writePlist writes the launchd agent.
+func writePlist(bin string) error {
+	home, _ := os.UserHomeDir()
+	p, err := plistPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	agidHome := config.Home()
+	logDir := filepath.Join(agidHome, "logs")
+	_ = os.MkdirAll(logDir, 0o700)
+	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>dev.agenticid</string>
+  <key>Label</key><string>%s</string>
   <key>ProgramArguments</key><array><string>%s</string><string>serve</string></array>
   <key>EnvironmentVariables</key><dict>
     <key>AGID_HOME</key><string>%s</string>
@@ -101,23 +147,8 @@ WantedBy=default.target
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, bin, agidHome, servicePath(home), filepath.Join(logDir, "agid.log"), filepath.Join(logDir, "agid.log"))
-		p := filepath.Join(dir, "dev.agenticid.plist")
-		_ = exec.Command("launchctl", "unload", p).Run()
-		if err := os.WriteFile(p, []byte(plist), 0o644); err != nil {
-			return err
-		}
-		return runCmd("launchctl", "load", "-w", p)
-	case "windows":
-		// A logon task runs in the user's session, where Claude and Codex
-		// keep their sign-ins. A SYSTEM service would not see them.
-		tr := fmt.Sprintf(`"%s" serve`, bin)
-		if err := runCmd("schtasks", "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", "AgenticID", "/TR", tr); err != nil {
-			return err
-		}
-		return runCmd("schtasks", "/Run", "/TN", "AgenticID")
-	}
-	return fmt.Errorf("background service is not supported on %s; run `agid serve` instead", runtime.GOOS)
+`, label, bin, agidHome, servicePath(home), filepath.Join(logDir, "agid.log"), filepath.Join(logDir, "agid.log"))
+	return os.WriteFile(p, []byte(plist), 0o644)
 }
 
 // Uninstall stops and removes the service.
@@ -128,12 +159,12 @@ func Uninstall() error {
 		_ = runCmd("systemctl", "--user", "disable", "--now", name+".service")
 		return os.Remove(filepath.Join(home, ".config", "systemd", "user", name+".service"))
 	case "darwin":
-		p := filepath.Join(home, "Library", "LaunchAgents", "dev.agenticid.plist")
+		p := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
 		_ = exec.Command("launchctl", "unload", p).Run()
 		return os.Remove(p)
 	case "windows":
-		_ = runCmd("schtasks", "/End", "/TN", "AgenticID")
-		return runCmd("schtasks", "/Delete", "/F", "/TN", "AgenticID")
+		_ = runCmd("schtasks", "/End", "/TN", taskName)
+		return runCmd("schtasks", "/Delete", "/F", "/TN", taskName)
 	}
 	return fmt.Errorf("not supported on %s", runtime.GOOS)
 }
@@ -146,9 +177,9 @@ func Status() (string, error) {
 	case "linux":
 		out, err = exec.Command("systemctl", "--user", "status", "--no-pager", name+".service").CombinedOutput()
 	case "darwin":
-		out, err = exec.Command("launchctl", "list", "dev.agenticid").CombinedOutput()
+		out, err = exec.Command("launchctl", "list", label).CombinedOutput()
 	case "windows":
-		out, err = exec.Command("schtasks", "/Query", "/TN", "AgenticID").CombinedOutput()
+		out, err = exec.Command("schtasks", "/Query", "/TN", taskName).CombinedOutput()
 	default:
 		return "", fmt.Errorf("not supported on %s", runtime.GOOS)
 	}

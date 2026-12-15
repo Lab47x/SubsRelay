@@ -233,3 +233,52 @@ func captureStdout(t *testing.T, fn func()) string {
 	os.Stdout = old
 	return <-done
 }
+
+// TestChooseProvidersGoesBack checks that a provider's prompts can return to
+// the provider list with the last choice kept, that a provider made ready
+// before going back is not set up again, and that only the final choice is
+// turned on.
+func TestChooseProvidersGoesBack(t *testing.T) {
+	var shown [][]string
+	picks := [][]string{
+		{provider.NameClaude, provider.NameCodex, provider.NameOpenRouter},
+		{provider.NameClaude, provider.NameChatGPT, sourceValue("ollama")},
+	}
+	steps := map[string][]outcome{
+		provider.NameClaude:  {on},
+		provider.NameCodex:   {back},
+		provider.NameChatGPT: {off},
+	}
+	var ran []string
+	w := &Wizard{cfg: config.Default(), sec: &config.Secrets{}}
+	w.cfg.OpenRouter.Enabled = true
+	w.pick = func(chosen *[]string) error {
+		shown = append(shown, append([]string{}, *chosen...))
+		*chosen = picks[len(shown)-1]
+		return nil
+	}
+	w.step = func(name string) outcome {
+		ran = append(ran, name)
+		next := steps[name][0]
+		steps[name] = steps[name][1:]
+		return next
+	}
+	has, err := w.chooseProviders([]string{provider.NameClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Codex went back before OpenRouter's turn; the list then showed the
+	// choice made before, and Claude Code was not set up twice.
+	if want := "claude-code,codex,chatgpt"; strings.Join(ran, ",") != want {
+		t.Fatalf("set up %v, want %s", ran, want)
+	}
+	if len(shown) != 2 || strings.Join(shown[1], ",") != strings.Join(picks[0], ",") {
+		t.Fatalf("lists shown %v", shown)
+	}
+	if got := strings.Join(w.cfg.EnabledProviders(), ","); got != provider.NameClaude {
+		t.Fatalf("enabled %q, want only %s", got, provider.NameClaude)
+	}
+	if !has(sourceValue("ollama")) || has(provider.NameCodex) {
+		t.Fatal("has() does not follow the final choice")
+	}
+}

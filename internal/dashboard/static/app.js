@@ -48,6 +48,16 @@
   });
   $("logout").addEventListener("click", async () => { await api("logout", { method: "POST" }).catch(() => {}); location.reload(); });
 
+  // ---- theme ----
+  // brand/theme.js sets data-theme before the page paints (the pick, or else the system setting) and
+  // keeps it current; this button names the other theme and picks it.
+  const root = document.documentElement;
+  const isDark = () => root.dataset.theme === "dark";
+  const showTheme = () => { $("theme").textContent = isDark() ? "Light theme" : "Dark theme"; };
+  new MutationObserver(showTheme).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  showTheme();
+  $("theme").addEventListener("click", () => window.subsrelayTheme.pick(isDark() ? "light" : "dark"));
+
   // ---- navigation ----
   const PLANS = { free: "Free", cloud: "Cloud", business: "Business" };
   const TITLES = { overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };

@@ -258,7 +258,10 @@ export function Quickstart() {
             SubsRelay signs each CLI in separately from you, so your own settings and history stay out of API
             runs.
           </p>
-          <p>Setup then sends a test prompt to each provider and creates your first API key:</p>
+          <p>
+            Setup then sends a test prompt to each provider and offers to create your first API key. You can
+            also leave keys for later and create them in the <a href="/dashboard">dashboard</a>.
+          </p>
           <Terminal
             lines={[
               { cmd: 'agid' },
@@ -400,9 +403,10 @@ export function Install() {
       <H2 id="first-run">Start SubsRelay</H2>
       <p>
         Run <code>agid</code>. The first run opens a guided setup: pick providers, sign each one in, choose
-        who can reach the API, create your first API key, and link this computer to your account. When the
-        browser opens, check that the code it shows matches the one in your terminal, choose{' '}
-        <strong>Link this machine</strong>, and return to the terminal. Only approve a computer you recognize.
+        who can reach the API, create your first API key (or leave it for the dashboard), and link this
+        computer to your account. When the browser opens, check that the code it shows matches the one in your
+        terminal, choose <strong>Link this machine</strong>, and return to the terminal. Only approve a
+        computer you recognize.
       </p>
       <p>
         Setup also offers to run SubsRelay <a href="/service">in the background</a> at login. Afterwards,{' '}

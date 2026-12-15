@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/charmbracelet/huh"
+
 	"github.com/lab47x/agenticid/internal/chatgpt"
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
@@ -23,9 +25,9 @@ var chatgptCheck = func(ctx context.Context, cfg *config.Config) provider.Readin
 	return gpt.Check(ctx)
 }
 
-// setupChatGPT keeps a working saved sign-in or runs a new one. It reports
-// whether ChatGPT can be turned on.
-func (w *Wizard) setupChatGPT() bool {
+// setupChatGPT keeps a working saved sign-in or, if the Owner agrees, runs a
+// new one.
+func (w *Wizard) setupChatGPT() outcome {
 	fmt.Println()
 	say(bold.Render("ChatGPT"))
 	say(dim.Render("Your programs use your ChatGPT plan (Plus or Pro) as chatgpt/<model>, with their own tools. You can cap SubsRelay's weekly share at chatgpt.com/settings/usage."))
@@ -33,19 +35,32 @@ func (w *Wizard) setupChatGPT() bool {
 		st := chatgptCheck(w.ctx, w.cfg)
 		if st.SignedIn {
 			say("  %s %s", okS, st.Detail)
-			return true
+			return on
 		}
 		say("  %s %s", badS, st.Detail)
+	}
+	hint := "Your browser will open OpenAI's sign-in page."
+	if Headless() {
+		hint = "No browser here: open the address it prints on any device, sign in, and paste back the address your browser ends on."
+	}
+	switch choose("Sign in with ChatGPT for SubsRelay now?", hint, "",
+		huh.NewOption("Sign in now", "yes"), huh.NewOption("Not now", "no")) {
+	case goBack:
+		return back
+	case "yes":
+	default:
+		say("  %s ChatGPT is not signed in for SubsRelay, so it stays off. Run `agid login chatgpt` later.", badS)
+		return off
 	}
 	cred, err := SignInChatGPT(w.ctx, config.Home(), Headless())
 	if err != nil {
 		say("  %s %v", badS, err)
 		say("    try again later with `agid login chatgpt`")
-		return false
+		return off
 	}
 	st := chatgptCheck(w.ctx, w.cfg)
 	say("  %s signed in as %s; %s", okS, cred.Email, dim.Render(st.Detail))
-	return true
+	return on
 }
 
 // SignInChatGPT runs Sign in with ChatGPT for SubsRelay and saves the

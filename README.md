@@ -34,7 +34,7 @@ agid
 The first run opens a guided setup in the terminal:
 
 1. Detects Claude Code, Codex and Antigravity and whether each is signed in.
-2. Lets you pick providers (at least one).
+2. Lets you pick providers (at least one). Each provider's questions include **Back to the provider list**, which keeps your picks and skips providers already set up.
 3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to SubsRelay's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Signs Antigravity in for SubsRelay, if you picked it (Linux and Windows): `agy login --no-browser` in SubsRelay's own home folder for agy prints a Google sign-in address for you to open and asks for the code. Setup does not install agy; when it is missing, setup links to [Google's install steps](https://antigravity.google/docs/getting-started).
@@ -42,7 +42,7 @@ The first run opens a guided setup in the terminal:
 7. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
 8. Sends a test prompt to each provider.
 9. Asks for a working folder, who can reach the API, and an optional dashboard password.
-10. Creates your first API key and prints the base URL.
+10. Offers to create your first API key and prints the base URL. Choose **Later, in the dashboard** to create keys in `agid dashboard` or with `agid keys create` instead.
 11. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
 
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.

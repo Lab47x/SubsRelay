@@ -233,7 +233,7 @@ test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
   const figure = page.locator('figure.shot')
   const shot = figure.locator('img')
   await shot.scrollIntoViewIfNeeded()
-  await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-overview.webp')
+  await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-get-started.webp')
   await page.getByRole('tab', { name: 'Logs' }).click()
   await expect(page.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true')
   await expect(shot).toHaveAttribute('src', '/docs/images/dashboard-logs.webp')

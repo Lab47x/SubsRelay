@@ -258,19 +258,57 @@ export function Quickstart() {
             SubsRelay signs each CLI in separately from you, so your own settings and history stay out of API
             runs.
           </p>
-          <p>Setup then sends a test prompt to each provider and creates your first API key:</p>
+          <p>
+            Setup then starts SubsRelay in the background, set to start whenever you log in, and opens its
+            dashboard in your browser:
+          </p>
           <Terminal
             lines={[
               { cmd: 'agid' },
               { out: '…' },
-              { out: '✓ API key for my-first-app (shown once; copy it now)' },
+              { out: '✓ Saved settings to ~/.agenticid/config.toml' },
               { out: '' },
-              { out: '  agid_sk_Xb3f…' },
+              { out: 'Starting SubsRelay in the background. It starts again when you log in;' },
+              { out: 'turn that off in the dashboard’s Settings.' },
+              { out: `  ✓ SubsRelay is running at ${base}` },
               { out: '' },
-              { out: `  Base URL   ${base}` },
-              { out: `  Models     GET ${base}/models` },
+              { out: 'Next, in the dashboard: link this computer to your SubsRelay account' },
+              { out: 'and create an API key for each program.' },
             ]}
           />
+          <p>
+            Run <code>agid providers</code> at any time to add or remove providers, and{' '}
+            <code>agid sources find</code> to add Ollama or LM Studio. See <a href="/providers">Providers</a>{' '}
+            for each one’s details.
+          </p>
+        </Step>
+        <Step title="Finish in the dashboard" id="dashboard">
+          <p>
+            The dashboard opens on <strong>Get started</strong>. Do its steps in any order. It opens there
+            until all of them are done.
+          </p>
+          <Shot
+            name="dashboard-get-started"
+            alt="The dashboard's Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal with an Open the SubsRelay portal button, and a Create a key button"
+            width={1440}
+            height={820}
+            address="127.0.0.1:8787/dashboard/#start"
+            caption="Get started: test your agents, link this computer and create your first key."
+          />
+          <ul>
+            <li>
+              <strong>Your agents</strong>: <strong>Send a test prompt</strong> checks that each one answers.
+            </li>
+            <li>
+              <strong>Link this computer</strong> shows a code. Choose{' '}
+              <strong>Open the SubsRelay portal</strong>, sign in, check that the portal shows the same code,
+              and choose <strong>Link this machine</strong>. Until a computer is linked, requests get{' '}
+              <code>403 account_required</code>. See <a href="/account">Link your computer</a>.
+            </li>
+            <li>
+              <strong>Create an API key</strong> for the first app that will call SubsRelay.
+            </li>
+          </ul>
           <Callout kind="warning" title="Copy the key now">
             <p>
               SubsRelay keeps only a hash of each key, so it can’t show it again. If you lose it, create a new
@@ -278,14 +316,8 @@ export function Quickstart() {
             </p>
           </Callout>
           <p>
-            Setup ends by linking this computer to your account. Approve it in the browser window that opens,
-            after checking that the code there matches the one in your terminal. Until a computer is linked,
-            requests get <code>403 account_required</code>. See <a href="/account">Link your computer</a>.
-          </p>
-          <p>
-            Run <code>agid providers</code> at any time to add or remove providers, and{' '}
-            <code>agid sources find</code> to add Ollama or LM Studio. See <a href="/providers">Providers</a>{' '}
-            for each one’s details.
+            To open the dashboard later, run <code>agid dashboard</code>. It prints a sign-in link that works
+            once. See <a href="/dashboard">Dashboard</a>.
           </p>
         </Step>
         <Step title="Make your first request" id="request">
@@ -399,14 +431,15 @@ export function Install() {
       </p>
       <H2 id="first-run">Start SubsRelay</H2>
       <p>
-        Run <code>agid</code>. The first run opens a guided setup: pick providers, sign each one in, choose
-        who can reach the API, create your first API key, and link this computer to your account. When the
-        browser opens, check that the code it shows matches the one in your terminal, choose{' '}
-        <strong>Link this machine</strong>, and return to the terminal. Only approve a computer you recognize.
+        Run <code>agid</code>. The first run opens a guided setup in the terminal: pick providers and sign
+        each one in. Setup then starts SubsRelay <a href="/service">in the background</a>, set to start when
+        you log in, and opens the <a href="/dashboard">dashboard</a>. Its <strong>Get started</strong> page
+        links this computer to your account and creates your first API key. See the{' '}
+        <a href="/quickstart#dashboard">quickstart</a>.
       </p>
       <p>
-        Setup also offers to run SubsRelay <a href="/service">in the background</a> at login. Afterwards,{' '}
-        <code>agid</code> opens a small menu, and <code>agid setup</code> runs setup again.
+        If SubsRelay can’t start in the background, setup offers to run it in the terminal window instead.
+        Afterwards, <code>agid</code> opens a small menu, and <code>agid setup</code> runs setup again.
       </p>
       <Terminal lines={[{ cmd: 'agid doctor' }]} title="Check everything" />
       <p>
@@ -489,7 +522,9 @@ export function Account() {
       </p>
       <H2 id="link">Link a computer</H2>
       <p>
-        Setup offers to link at the end. To link later, or again after unlinking, run <code>agid link</code>:
+        After setup, the dashboard’s <strong>Get started</strong> page links the computer: choose{' '}
+        <strong>Link this computer</strong> and follow the same steps as below, with the code shown in the
+        dashboard. From the terminal, or to link again after unlinking, run <code>agid link</code>:
       </p>
       <Terminal
         lines={[
@@ -517,8 +552,8 @@ export function Account() {
         </Step>
         <Step title="Check the code">
           <p>
-            Sign in or sign up, and check that the portal shows the same code as your terminal. If it doesn’t,
-            close the page: someone else may have sent you the link.
+            Sign in or sign up, and check that the portal shows the same code as your terminal or dashboard.
+            If it doesn’t, close the page: someone else may have sent you the link.
           </p>
           <Shot
             narrow
@@ -532,8 +567,9 @@ export function Account() {
         </Step>
         <Step title="Approve">
           <p>
-            Choose <strong>Link this machine</strong>. The terminal confirms once you approve, and a running
-            server picks the link up within a minute. We email you whenever a computer is linked.
+            Choose <strong>Link this machine</strong>. The terminal or dashboard confirms once you approve,
+            and a running server picks the link up within a minute. We email you whenever a computer is
+            linked.
           </p>
         </Step>
       </Steps>

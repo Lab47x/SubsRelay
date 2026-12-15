@@ -189,12 +189,13 @@ export function welcomeMail(env: Pick<Env, 'PORTAL_ORIGIN' | 'DOCS_ORIGIN'>, url
             text: 'Run agid to connect your models',
             url: docs + '/quickstart#connect',
             about:
-              'Setup finds Claude Code, Codex and Antigravity, helps you sign in to the ones you pick, and gives you your first API key. Copy it: it’s shown once.',
+              'Setup finds Claude Code, Codex and Antigravity, helps you sign in to the ones you pick, then opens the SubsRelay dashboard on your computer.',
           },
           {
-            text: 'Link this computer',
-            url: docs + '/account',
-            about: 'Setup opens your portal. Check that the code matches your terminal, then approve.',
+            text: 'Finish in the dashboard',
+            url: docs + '/quickstart#dashboard',
+            about:
+              'Link this computer: check that the portal shows the same code as the dashboard, then approve. Then create your first API key and copy it: it’s shown once.',
           },
         ],
       },

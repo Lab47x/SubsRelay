@@ -3,11 +3,15 @@ package setup
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
@@ -280,5 +284,50 @@ func TestChooseProvidersGoesBack(t *testing.T) {
 	}
 	if !has(sourceValue("ollama")) || has(provider.NameCodex) {
 		t.Fatal("has() does not follow the final choice")
+	}
+}
+
+// TestFinishOpensTheDashboard checks the end of setup: SubsRelay is started
+// in the background and, once it answers, the dashboard opens. Without a
+// background service, as in Docker, it only says what to do.
+func TestFinishOpensTheDashboard(t *testing.T) {
+	var ready atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" || !ready.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		io.WriteString(w, `{"status":"ok"}`)
+	}))
+	t.Cleanup(srv.Close)
+	cfg := config.Default()
+	cfg.Listen = srv.Listener.Addr().String()
+
+	opened := 0
+	w := &Wizard{ctx: context.Background(), cfg: cfg, opts: Options{
+		ServiceInstall: func() error { ready.Store(true); return nil },
+		OpenDashboard:  func() error { opened++; return nil },
+	}}
+	if err := w.finish(); err != nil || opened != 1 {
+		t.Fatalf("finish: %v, dashboard opened %d times", err, opened)
+	}
+
+	w.opts.ServiceInstall = nil
+	if err := w.finish(); err != nil || opened != 1 {
+		t.Fatalf("without a service: %v, dashboard opened %d times", err, opened)
+	}
+}
+
+// TestWaitReadyGivesUp checks that setup stops waiting for a SubsRelay that
+// never answers.
+func TestWaitReadyGivesUp(t *testing.T) {
+	cfg := config.Default()
+	cfg.Listen = "127.0.0.1:1" // nothing listens there
+	start := time.Now()
+	if WaitReady(context.Background(), cfg, time.Second) {
+		t.Fatal("ready with nothing listening")
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatal("waited far past the limit")
 	}
 }

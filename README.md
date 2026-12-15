@@ -31,7 +31,7 @@ Run:
 agid
 ```
 
-The first run opens a guided setup in the terminal:
+The first run opens a short setup in the terminal, then hands over to the dashboard:
 
 1. Detects Claude Code, Codex and Antigravity and whether each is signed in.
 2. Lets you pick providers (at least one). Each provider's questions include **Back to the provider list**, which keeps your picks and skips providers already set up.
@@ -40,12 +40,11 @@ The first run opens a guided setup in the terminal:
 5. Signs Antigravity in for SubsRelay, if you picked it (Linux and Windows): `agy login --no-browser` in SubsRelay's own home folder for agy prints a Google sign-in address for you to open and asks for the code. Setup does not install agy; when it is missing, setup links to [Google's install steps](https://antigravity.google/docs/getting-started).
 6. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
 7. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
-8. Sends a test prompt to each provider.
-9. Asks for a working folder, who can reach the API, and an optional dashboard password.
-10. Offers to create your first API key and prints the base URL. Choose **Later, in the dashboard** to create keys in `agid dashboard` or with `agid keys create` instead.
-11. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
+8. Saves the settings with the defaults (the working folder `workspace` in the data folder, this computer only at `127.0.0.1:8787`, no dashboard password), starts SubsRelay in the background, set to start when you log in (systemd user unit, launchd agent, or Windows logon task), and opens the dashboard with a one-time sign-in link. If it can't run in the background, setup offers to run it in the terminal instead.
 
-After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
+The dashboard's **Get started** page does the rest: a test prompt for each agent, linking the machine to your SubsRelay account, and your first API key. Its **Settings** page changes the working folder, sets a dashboard password, and turns starting at login off.
+
+After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers; it restarts the background SubsRelay with the new settings.
 
 To sign a CLI in again, or for the first time in a container, run `agid login claude-code`, `agid login codex` or `agid login antigravity`. `agid login chatgpt` does the same for ChatGPT.
 

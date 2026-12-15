@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -36,8 +36,16 @@ var (
 // Options control the wizard.
 type Options struct {
 	NonInteractive bool
-	// ServiceInstall installs the background service; nil means "ask".
+	// ServiceInstall starts SubsRelay in the background with the saved
+	// settings, restarting it if it runs, and has it start at login. nil
+	// where there is no background service, as in Docker.
 	ServiceInstall func() error
+	// OpenDashboard prints, and opens in the browser, a one-time sign-in
+	// link to the dashboard.
+	OpenDashboard func() error
+	// ServeHere runs SubsRelay in this terminal until it is stopped, for when
+	// it can't run in the background.
+	ServeHere func() error
 }
 
 // Wizard is the first-run (and re-run) setup.
@@ -342,9 +350,8 @@ func (w *Wizard) runInteractive() error {
 		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
 	}
 
-	if err := w.askServer(); err != nil {
-		return err
-	}
+	// The rest is set up in the dashboard. A first setup keeps the defaults: the working folder
+	// in the data folder, this computer only, and sign-in by one-time links.
 	if err := w.policy().CheckConfig(); err != nil {
 		return fmt.Errorf("config.toml: %w", err)
 	}
@@ -359,16 +366,79 @@ func (w *Wizard) runInteractive() error {
 	}
 	fmt.Println()
 	say("%s Saved settings to %s", okS, config.Path("config.toml"))
+	return w.finish()
+}
 
-	runTest := true
-	_ = huh.NewConfirm().Title("Send a short test prompt to each provider?").Value(&runTest).Run()
-	if runTest {
-		w.testProviders()
+// finish starts SubsRelay in the background with the saved settings, set to
+// start at login, and opens the dashboard, where the rest is set up: linking
+// this computer, API keys, test prompts, the working folder and a dashboard
+// password. Where it can't run in the background, it offers to run here.
+func (w *Wizard) finish() error {
+	fmt.Println()
+	if w.opts.ServiceInstall == nil {
+		say("Start SubsRelay with %s (in Docker: %s), then run %s to finish setting up in the dashboard.",
+			bold.Render("agid serve"), bold.Render("docker compose restart agenticid"), bold.Render("agid dashboard"))
+		return nil
 	}
-	if err := w.firstKey(); err != nil {
-		return err
+	say("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	if err := w.opts.ServiceInstall(); err != nil {
+		say("  %s SubsRelay couldn't start in the background: %v", badS, err)
+		if w.opts.ServeHere == nil {
+			say("Start it with %s, then run %s.", bold.Render("agid serve"), bold.Render("agid dashboard"))
+			return nil
+		}
+		here := true
+		if err := huh.NewConfirm().Title("Run SubsRelay in this window instead?").
+			Description("Keep this window open while you use it. Press Ctrl+C or close it to stop SubsRelay.").
+			Affirmative("Run it here").Negative("Not now").Value(&here).Run(); err != nil {
+			return err
+		}
+		if !here {
+			say("Start it later with %s, then run %s.", bold.Render("agid serve"), bold.Render("agid dashboard"))
+			return nil
+		}
+		return w.opts.ServeHere()
 	}
-	return w.askService()
+	if !WaitReady(w.ctx, w.cfg, 30*time.Second) {
+		say("  %s SubsRelay hasn't answered at %s yet. See %s, then run %s.", badS, BaseURL(w.cfg),
+			bold.Render("agid service status"), bold.Render("agid dashboard"))
+		return nil
+	}
+	say("  %s SubsRelay is running at %s", okS, BaseURL(w.cfg))
+	fmt.Println()
+	say("%s link this computer to your SubsRelay account and create an API key for each program.",
+		bold.Render("Next, in the dashboard:"))
+	if w.opts.OpenDashboard == nil {
+		return nil
+	}
+	return w.opts.OpenDashboard()
+}
+
+// WaitReady waits up to d for SubsRelay to answer at the address in cfg.
+func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
+	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
+	client := &http.Client{Timeout: 2 * time.Second}
+	deadline := time.Now().Add(d)
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // chooseProviders asks which providers to use, starting from chosen, and
@@ -709,139 +779,6 @@ func (w *Wizard) setupOpenRouter() outcome {
 	return on
 }
 
-func (w *Wizard) askServer() error {
-	fmt.Println()
-	say(bold.Render("Server"))
-	ws := w.cfg.Workspace
-	listen := w.cfg.Listen
-	mode := "local"
-	if host, _, _ := net.SplitHostPort(listen); host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		mode = "custom"
-	}
-	pw := ""
-	if err := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().Title("Working folder for agent runs").
-				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws).
-				Validate(func(s string) error { return w.policy().CheckFolder(s) }),
-			huh.NewSelect[string]().Title("Who can reach the API?").Options(
-				huh.NewOption("Only this computer (127.0.0.1:8787, recommended)", "local"),
-				huh.NewOption("Another address (for example a Docker network or LAN, needs TLS)", "custom"),
-			).Value(&mode),
-		),
-		huh.NewGroup(
-			huh.NewInput().Title("Listen address").Description("host:port. Addresses other than localhost need tls_cert and tls_key in config.toml, or `agid serve --allow-insecure-remote` inside Docker.").
-				Value(&listen).Validate(func(s string) error { _, _, err := net.SplitHostPort(s); return err }),
-		).WithHideFunc(func() bool { return mode == "local" }),
-		huh.NewGroup(
-			huh.NewInput().Title("Dashboard password (optional)").
-				Description("Leave empty to sign in with one-time links from `agid dashboard` instead.").
-				EchoMode(huh.EchoModePassword).Value(&pw),
-		),
-	).WithShowHelp(true).Run(); err != nil {
-		return err
-	}
-	if abs, err := filepath.Abs(policy.ExpandHome(strings.TrimSpace(ws))); err == nil {
-		w.cfg.Workspace = abs
-	}
-	if mode == "local" {
-		listen = config.DefaultListen
-	}
-	w.cfg.Listen = listen
-	if pw != "" {
-		h, err := dashboard.HashPassword(pw)
-		if err != nil {
-			return err
-		}
-		w.cfg.Dashboard.PasswordHash = h
-	}
-	return nil
-}
-
-func (w *Wizard) testProviders() {
-	reg := provider.NewRegistry(w.cfg, w.sec)
-	grant, err := w.policy().Grant(config.DefaultProfiles()["readonly"], "", "")
-	if err != nil {
-		say("  %s %v", badS, err)
-		return
-	}
-	test := func(label string, a provider.Agent) {
-		if a == nil {
-			return
-		}
-		start := time.Now()
-		ctx, cancel := context.WithTimeout(w.ctx, 3*time.Minute)
-		defer cancel()
-		res, err := a.Run(ctx, provider.Request{Prompt: "Reply with exactly one word: ready", Grant: grant}, func(provider.Event) {})
-		if err != nil {
-			say("  %s %-11s %v", badS, label, err)
-			return
-		}
-		say("  %s %-11s replied %q in %.1fs", okS, label, strings.TrimSpace(res.Text), time.Since(start).Seconds())
-	}
-	test("Claude Code", reg.Agent(provider.NameClaude))
-	test("Codex", reg.Agent(provider.NameCodex))
-	if w.cfg.Antigravity.Enabled {
-		test("Antigravity", reg.Agent(provider.NameAntigravity))
-	}
-	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
-		say("  %s %-11s key verified", okS, "OpenRouter")
-	}
-	if w.cfg.ChatGPT.Enabled {
-		st := chatgptCheck(w.ctx, w.cfg)
-		say("  %s %-11s %s", map[bool]string{true: okS, false: badS}[st.Ready], "ChatGPT", st.Detail)
-	}
-}
-
-func (w *Wizard) firstKey() error {
-	kr, err := keys.Open(w.cfg)
-	if err != nil {
-		return err
-	}
-	defer kr.Close()
-	existing, _ := kr.List()
-	create := len(existing) == 0
-	if create {
-		fmt.Println()
-		_ = huh.NewConfirm().Title("Create an API key for one of your programs now?").
-			Description("Each program that calls SubsRelay needs its own key. You can also create keys later in the dashboard (`agid dashboard`) or with `agid keys create`.").
-			Affirmative("Create one now").Negative("Later, in the dashboard").Value(&create).Run()
-		if !create {
-			say(dim.Render("  No key yet. Create one in the dashboard (`agid dashboard`) or with `agid keys create --name NAME`."))
-		}
-	} else {
-		_ = huh.NewConfirm().Title(fmt.Sprintf("You have %d API keys. Create another?", len(existing))).Value(&create).Run()
-	}
-	if !create {
-		return nil
-	}
-	name, profile := "", "readonly"
-	var popts []huh.Option[string]
-	names := make([]string, 0, len(w.cfg.Profiles))
-	for n := range w.cfg.Profiles {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		popts = append(popts, huh.NewOption(n+dim.Render(" - "+w.cfg.Profiles[n].Description), n))
-	}
-	fmt.Println()
-	if err := huh.NewForm(huh.NewGroup(
-		huh.NewInput().Title("Name the program that will use this key").
-			Description("Any short name you'll recognize later, such as the app or script that calls SubsRelay.").
-			Value(&name).Validate(keys.CheckName),
-		huh.NewSelect[string]().Title("What may it do?").Options(popts...).Value(&profile),
-	)).Run(); err != nil {
-		return err
-	}
-	full, k, err := kr.Issue(name, profile, 0, keys.Local)
-	if err != nil {
-		return err
-	}
-	PrintKey(w.cfg, k.Name, full)
-	return nil
-}
-
 // PrintKey shows a new key once with connection details.
 func PrintKey(cfg *config.Config, name, full string) {
 	base := BaseURL(cfg)
@@ -880,29 +817,6 @@ func port(listen string) string {
 		return "8787"
 	}
 	return p
-}
-
-func (w *Wizard) askService() error {
-	if w.opts.ServiceInstall == nil {
-		return nil
-	}
-	fmt.Println()
-	install := true
-	if err := huh.NewConfirm().Title("Run SubsRelay in the background and start it when you log in?").
-		Description("Otherwise start it yourself with `agid serve`.").Value(&install).Run(); err != nil {
-		return err
-	}
-	if !install {
-		say("Start the server with: %s", bold.Render("agid serve"))
-		return nil
-	}
-	if err := w.opts.ServiceInstall(); err != nil {
-		say("  %s Could not install the service: %v", badS, err)
-		say("Start the server with: %s", bold.Render("agid serve"))
-		return nil
-	}
-	say("  %s SubsRelay is running. Open the dashboard with %s", okS, bold.Render("agid dashboard"))
-	return nil
 }
 
 // ---- non-interactive (Docker, scripts) ----

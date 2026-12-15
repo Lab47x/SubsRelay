@@ -43,7 +43,8 @@ func runCmd(name string, args ...string) error {
 // goos is the system SubsRelay runs on.
 var goos = runtime.GOOS
 
-// Install writes and starts the service.
+// Install writes the service, has it start at login, and starts it, or
+// restarts it when it runs, so it uses the saved settings.
 func Install() error {
 	bin, err := exe()
 	if err != nil {
@@ -57,7 +58,11 @@ func Install() error {
 		if err := runCmd("systemctl", "--user", "daemon-reload"); err != nil {
 			return err
 		}
-		if err := runCmd("systemctl", "--user", "enable", "--now", name+".service"); err != nil {
+		if err := runCmd("systemctl", "--user", "enable", name+".service"); err != nil {
+			return err
+		}
+		// restart, not start: a running SubsRelay picks up the settings setup just saved.
+		if err := runCmd("systemctl", "--user", "restart", name+".service"); err != nil {
 			return err
 		}
 		// Keep running after logout on servers. Not fatal if it fails.
@@ -81,6 +86,8 @@ func Install() error {
 		if err := registerTask(bin); err != nil {
 			return err
 		}
+		// End a running copy first, so the new one has the settings setup just saved.
+		_ = runCmd("schtasks", "/End", "/TN", taskName)
 		return runCmd("schtasks", "/Run", "/TN", taskName)
 	}
 	return fmt.Errorf("background service is not supported on %s; run `agid serve` instead", goos)

@@ -7,7 +7,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"runtime"
@@ -847,36 +846,15 @@ func PrintKey(cfg *config.Config, name, full string) {
 	say("  %s", bold.Render(full))
 	fmt.Println()
 	say("  Base URL   %s", base)
-	say("  Models     GET %s/models", base)
+	say("  Models     GET %s/models lists the ones this key can use", base)
 	fmt.Println()
-	say(dim.Render("  n8n: add a \"Custom Model Endpoint\" (or OpenAI) credential with this base URL and key,"))
-	say(dim.Render("  then use the Custom Endpoint Chat Model node. If n8n runs in Docker on this machine,"))
-	say(dim.Render("  use http://host.docker.internal:" + port(cfg.Listen) + "/v1 instead."))
+	say(dim.Render("  Any program that works with OpenAI's API can use these. Guides for n8n, the OpenAI SDKs,"))
+	say(dim.Render("  LangChain and more: https://docs.subsrelay.com/integrations"))
+	say(dim.Render("  For a program in Docker on this computer: https://docs.subsrelay.com/network"))
 }
 
 // BaseURL is the address clients should call.
-func BaseURL(cfg *config.Config) string {
-	host, p, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		return "http://127.0.0.1:8787/v1"
-	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
-	}
-	scheme := "http"
-	if cfg.TLSCert != "" {
-		scheme = "https"
-	}
-	return fmt.Sprintf("%s://%s/v1", scheme, net.JoinHostPort(host, p))
-}
-
-func port(listen string) string {
-	_, p, err := net.SplitHostPort(listen)
-	if err != nil {
-		return "8787"
-	}
-	return p
-}
+func BaseURL(cfg *config.Config) string { return cfg.BaseURL() }
 
 // ---- non-interactive (Docker, scripts) ----
 

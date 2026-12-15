@@ -14,6 +14,7 @@ import (
 	"github.com/lab47x/agenticid/brand"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -271,7 +272,31 @@ func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request) {
 	for name, p := range s.Cfg.Profiles {
 		profiles = append(profiles, map[string]any{"name": name, "description": p.Description})
 	}
-	writeJSON(w, 200, map[string]any{"keys": out, "profiles": profiles})
+	writeJSON(w, 200, map[string]any{"keys": out, "profiles": profiles, "cloud": s.cloudPlan()})
+}
+
+// cloudPlan reports whether this Machine's Plan includes Cloud, where a
+// global key works. Until then the dashboard leaves global keys out.
+func (s *Server) cloudPlan() bool {
+	if s.Account == nil {
+		return false
+	}
+	p := s.Account.Status().Plan
+	return p == "cloud" || p == "business"
+}
+
+// newKey is what the dashboard shows once for a new key: the key, the address
+// programs call, and the models its profile allows.
+func (s *Server) newKey(full string, k *store.APIKey) map[string]any {
+	models := []string{}
+	if prof, ok := s.Cfg.Profiles[k.Profile]; ok {
+		for _, m := range s.Providers.Models() {
+			if policy.AllowsModel(prof, m.ID) {
+				models = append(models, m.ID)
+			}
+		}
+	}
+	return map[string]any{"id": k.ID, "key": full, "base_url": s.Cfg.BaseURL(), "models": models}
 }
 
 func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
@@ -293,7 +318,7 @@ func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
 		keyError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
+	writeJSON(w, 200, s.newKey(full, k))
 }
 
 func (s *Server) apiRevokeKey(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +363,7 @@ func (s *Server) apiRotateKey(w http.ResponseWriter, r *http.Request) {
 		keyError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
+	writeJSON(w, 200, s.newKey(full, k))
 }
 
 // keyError writes a keyring refusal for the dashboard.

@@ -129,9 +129,21 @@
         </select>
         <button type="submit">Create key</button>
       </form>
-      <div id="new-key" class="card notice hidden">
-        <strong>Copy this key now.</strong> It will not be shown again.
-        <pre id="new-key-value"></pre>
+      <div id="new-key" class="card notice new-key hidden" role="status">
+        <div class="card-head"><h3>Copy this key now. It won&rsquo;t be shown again.</h3><button id="new-key-done" class="link" type="button">Done</button></div>
+        <div class="copy-row"><pre id="new-key-value"></pre><button type="button" data-copy="new-key-value">Copy</button></div>
+        <h4>Use it in your program</h4>
+        <dl class="use">
+          <dt>Base URL</dt><dd><div class="copy-row"><pre id="new-key-url"></pre><button type="button" data-copy="new-key-url">Copy</button></div></dd>
+          <dt>API key</dt><dd>the key above</dd>
+          <dt>Models</dt><dd id="new-key-models"></dd>
+        </dl>
+        <p class="muted small">Any program that works with OpenAI&rsquo;s API can use these. There are guides for n8n, the OpenAI SDKs, LangChain and more at <a href="https://docs.subsrelay.com/integrations" target="_blank" rel="noopener">docs.subsrelay.com/integrations</a>, and for programs in Docker at <a href="https://docs.subsrelay.com/network" target="_blank" rel="noopener">docs.subsrelay.com/network</a>.</p>
+        <details class="try">
+          <summary>Try it from a terminal</summary>
+          <div class="tabs" role="tablist"><button type="button" role="tab" data-shell="sh">macOS, Linux</button><button type="button" role="tab" data-shell="ps">Windows PowerShell</button></div>
+          <div class="copy-row top"><pre id="new-key-try"></pre><button type="button" data-copy="new-key-try">Copy</button></div>
+        </details>
       </div>
       <div class="card"><table id="keys-table"></table></div>
     </section>

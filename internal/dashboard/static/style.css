@@ -116,3 +116,22 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .update { margin-bottom: 20px; }
 .update p { margin: 0; }
 .update .card-head button.link { padding: 0; font-size: 12px; }
+.new-key h4 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
+.new-key .card-head h3 { font-size: 15px; }
+.copy-row { display: flex; gap: 8px; align-items: stretch; }
+.copy-row pre { flex: 1; min-width: 0; margin: 0; background: var(--paper); border: 1px solid var(--line); padding: 8px 12px; border-radius: 9px; overflow-x: auto; user-select: all; }
+.copy-row button { flex-shrink: 0; }
+.copy-row.top { align-items: flex-start; }
+.copy-row.top button { padding: 8px 13px; }
+.new-key a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.new-key a:hover { color: var(--ink); }
+.use { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; margin: 0 0 12px; }
+.use dt { color: var(--quiet); font-size: 12px; }
+.use dd { margin: 0; min-width: 0; }
+.use code { margin-right: 6px; }
+.try { margin-top: 12px; }
+.try summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.try .tabs { display: flex; gap: 4px; margin: 10px 0 8px; }
+.try .tabs button { font-weight: 500; font-size: 12px; padding: 3px 10px; }
+.try .tabs button[aria-selected=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.try pre { white-space: pre; }

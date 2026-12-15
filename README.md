@@ -218,7 +218,7 @@ agid profiles
 
 Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile, lifetime, scope and on/off state, and revokes the old one in the same step.
 
-- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard. A global key reaches only runs that stay off your disk outside the run folder: chat-only models, requests with client tools (the model then sees only your app's tools), and Claude Code under a profile without a command tool such as `Bash`. Without client tools, Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance. `/v1/models` still lists them, since they work with client tools.
+- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard (which offers global keys once your plan includes Cloud, and can always make a global key local). A global key reaches only runs that stay off your disk outside the run folder: chat-only models, requests with client tools (the model then sees only your app's tools), and Claude Code under a profile without a command tool such as `Bash`. Without client tools, Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance. `/v1/models` still lists them, since they work with client tools.
 - **Disable and enable.** A disabled key is refused (401) until you enable it again, for example while you look into unexpected use. Revoking is final; disabling is not.
 
 Each key has a **profile** that limits it:
@@ -241,7 +241,7 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model
 - **Logs:** recent requests with filters and error details
-- **API keys:** create, revoke, rotate, turn off and on, change scope
+- **API keys:** create, revoke, rotate, turn off and on, change scope. A new key is shown once, with copy buttons, the base URL, the models its profile allows and a request to try from a terminal.
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
 - **Settings:** the working folder (only while SubsRelay listens on this computer alone; otherwise set it in `config.toml`) and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
 

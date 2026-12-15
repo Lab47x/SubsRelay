@@ -414,6 +414,11 @@ func (w *Wizard) finish() error {
 	return w.opts.OpenDashboard()
 }
 
+// Running reports whether SubsRelay answers at the address in cfg now.
+func Running(ctx context.Context, cfg *config.Config) bool {
+	return WaitReady(ctx, cfg, 0)
+}
+
 // WaitReady waits up to d for SubsRelay to answer at the address in cfg.
 func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
 	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"

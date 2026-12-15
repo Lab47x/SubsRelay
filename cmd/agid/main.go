@@ -167,29 +167,37 @@ func setupOptions(ctx context.Context, yes bool) setup.Options {
 		}}
 }
 
-// home is `agid` with no arguments: setup on first run, then a small menu.
+// home is `agid` with no arguments: setup on first run, then a small menu
+// that says whether SubsRelay is running and starts it if not.
 func home(ctx context.Context) error {
 	if !config.Exists() {
 		return setup.Run(ctx, setupOptions(ctx, false))
 	}
 	for {
-		choice := ""
-		opts := []huh.Option[string]{huh.NewOption("Check status (doctor)", "doctor")}
-		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
-			opts = []huh.Option[string]{huh.NewOption("Link this machine to your SubsRelay account", "link"), opts[0]}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
 		}
-		err := huh.NewSelect[string]().Title("SubsRelay").Options(append(opts,
-			huh.NewOption("Open the dashboard", "dashboard"),
-			huh.NewOption("Create an API key", "key"),
-			huh.NewOption("List API keys", "keys"),
-			huh.NewOption("Change providers or settings", "setup"),
-			huh.NewOption("Start the server here", "serve"),
-			huh.NewOption("Quit", "quit"),
-		)...).Value(&choice).Run()
+		running := setup.Running(ctx, cfg)
+		status := "Not running. Start it so your programs can reach it."
+		if running {
+			status = "Running at " + setup.BaseURL(cfg)
+		}
+		unlinked := false
+		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
+			unlinked = true
+		}
+		choice := ""
+		err = huh.NewSelect[string]().Title("SubsRelay").Description(status).
+			Options(menuOptions(running, unlinked, serviceInstaller() != nil)...).Value(&choice).Run()
 		if err != nil {
 			return err
 		}
 		switch choice {
+		case "background":
+			if err = startBackground(ctx); err == nil {
+				err = dashboardLink()
+			}
 		case "link":
 			err = linkCmd(ctx, nil)
 		case "doctor":
@@ -212,6 +220,53 @@ func home(ctx context.Context) error {
 		}
 		fmt.Println()
 	}
+}
+
+// menuOptions are the menu's choices. While SubsRelay is not running, the
+// first ones start it, and the dashboard, which needs it, is left out; while
+// it runs, starting it again here would clash on its port, so that goes.
+func menuOptions(running, unlinked, canBackground bool) []huh.Option[string] {
+	var opts []huh.Option[string]
+	if running {
+		opts = append(opts, huh.NewOption("Open the dashboard", "dashboard"))
+	} else {
+		if canBackground {
+			opts = append(opts, huh.NewOption("Start SubsRelay in the background (and when you log in)", "background"))
+		}
+		opts = append(opts, huh.NewOption("Start SubsRelay in this window", "serve"))
+	}
+	if unlinked {
+		opts = append(opts, huh.NewOption("Link this computer to your SubsRelay account", "link"))
+	}
+	return append(opts,
+		huh.NewOption("Create an API key", "key"),
+		huh.NewOption("List API keys", "keys"),
+		huh.NewOption("Change providers or settings", "setup"),
+		huh.NewOption("Check everything (doctor)", "doctor"),
+		huh.NewOption("Quit", "quit"),
+	)
+}
+
+// startBackground starts SubsRelay as the background service, set to start
+// at login, and waits until it answers.
+func startBackground(ctx context.Context) error {
+	install := serviceInstaller()
+	if install == nil {
+		return errors.New("SubsRelay can't run in the background here; run `agid serve`")
+	}
+	fmt.Println("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	if err := install(); err != nil {
+		return fmt.Errorf("SubsRelay couldn't start in the background: %w. Choose \"Start SubsRelay in this window\" instead", err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if !setup.WaitReady(ctx, cfg, 30*time.Second) {
+		return fmt.Errorf("SubsRelay hasn't answered at %s yet; see `agid service status`", setup.BaseURL(cfg))
+	}
+	fmt.Println("✓ SubsRelay is running at", setup.BaseURL(cfg))
+	return nil
 }
 
 func openStore() (*config.Config, *store.Store, []byte, error) {

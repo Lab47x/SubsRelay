@@ -1,7 +1,10 @@
 package setup
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -471,10 +474,43 @@ func Running(ctx context.Context, cfg *config.Config) bool {
 	return WaitReady(ctx, cfg, 0)
 }
 
+// probeClient asks SubsRelay's /healthz. With TLS, SubsRelay's certificate is
+// often self-signed or made for a host name, which the usual check refuses for
+// 127.0.0.1, so it is accepted only when it is the certificate in cfg.TLSCert:
+// the answer still comes from this SubsRelay, and no other certificate passes.
+func probeClient(cfg *config.Config) *http.Client {
+	c := &http.Client{Timeout: 2 * time.Second}
+	if cfg.TLSCert == "" {
+		return c
+	}
+	var leaf []byte // the first certificate in the file is SubsRelay's own
+	if b, err := os.ReadFile(cfg.TLSCert); err == nil {
+		for rest := b; ; {
+			var blk *pem.Block
+			if blk, rest = pem.Decode(rest); blk == nil || blk.Type == "CERTIFICATE" {
+				if blk != nil {
+					leaf = blk.Bytes
+				}
+				break
+			}
+		}
+	}
+	c.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+		InsecureSkipVerify: true, // replaced by VerifyConnection
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if leaf == nil || len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, leaf) {
+				return errors.New("not the certificate in tls_cert")
+			}
+			return nil
+		},
+	}}
+	return c
+}
+
 // WaitReady waits up to d for SubsRelay to answer at the address in cfg.
 func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
 	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := probeClient(cfg)
 	deadline := time.Now().Add(d)
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -570,6 +606,31 @@ func (w *Wizard) enable(name string, on bool) {
 }
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
+// signInChoices is the options of setup's one sign-in question for a CLI, and
+// the one picked first: keep what works now (the current sign-in, or the saved
+// API key, whichever the CLI uses), else an API key if it used one, else the
+// plan sign-in.
+func signInChoices(name, auth string, signedIn, savedKey bool, detail string) ([]huh.Option[string], string) {
+	planLabel := "Sign in with my Claude subscription (recommended)"
+	keyLabel := "Use an Anthropic API key (billed per token)"
+	if name == provider.NameCodex {
+		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
+	}
+	var opts []huh.Option[string]
+	value := "subscription"
+	switch {
+	case auth == "subscription" && signedIn:
+		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+detail, "keep")), "keep"
+	case auth == "api_key" && savedKey:
+		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
+	case auth == "api_key":
+		value = "api_key"
+	}
+	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
+		huh.NewOption("Not now: leave "+managed.Label(name)+" off", "skip"))
+	return opts, value
+}
+
 func (w *Wizard) setupCLI(name string) outcome {
 	label := managed.Label(name)
 	dir := w.settingsDir(name)
@@ -618,11 +679,8 @@ func (w *Wizard) setupCLI(name string) outcome {
 		auth = w.cfg.Codex.Auth
 	}
 	savedKey := w.sec.AnthropicAPIKey
-	planLabel := "Sign in with my Claude subscription (recommended)"
-	keyLabel := "Use an Anthropic API key (billed per token)"
 	if name == provider.NameCodex {
 		savedKey = w.sec.CodexAPIKey
-		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
 	}
 	headless := Headless()
 	step := LoginClaude(st.Path, dir)
@@ -631,18 +689,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 	}
 
 	// One question: how it signs in. Picking the sign-in starts it.
-	var opts []huh.Option[string]
-	value := "subscription"
-	switch {
-	case auth == "subscription" && st.SignedIn:
-		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+st.Detail, "keep")), "keep"
-	case auth == "api_key" && savedKey != "":
-		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
-	case auth == "api_key":
-		value = "api_key"
-	}
-	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
-		huh.NewOption("Not now: leave "+label+" off", "skip"))
+	opts, value := signInChoices(name, auth, st.SignedIn, savedKey != "", st.Detail)
 	desc := "SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings, instructions and history stay out of API runs."
 	if !st.SignedIn {
 		if headless {

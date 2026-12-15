@@ -88,7 +88,7 @@
   // ---- get started ----
   // What is left to set up: the agents (each with a test prompt), the link to the SubsRelay
   // account, and a first API key. While a link waits for approval in the portal, the page asks
-  // again every few seconds.
+  // for the link's state every few seconds.
   const setPill = (id, done) => { $(id).className = "pill " + (done ? "ok" : "off"); $(id).textContent = done ? "Done" : "To do"; };
   let linkTimer = 0;
   // Each agent's last test prompt, by name, so the page keeps it when it asks /start again.
@@ -121,7 +121,7 @@
         $("link-url").href = link.url;
         $("link-wait").textContent = "Waiting for you to approve it" + (link.expires ? ` (until ${new Date(link.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})` : "") + "…";
       }
-      if (!acct.linked && link.running) linkTimer = setTimeout(() => { if (state.page === "start") loadStart().catch(() => {}); }, 3000);
+      if (!acct.linked && link.running) linkTimer = setTimeout(waitForLink, 3000);
     }
     setPill("key-state", d.keys > 0);
     $("base-url").textContent = $("app-url").textContent = d.base_url;
@@ -130,6 +130,17 @@
       ? `An app has called SubsRelay. See its requests in <a href="#logs">Logs</a>.`
       : d.keys > 0 ? "This step is done when an app sends its first request with one of your keys." : "Create an API key first.";
     return d;
+  }
+  // While a link waits for approval, ask only for its state (/start runs every agent's checks),
+  // and load the whole page again once it ends or a new code shows.
+  async function waitForLink() {
+    if (state.page !== "start") return;
+    const d = await api("link").catch(() => null);
+    if (!d || (d.link.running && !d.account?.linked && (d.link.code || "") === $("link-code").textContent)) {
+      linkTimer = setTimeout(waitForLink, 3000);
+      return;
+    }
+    loadStart().catch(() => {});
   }
   $("link-start").addEventListener("click", async () => {
     $("link-error").textContent = "";
@@ -170,7 +181,11 @@
     $("reach-text").innerHTML = d.local
       ? `Only this computer, at <code>${esc(d.listen)}</code>.`
       : `Address <code>${esc(d.listen)}</code>. Programs on other computers that can reach it can use the API with a key.`;
-    $("config-file").textContent = d.config_file;
+    $("config-file").textContent = $("ws-config").textContent = d.config_file;
+    // Reached from other computers, the folder is shown but changed only in config.toml.
+    $("ws-input").readOnly = !d.local;
+    $("ws-save").classList.toggle("hidden", !d.local);
+    $("ws-remote").classList.toggle("hidden", d.local);
     $("pw-state").className = "pill " + (d.password_set ? "ok" : "off");
     $("pw-state").textContent = d.password_set ? "Set" : "Not set";
     $("pw-text").innerHTML = d.password_set

@@ -158,6 +158,40 @@ func writePlist(bin string) error {
 	return os.WriteFile(p, []byte(plist), 0o644)
 }
 
+// Restart restarts the background SubsRelay, so it runs the program now at
+// its path, as after an update. It reports false, and does nothing, when
+// there is no background service to restart.
+func Restart() (bool, error) {
+	home, _ := os.UserHomeDir()
+	switch goos {
+	case "linux":
+		if _, err := os.Stat(filepath.Join(home, ".config", "systemd", "user", name+".service")); err != nil {
+			return false, nil
+		}
+		return true, runCmd("systemctl", "--user", "restart", name+".service")
+	case "darwin":
+		if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", label+".plist")); err != nil {
+			return false, nil
+		}
+		return true, runCmd("launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), label))
+	case "windows":
+		if exec.Command("schtasks", "/Query", "/TN", taskName).Run() != nil {
+			return false, nil // no task
+		}
+		on, _ := taskEnabled()
+		// A disabled task (start at login turned off) won't run: allow it for this one start.
+		if !on {
+			if err := runCmd("schtasks", "/Change", "/TN", taskName, "/ENABLE"); err != nil {
+				return true, err
+			}
+			defer runCmd("schtasks", "/Change", "/TN", taskName, "/DISABLE")
+		}
+		_ = runCmd("schtasks", "/End", "/TN", taskName)
+		return true, runCmd("schtasks", "/Run", "/TN", taskName)
+	}
+	return false, nil
+}
+
 // Uninstall stops and removes the service.
 func Uninstall() error {
 	home, _ := os.UserHomeDir()

@@ -21,6 +21,15 @@ SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts ask `https://subsrelay.com/download/latest` for the latest release, download its archive and check it against that release's `checksums.txt`, so they work once a `v*` tag has been released (see [Releases](#releases)). `AGID_VERSION=v1.2.3` installs a given release. A build from source does not need a SubsRelay account; release builds do.
 
+### Update
+
+```sh
+agid update                    # install the newest release and restart SubsRelay
+agid update --version v1.2.3   # install a given release
+```
+
+`agid update` replaces the program you run with the newest release, after checking the download against that release's `checksums.txt`, and restarts SubsRelay if it runs in the background, so it runs the new version. Running the install command again does the same. On Windows, where a running `agid.exe` can't be overwritten, both move it aside as `agid.exe.old-…` first and remove that copy at the next update. A SubsRelay running in a terminal (`agid serve`) keeps the old version until you start it again.
+
 **Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
@@ -253,6 +262,7 @@ docker compose restart agenticid
 ```sh
 agid service install     # systemd user unit (Linux, with linger), launchd agent (macOS), logon task (Windows)
 agid service status
+agid service restart     # for example after changing config.toml
 agid service uninstall
 ```
 
@@ -293,7 +303,8 @@ agid sources ...          local model sources: list, find, add, remove
 agid cli ...              SubsRelay's copies of Claude Code and Codex: list, install, update, remove
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
-agid service ...          install, uninstall, status
+agid service ...          install, uninstall, status, restart
+agid update               install the newest release and restart SubsRelay
 ```
 
 ## Releases

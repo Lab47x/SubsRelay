@@ -3,13 +3,13 @@ package setup
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -291,21 +291,38 @@ func TestChooseProvidersGoesBack(t *testing.T) {
 // in the background and, once it answers, the dashboard opens. Without a
 // background service, as in Docker, it only says what to do.
 func TestFinishOpensTheDashboard(t *testing.T) {
-	var ready atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" || !ready.Load() {
-			w.WriteHeader(503)
-			return
+	// The background SubsRelay listens once ServiceInstall has started it.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	var srv *httptest.Server
+	t.Cleanup(func() {
+		if srv != nil {
+			srv.Close()
 		}
-		io.WriteString(w, `{"status":"ok"}`)
-	}))
-	t.Cleanup(srv.Close)
+	})
+	start := func() error {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return err
+		}
+		srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"status":"ok"}`)
+		}))
+		srv.Listener.Close()
+		srv.Listener = ln
+		srv.Start()
+		return nil
+	}
 	cfg := config.Default()
-	cfg.Listen = srv.Listener.Addr().String()
+	cfg.Listen = addr
 
 	opened := 0
 	w := &Wizard{ctx: context.Background(), cfg: cfg, opts: Options{
-		ServiceInstall: func() error { ready.Store(true); return nil },
+		ServiceInstall: start,
 		OpenDashboard:  func() error { opened++; return nil },
 	}}
 	if err := w.finish(); err != nil || opened != 1 {
@@ -315,6 +332,19 @@ func TestFinishOpensTheDashboard(t *testing.T) {
 	w.opts.ServiceInstall = nil
 	if err := w.finish(); err != nil || opened != 1 {
 		t.Fatalf("without a service: %v, dashboard opened %d times", err, opened)
+	}
+
+	// Another program on the port: setup says so instead of starting SubsRelay.
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	w.cfg.Listen = other.Addr().String()
+	installed := false
+	w.opts.ServiceInstall = func() error { installed = true; return nil }
+	if err := w.finish(); err != nil || installed || opened != 1 {
+		t.Fatalf("port taken: %v, installed %v, dashboard opened %d times", err, installed, opened)
 	}
 }
 

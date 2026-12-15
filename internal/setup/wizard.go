@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/huh"
@@ -70,6 +72,8 @@ type Wizard struct {
 	// interactive prompts. Tests replace them.
 	pick func(chosen *[]string) error
 	step func(name string) outcome
+	// fresh: this is the first setup, with no config.toml before it.
+	fresh bool
 }
 
 // outcome is how one provider's setup ended.
@@ -108,7 +112,7 @@ func Run(ctx context.Context, opts Options) error {
 			return err
 		}
 	} else {
-		w.cfg = config.Default()
+		w.cfg, w.fresh = config.Default(), true
 	}
 	if w.sec, err = config.LoadSecrets(); err != nil {
 		return err
@@ -120,6 +124,19 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+
+// freePort moves a first setup to another port when another program holds
+// the default one, so SubsRelay can start. A setup that changes an existing
+// config.toml keeps its address: programs already call it.
+func (w *Wizard) freePort() {
+	if !w.fresh {
+		return
+	}
+	if old := FreePort(w.ctx, w.cfg); old != "" {
+		_, p, _ := net.SplitHostPort(old)
+		say("%s Port %s is in use by another program, so SubsRelay will use %s instead.", okS, p, BaseURL(w.cfg))
+	}
+}
 
 // policy is the run policy for the configuration being edited.
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
@@ -360,6 +377,7 @@ func (w *Wizard) runInteractive() error {
 	if err := w.policy().CheckConfig(); err != nil {
 		return fmt.Errorf("config.toml: %w", err)
 	}
+	w.freePort()
 	if err := w.cfg.Save(); err != nil {
 		return err
 	}
@@ -383,6 +401,10 @@ func (w *Wizard) finish() error {
 	if w.opts.ServiceInstall == nil {
 		say("Start SubsRelay with %s (in Docker: %s), then run %s to finish setting up in the dashboard.",
 			bold.Render("agid serve"), bold.Render("docker compose restart agenticid"), bold.Render("agid dashboard"))
+		return nil
+	}
+	if PortTakenByOther(w.ctx, w.cfg) {
+		say("  %s %v.", badS, ListenError(w.ctx, w.cfg, syscall.EADDRINUSE))
 		return nil
 	}
 	say("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
@@ -960,6 +982,8 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	if v := env("AGID_LISTEN"); v != "" {
 		w.cfg.Listen = v
+	} else {
+		w.freePort()
 	}
 	if v := env("AGID_DASHBOARD_PASSWORD"); v != "" {
 		h, err := dashboard.HashPassword(v)

@@ -283,6 +283,9 @@ func startBackground(ctx context.Context) error {
 	if install == nil {
 		return errors.New("SubsRelay can't run in the background here; run `agid serve`")
 	}
+	if cfg, err := config.Load(); err == nil && setup.PortTakenByOther(ctx, cfg) {
+		return setup.ListenError(ctx, cfg, syscall.EADDRINUSE)
+	}
 	fmt.Println("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
 	if err := install(); err != nil {
 		return fmt.Errorf("SubsRelay couldn't start in the background: %w. Choose \"Start SubsRelay in this window\" instead", err)
@@ -419,12 +422,16 @@ func serve(ctx context.Context, args []string) (err error) {
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return setup.ListenError(ctx, cfg, err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		if cfg.TLSCert != "" {
-			errCh <- hs.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			errCh <- hs.ServeTLS(ln, cfg.TLSCert, cfg.TLSKey)
 		} else {
-			errCh <- hs.ListenAndServe()
+			errCh <- hs.Serve(ln)
 		}
 	}()
 	log.Info("SubsRelay listening", "addr", cfg.Listen, "providers", strings.Join(cfg.EnabledProviders(), ","),

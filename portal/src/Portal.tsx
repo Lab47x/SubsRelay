@@ -155,7 +155,8 @@ export function Portal({ path }: { path: string }) {
   const a = state.account,
     props = { a, refresh }
   if (path === '/device') return <Device {...props} />
-  // The admin page is listed only for admins; anyone else who opens it is sent to their machines.
+  // The admin page is listed only for admins; anyone else who opens it sees "Page not available" and
+  // a link to their machines. The server's 404 is what guards it.
   const visible = routes.filter(([p]) => p !== '/admin' || a.admin)
   const current = visible.find(([p]) => p === path)
   if (!current)

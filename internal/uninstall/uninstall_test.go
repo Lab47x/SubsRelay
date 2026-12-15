@@ -154,6 +154,43 @@ func TestChosenDataFolder(t *testing.T) {
 	}
 }
 
+// TestWorkspaceIsChosenDataFolder keeps the user's files when the working
+// folder is the folder chosen with AGID_HOME: only SubsRelay's files go.
+func TestWorkspaceIsChosenDataFolder(t *testing.T) {
+	f := newFixture(t)
+	mine := filepath.Join(f.data, "my-notes.txt")
+	write(t, mine)
+	u := f.uninstaller()
+	u.DefaultData = false
+	u.Workspace = f.data + string(filepath.Separator)
+	s := u.Summary(Everything)
+	if !slices.ContainsFunc(s.Keeps, func(k string) bool { return strings.Contains(k, "working folder "+u.Workspace) }) ||
+		slices.ContainsFunc(s.Removes, func(k string) bool { return strings.Contains(k, "the working folder") }) {
+		t.Fatalf("summary says the working folder goes: %+v", s)
+	}
+	r := u.RemoveFiles(Everything, os.Getpid())
+	if !exists(mine) {
+		t.Fatal("deleted a file SubsRelay didn't make")
+	}
+	if exists(filepath.Join(f.data, "config.toml")) {
+		t.Fatal("SubsRelay's own files stayed")
+	}
+	if !r.Failed() || !strings.Contains(r.Steps[0].Err, "other files") {
+		t.Fatalf("doesn't say why the folder stays: %+v", r.Steps)
+	}
+
+	// In the default data folder, which is SubsRelay's, it all goes and the
+	// summary says so.
+	write(t, filepath.Join(f.data, "config.toml"))
+	u.DefaultData = true
+	if s := u.Summary(Everything); !slices.ContainsFunc(s.Removes, func(k string) bool { return strings.Contains(k, "the working folder") }) {
+		t.Fatalf("summary doesn't say the working folder goes: %+v", s)
+	}
+	if r := u.RemoveFiles(Everything, os.Getpid()); r.Failed() || exists(f.data) {
+		t.Fatalf("default data folder stays: %+v", r.Steps)
+	}
+}
+
 // TestWorkspaceOutside keeps a working folder outside the data folder: it is
 // the user's own.
 func TestWorkspaceOutside(t *testing.T) {

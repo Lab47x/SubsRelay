@@ -415,6 +415,15 @@ test('approval, Cloud move and MFA challenge', async ({ page }) => {
   await expect(page.getByText(/Moving the Cloud address to Home server/)).toBeVisible()
   await page.getByRole('link', { name: 'Security' }).click()
   await page.getByText('Set up MFA').click()
+  // The setup key comes as a QR code and an app link, with the key itself one click away.
+  await expect(page.getByRole('img', { name: /QR code that adds SubsRelay/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Open it in your authenticator app/ })).toHaveAttribute(
+    'href',
+    /^otpauth:\/\/totp\/SubsRelay:[^?]+\?secret=DEMODEMODEMODEMODEMODEMODEMODEMO&issuer=SubsRelay/,
+  )
+  await expect(page.getByText('DEMO DEMO DEMO')).toBeHidden()
+  await page.getByText('Can’t scan the code?').click()
+  await expect(page.getByText('DEMO DEMO DEMO DEMO DEMO DEMO DEMO DEMO')).toBeVisible()
   await page.locator('[name=code]').fill('123456')
   await page.getByText('Verify and enable').click()
   await expect(page.locator('.badge', { hasText: /^On$/ })).toBeVisible()

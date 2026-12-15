@@ -58,6 +58,18 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/dashboard/", http.StatusFound)
 	})
+	// People paste the address SubsRelay prints, or its root, into a browser:
+	// send them to the dashboard. Programs get a JSON 404 that says where to go.
+	toDashboard := func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/dashboard/", http.StatusFound)
+			return
+		}
+		writeError(w, 404, "not_found", "This is SubsRelay's address for programs: they call /v1/models and /v1/chat/completions here. The dashboard is at /dashboard/.")
+	}
+	mux.HandleFunc("GET /{$}", toDashboard)
+	mux.HandleFunc("GET /v1", toDashboard)
+	mux.HandleFunc("GET /v1/{$}", toDashboard)
 	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")

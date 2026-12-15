@@ -792,3 +792,36 @@ func TestStreamedReplyResumesSession(t *testing.T) {
 		t.Fatalf("second turn prompt = %q, want only the new message", got)
 	}
 }
+
+// A browser that opens the address SubsRelay prints, or its root, lands on the
+// dashboard. A program there gets a JSON 404 that says where to go.
+func TestRootOpensTheDashboard(t *testing.T) {
+	e := newEnv(t, nil)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(path, accept string) *http.Response {
+		req, _ := http.NewRequest("GET", e.ts.URL+path, nil)
+		req.Header.Set("Accept", accept)
+		r, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	browser := "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+	for _, path := range []string{"/", "/v1", "/v1/"} {
+		r := get(path, browser)
+		r.Body.Close()
+		if r.StatusCode != 302 || r.Header.Get("Location") != "/dashboard/" {
+			t.Errorf("browser %s: %d to %q, want 302 to /dashboard/", path, r.StatusCode, r.Header.Get("Location"))
+		}
+		r = get(path, "application/json")
+		m := decode(t, r)
+		if r.StatusCode != 404 || !strings.Contains(fmt.Sprint(m["error"]), "/dashboard/") {
+			t.Errorf("program %s: %d %v, want 404 naming the dashboard", path, r.StatusCode, m)
+		}
+	}
+	// Other paths are still plain 404s.
+	if r := get("/nope", browser); r.StatusCode != 404 {
+		t.Errorf("/nope: %d, want 404", r.StatusCode)
+	}
+}

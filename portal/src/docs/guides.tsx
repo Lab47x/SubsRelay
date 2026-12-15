@@ -585,8 +585,7 @@ export function Network() {
         </Step>
         <Step title="Listen on the network">
           <p>
-            Re-run <code>agid setup</code> and choose <strong>Another address</strong>, or edit{' '}
-            <code>config.toml</code>:
+            Edit <code>config.toml</code> in the data folder. The dashboard’s Settings page shows where it is:
           </p>
           <Code
             lang="toml"
@@ -905,7 +904,8 @@ export function Troubleshooting() {
       <ul>
         <li>
           Check the server is running: <code>curl {base.replace('/v1', '')}/healthz</code>. If not, run{' '}
-          <code>agid serve</code>, or <code>agid service status</code> for the background service.
+          <code>agid service status</code> for the background service, or start it in a terminal with{' '}
+          <code>agid serve</code>.
         </li>
         <li>
           An app in Docker or on another computer needs another address. See{' '}
@@ -926,6 +926,12 @@ export function Troubleshooting() {
         <code>agid doctor</code>:
       </p>
       <Terminal lines={[{ cmd: 'agid login claude-code' }, { cmd: 'agid doctor' }]} />
+      <H2 id="dashboard">The dashboard doesn’t open</H2>
+      <p>
+        The dashboard is at <code>{base.replace('/v1', '/dashboard/')}</code>. If the browser says the
+        connection was refused, SubsRelay isn’t running: see <a href="#connect">My app can’t connect</a>.
+        Without a dashboard password, sign in with the link from <code>agid dashboard</code>.
+      </p>
       <H2 id="path">“agid: command not found”</H2>
       <p>
         On macOS and Linux the installer puts <code>agid</code> in <code>~/.local/bin</code>. Run it as{' '}

@@ -252,8 +252,8 @@ function Device({ a }: Props) {
       title={done ? 'Machine approved' : 'Link this machine?'}
       description={
         done
-          ? 'Return to your terminal to finish connecting. SubsRelay delivers the token directly to the app on your computer.'
-          : 'Check that this code matches the one in your terminal. Only link a machine you control.'
+          ? 'Return to SubsRelay on your computer to finish connecting. SubsRelay delivers the token directly to the app there.'
+          : 'Check that this code matches the one SubsRelay shows on your computer. Only link a machine you control.'
       }
     >
       {done ? (
@@ -342,7 +342,10 @@ function Machines({ a, refresh }: Props) {
           <div className="empty">
             <Laptop size={42} />
             <h3>No linked machines</h3>
-            <p>Install the SubsRelay app on your computer, then open the approval page from your terminal.</p>
+            <p>
+              Install the SubsRelay app on your computer, then link it from its dashboard or with{' '}
+              <code>agid link</code>.
+            </p>
             <a className="button primary" href={docUrl('/install')}>
               Install SubsRelay <ArrowRight size={17} />
             </a>

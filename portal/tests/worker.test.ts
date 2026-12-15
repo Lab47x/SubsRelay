@@ -184,7 +184,7 @@ test('the welcome email names the username, the setup steps and where to get hel
   // The three steps, in order, then the links people come back for.
   assert.match(
     mail.text,
-    /1\. Install the SubsRelay app: .*\/install\n[^]*2\. Run agid[^]*: .*\/quickstart#connect\n[^]*3\. Link this computer: .*\/account\n/,
+    /1\. Install the SubsRelay app: .*\/install\n[^]*2\. Run agid[^]*: .*\/quickstart#connect\n[^]*3\. Finish in the dashboard: .*\/quickstart#dashboard\n/,
   )
   for (const link of [
     env.DOCS_ORIGIN + '/quickstart#install',

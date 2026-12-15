@@ -13,8 +13,8 @@ export function Dashboard() {
       </p>
       <H2 id="open">Open it</H2>
       <p>
-        With the server running, ask for a sign-in link. It opens your browser and works once, within 10
-        minutes:
+        Setup opens it for you the first time. After that, with the server running, ask for a sign-in link. It
+        opens your browser and works once, within 10 minutes:
       </p>
       <Terminal
         lines={[
@@ -24,8 +24,10 @@ export function Dashboard() {
         ]}
       />
       <p>
-        If you set a dashboard password during setup, you can also go to{' '}
-        <code>http://127.0.0.1:8787/dashboard/</code> and sign in with it. A sign-in lasts 12 hours.
+        If you set a dashboard password in <a href="#settings">Settings</a>, you can also go to{' '}
+        <code>http://127.0.0.1:8787/dashboard/</code> and sign in with it. When only this computer can reach
+        the dashboard, a sign-in lasts 30 days and is renewed as you use it. When other devices can reach it,
+        or it’s behind a proxy, a sign-in lasts 12 hours.
       </p>
       <Callout kind="note" title="Too many wrong passwords">
         <p>
@@ -37,6 +39,15 @@ export function Dashboard() {
       <ShotTabs
         label="Dashboard pages"
         shots={[
+          {
+            tab: 'Get started',
+            name: 'dashboard-get-started',
+            alt: 'The dashboard Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal, a Create a key button, and guides to connect your first app',
+            width: 1440,
+            height: 965,
+            address: '127.0.0.1:8787/dashboard/#start',
+            caption: 'Get started, while this computer waits to be linked.',
+          },
           {
             tab: 'Overview',
             name: 'dashboard-overview',
@@ -74,6 +85,15 @@ export function Dashboard() {
             address: '127.0.0.1:8787/dashboard/#keys',
             caption: 'API keys: create a key at the top, manage the ones you have below.',
           },
+          {
+            tab: 'Settings',
+            name: 'dashboard-settings',
+            alt: 'The dashboard Settings page: the working folder with a Save button, Start at login turned on, who can reach the API, a form to set a dashboard password, and Uninstall SubsRelay',
+            width: 1440,
+            height: 1108,
+            address: '127.0.0.1:8787/dashboard/#settings',
+            caption: 'Settings: the working folder, starting at login, the dashboard password and uninstalling.',
+          },
         ]}
       />
       <table>
@@ -84,6 +104,16 @@ export function Dashboard() {
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td>
+              <strong>Get started</strong>
+            </td>
+            <td>
+              What’s left to set up: a test prompt for each agent, linking this computer to your account, your
+              first API key, and connecting your first app. The dashboard opens here while this computer isn’t
+              linked, has no API key, or has no agent ready.
+            </td>
+          </tr>
           <tr>
             <td>
               <strong>Overview</strong>
@@ -122,8 +152,21 @@ export function Dashboard() {
             </td>
             <td>Whether each provider is installed and signed in, and every model your keys can call.</td>
           </tr>
+          <tr>
+            <td>
+              <strong>Settings</strong>
+            </td>
+            <td>
+              The working folder, starting at login, a dashboard password, and uninstalling SubsRelay. Also
+              shows who can reach the API.
+            </td>
+          </tr>
         </tbody>
       </table>
+      <p>
+        When a newer SubsRelay is out, a notice at the top of every page offers <strong>Update now</strong>.
+        See <a href="/install#update">Update</a>.
+      </p>
       <p>
         <strong>Estimated cost</strong> is what the same tokens would cost on each provider’s pay-as-you-go
         API. Your plans aren’t billed per token, so it’s a guide to the value you get, not a bill.
@@ -143,8 +186,37 @@ export function Dashboard() {
           <p>It’s shown once. If you lose it, rotate the key to get a new one.</p>
         </Step>
       </Steps>
+      <H2 id="settings">Settings</H2>
+      <p>Changes here take effect at once, without a restart.</p>
+      <ul>
+        <li>
+          <strong>Working folder</strong>: where agents run, unless a key’s profile names other folders.
+          Sessions started in the old folder can’t be continued after a change. When other computers can reach
+          SubsRelay, the folder is only shown: change <code>workspace</code> in <code>config.toml</code> on
+          this computer and restart SubsRelay.
+        </li>
+        <li>
+          <strong>Start at login</strong>: turn starting SubsRelay when you log in off or on. SubsRelay keeps
+          running either way. See <a href="/service">Run in the background</a>.
+        </li>
+        <li>
+          <strong>Dashboard password</strong>: set one to sign in from the browser without{' '}
+          <code>agid dashboard</code>. It must be 8 to 72 characters. Changing or removing it asks for the
+          current one, and saving signs the dashboard out everywhere else.
+        </li>
+        <li>
+          <strong>Who can reach the API</strong> is shown here. To change it, edit <code>listen</code>,{' '}
+          <code>tls_cert</code> and <code>tls_key</code> in <code>config.toml</code> and restart SubsRelay.
+          See <a href="/network#lan">Reach SubsRelay</a>.
+        </li>
+        <li>
+          <strong>Uninstall SubsRelay</strong>: remove everything, or the program only. See{' '}
+          <a href="/install#uninstall">Uninstall</a>. When other devices can reach the dashboard, uninstall
+          on this computer itself with <code>agid uninstall</code>.
+        </li>
+      </ul>
       <H2 id="cli">Things you do from the terminal</H2>
-      <p>The dashboard doesn’t change providers or settings. Use the command line for those:</p>
+      <p>The dashboard doesn’t add providers or change profiles. Use the command line for those:</p>
       <ul>
         <li>
           <code>agid providers</code> adds, signs in to or removes providers.
@@ -159,7 +231,7 @@ export function Dashboard() {
       <Callout kind="warning" title="Requests are refused">
         <p>
           If the Overview shows this notice, the computer isn’t linked to your account any more. The notice
-          says why. Run <code>agid link</code> to link it again, or see{' '}
+          says why. Link it again on the Get started page or with <code>agid link</code>, or see{' '}
           <a href="/account">Link your computer</a>.
         </p>
       </Callout>
@@ -181,7 +253,11 @@ export function Service() {
         terminal window open.
       </p>
       <H2 id="install">Turn it on</H2>
-      <p>Setup offers this at the end. To turn it on later:</p>
+      <p>
+        Setup turns this on and starts SubsRelay. Turn starting at login off or on in the dashboard’s{' '}
+        <a href="/dashboard#settings">Settings</a>; that leaves SubsRelay running either way. To set it up
+        again, for example after moving <code>agid</code>:
+      </p>
       <Terminal
         lines={[
           { cmd: 'agid service install' },
@@ -189,8 +265,11 @@ export function Service() {
         ]}
       />
       <p>
-        It runs as you, not as an administrator, so it uses the same Claude Code and Codex sign-ins you do. If{' '}
-        <code>agid serve</code> is already running in a terminal, stop it first: both want port 8787.
+        It runs as you, not as an administrator, so it needs no administrator terminal and uses the same
+        Claude Code and Codex sign-ins you do. Installing it again restarts the copy that’s running. If{' '}
+        <code>agid serve</code> is running in a terminal, stop it first: both want the same port. That’s
+        8787, unless another program already had it at your first setup: then setup picked the next free
+        port and said so, and <code>listen</code> in <code>config.toml</code> shows it.
       </p>
       <H2 id="how">How it runs on each system</H2>
       <table>
@@ -224,10 +303,11 @@ export function Service() {
           <tr>
             <td>Windows</td>
             <td>
-              A scheduled task, <code>AgenticID</code>, that starts when you sign in to Windows
+              A scheduled task, <code>AgenticID</code>, that starts when you sign in to Windows, with no
+              window, on battery too
             </td>
             <td>
-              <code>agid logs</code> and the dashboard
+              <code className="nowrap">~\.agenticid\logs\agid.log</code>
             </td>
           </tr>
         </tbody>
@@ -236,6 +316,13 @@ export function Service() {
         Request logs are in <code>agid logs</code> and the dashboard on every system. The logs above are the
         server’s own messages, useful when it won’t start.
       </p>
+      <Callout kind="note" title="Set up with SubsRelay 1.0.0 on Windows?">
+        <p>
+          A task made by 1.0.0 from an administrator terminal can only be replaced from one. Run{' '}
+          <code>schtasks /Delete /TN AgenticID /F</code> in an administrator terminal once, then{' '}
+          <code>agid service install</code> in a normal one.
+        </p>
+      </Callout>
       <H2 id="status">Check it</H2>
       <Code code="agid service status" />
       <p>
@@ -250,7 +337,11 @@ export function Service() {
       {Object.entries(restart).map(([os, code]) => (
         <Code key={os} title={os} lang={os === 'Windows' ? 'powershell' : 'sh'} code={code} />
       ))}
-      <H2 id="uninstall">Turn it off</H2>
+      <H2 id="uninstall">Remove it</H2>
+      <p>
+        To stop SubsRelay starting at login but keep it set up, use the dashboard’s{' '}
+        <a href="/dashboard#settings">Settings</a>. To remove it:
+      </p>
       <Terminal lines={[{ cmd: 'agid service uninstall' }, { out: 'Background service removed.' }]} />
       <p>
         This stops the server and removes what install set up. Your keys and settings stay. To remove
@@ -322,7 +413,7 @@ const commands: { id: string; title: string; rows: Row[] }[] = [
     rows: [
       [
         'agid serve',
-        'Start the API server in this terminal, on 127.0.0.1:8787 unless setup chose another address.',
+        'Start the API server in this terminal, on 127.0.0.1:8787 unless config.toml sets another address.',
       ],
       [
         'agid serve --listen host:port',
@@ -331,8 +422,15 @@ const commands: { id: string; title: string; rows: Row[] }[] = [
       ['agid serve --json-logs', 'Write the server’s log lines as JSON.'],
       ['agid dashboard', 'Print a one-time sign-in link for the dashboard and open it.'],
       [
-        'agid service install | status | uninstall',
+        'agid service install | status | restart | uninstall',
         'Run the server in the background. See Background service.',
+      ],
+      [
+        'agid update [--version vX.Y.Z]',
+        <>
+          Install the newest release, or the one given, and restart SubsRelay. See{' '}
+          <a href="/install#update">Update</a>.
+        </>,
       ],
       [
         'agid uninstall [--all | --keep-data] [--yes]',

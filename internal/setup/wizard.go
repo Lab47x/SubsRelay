@@ -49,6 +49,9 @@ type Options struct {
 	// ServeHere runs SubsRelay in this terminal until it is stopped, for when
 	// it can't run in the background.
 	ServeHere func() error
+	// FinishHere links this computer and creates a first key in the terminal,
+	// for a computer whose browser is elsewhere, such as over SSH.
+	FinishHere func() error
 }
 
 // Wizard is the first-run (and re-run) setup.
@@ -409,6 +412,21 @@ func (w *Wizard) finish() error {
 	}
 	say("  %s SubsRelay is running at %s", okS, BaseURL(w.cfg))
 	fmt.Println()
+	if Headless() && w.opts.FinishHere != nil {
+		// No browser here: the dashboard is only a tunnel away, but the
+		// terminal can do the two steps that matter now.
+		where := "here"
+		desc := "No browser on this computer. The dashboard can be opened from your own computer through an SSH tunnel."
+		if err := huh.NewSelect[string]().Title("Link this computer and create an API key").Description(desc).
+			Options(huh.NewOption("Here in the terminal", "here"),
+				huh.NewOption("In the dashboard, from my own computer", "dashboard")).
+			Value(&where).Run(); err != nil {
+			return err
+		}
+		if where == "here" {
+			return w.opts.FinishHere()
+		}
+	}
 	say("%s link this computer to your SubsRelay account and create an API key for each program.",
 		bold.Render("Next, in the dashboard:"))
 	if w.opts.OpenDashboard == nil {

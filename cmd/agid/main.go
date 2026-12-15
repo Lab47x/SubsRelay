@@ -155,6 +155,15 @@ func serviceInstaller() func() error {
 // where the rest of setup happens.
 func setupOptions(ctx context.Context, yes bool) setup.Options {
 	return setup.Options{NonInteractive: yes, ServiceInstall: serviceInstaller(), OpenDashboard: dashboardLink,
+		FinishHere: func() error {
+			if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
+				if err := linkCmd(ctx, nil); err != nil {
+					return err
+				}
+				fmt.Println()
+			}
+			return interactiveKey()
+		},
 		ServeHere: func() error {
 			// The dashboard link works once the server answers.
 			go func() {
@@ -678,7 +687,16 @@ func dashboardLink() error {
 	url := strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/dashboard/login?token=" + tok
 	fmt.Println("Open this link within 10 minutes to sign in to the dashboard (it works once):")
 	fmt.Println("  " + url)
-	setup.OpenBrowser(url)
+	if setup.OpenBrowser(url) {
+		return nil
+	}
+	if tunnel := setup.SSHTunnel(cfg.Listen); tunnel != "" {
+		fmt.Println()
+		fmt.Println("You're connected over SSH, so open it from your own computer through a tunnel. There, in a new")
+		fmt.Println("terminal, run this and leave it open, then open the link above in your browser:")
+		fmt.Println("  " + tunnel)
+		fmt.Println("(If SubsRelay also runs on your own computer, stop it there first: both use the same port.)")
+	}
 	return nil
 }
 

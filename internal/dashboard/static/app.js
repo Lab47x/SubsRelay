@@ -60,7 +60,7 @@
 
   // ---- navigation ----
   const PLANS = { free: "Free", cloud: "Cloud", business: "Business" };
-  const TITLES = { overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
+  const TITLES = { start: "Get started", overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
   function go(page) {
     if (!TITLES[page]) page = "overview";
     state.page = page;
@@ -81,9 +81,90 @@
   });
 
   function load() {
-    const f = { overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders }[state.page];
+    const f = { start: loadStart, overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders }[state.page];
     f().catch((err) => { if (err.message !== "login required") console.error(err); });
   }
+
+  // ---- get started ----
+  // What is left to set up: the agents (each with a test prompt), the link to the SubsRelay
+  // account, and a first API key. While a link waits for approval in the portal, the page asks
+  // for the link's state every few seconds.
+  const setPill = (id, done) => { $(id).className = "pill " + (done ? "ok" : "off"); $(id).textContent = done ? "Done" : "To do"; };
+  let linkTimer = 0;
+  // Each agent's last test prompt, by name, so the page keeps it when it asks /start again.
+  const tests = {};
+  async function loadStart() {
+    clearTimeout(linkTimer);
+    const d = await api("start");
+    const agents = d.agents.filter((a) => a.enabled);
+    setPill("agents-state", agents.some((a) => a.ready));
+    $("agents-list").innerHTML = agents.map((a) => `<div class="step-row" data-agent="${esc(a.name)}">
+        <span class="name"><span class="dot" style="background:${COLORS[a.name] || COLORS.unknown}"></span>${esc(LABELS[a.name] || a.name)}</span>
+        <span class="pill ${a.ready ? "ok" : "err"}">${a.ready ? "ready" : "not ready"}</span>
+        <span class="detail muted small">${esc(a.detail)}</span>
+        ${a.testable ? `<button type="button" data-test="${esc(a.name)}"${tests[a.name]?.running ? " disabled" : ""}>Send a test prompt</button>` : ""}
+        <span class="result small ${tests[a.name]?.cls || ""}">${esc(tests[a.name]?.text || "")}</span></div>`).join("") ||
+      `<p class="muted">No agents are set up yet. Run <code>agid setup</code> on this computer.</p>`;
+
+    const acct = d.account, link = d.link;
+    $("step-link").classList.toggle("hidden", !acct);
+    if (acct) {
+      setPill("link-state", acct.linked);
+      $("link-text").textContent = acct.linked
+        ? `Linked to ${acct.account || "your account"}${PLANS[acct.plan] ? " on " + PLANS[acct.plan] : ""}.`
+        : "SubsRelay needs a free account. Requests are refused until this computer is linked.";
+      $("link-start").parentElement.classList.toggle("hidden", acct.linked || link.running);
+      $("link-pending").classList.toggle("hidden", acct.linked || !link.running || !link.code);
+      $("link-error").textContent = acct.linked ? "" : link.error || "";
+      if (!acct.linked && link.running && link.code) {
+        $("link-code").textContent = link.code;
+        $("link-url").href = link.url;
+        $("link-wait").textContent = "Waiting for you to approve it" + (link.expires ? ` (until ${new Date(link.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})` : "") + "…";
+      }
+      if (!acct.linked && link.running) linkTimer = setTimeout(waitForLink, 3000);
+    }
+    setPill("key-state", d.keys > 0);
+    $("base-url").textContent = location.origin + "/v1";
+    return d;
+  }
+  // While a link waits for approval, ask only for its state (/start runs every agent's checks),
+  // and load the whole page again once it ends or a new code shows.
+  async function waitForLink() {
+    if (state.page !== "start") return;
+    const d = await api("link").catch(() => null);
+    if (!d || (d.link.running && !d.account?.linked && (d.link.code || "") === $("link-code").textContent)) {
+      linkTimer = setTimeout(waitForLink, 3000);
+      return;
+    }
+    loadStart().catch(() => {});
+  }
+  $("link-start").addEventListener("click", async () => {
+    $("link-error").textContent = "";
+    $("link-start").disabled = true;
+    try { await api("link", { method: "POST" }); } catch (err) { if (err.message !== "login required") $("link-error").textContent = err.message; }
+    $("link-start").disabled = false;
+    loadStart().catch(() => {});
+  });
+  $("key-go").addEventListener("click", () => { location.hash = "keys"; });
+  $("agents-list").addEventListener("click", async (e) => {
+    const name = e.target.dataset.test;
+    if (!name) return;
+    // Shown in whichever row the page has drawn by the time the reply comes.
+    const show = (t) => {
+      tests[name] = t;
+      const row = $("agents-list").querySelector(`[data-agent="${CSS.escape(name)}"]`);
+      if (!row) return;
+      const out = row.querySelector(".result"), btn = row.querySelector("[data-test]");
+      out.className = "result small " + t.cls;
+      out.textContent = t.text;
+      if (btn) btn.disabled = !!t.running;
+    };
+    show({ running: true, cls: "muted", text: "Waiting for a reply…" });
+    try {
+      const r = await api(`providers/${encodeURIComponent(name)}/test`, { method: "POST" });
+      show(r.ok ? { cls: "", text: `Replied “${r.reply}” in ${r.seconds.toFixed(1)} s.` } : { cls: "error", text: r.error });
+    } catch (err) { show({ cls: "error", text: err.message }); }
+  });
 
   // ---- overview ----
   async function loadOverview() {
@@ -262,9 +343,15 @@
     $("models").innerHTML = `<tr><th>Model id</th><th>Provider</th></tr>` + (d.models.map((m) => `<tr><td><code>${esc(m.id)}</code></td><td>${esc(LABELS[m.provider] || m.provider)}</td></tr>`).join("") || emptyRow(2));
   }
 
-  function start() {
+  // Opens the page in the address, or else Get started while something there is left to do.
+  async function start() {
     $("app").classList.remove("hidden");
-    go(location.hash.slice(1) || "overview");
+    let page = location.hash.slice(1);
+    if (!page) {
+      const d = await api("start").catch(() => null);
+      page = d && ((d.account && !d.account.linked) || !d.keys || !d.agents.some((a) => a.ready)) ? "start" : "overview";
+    }
+    go(page);
   }
   // Probe the session, then start.
   fetch("api/keys", { credentials: "same-origin" }).then(async (r) => {

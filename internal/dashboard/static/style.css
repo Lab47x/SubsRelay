@@ -94,3 +94,17 @@ tr:last-child td { border-bottom: none; }
 }
 td.actions { white-space: nowrap; } td.actions button { padding: 3px 9px; font-size: 12px; }
 #page-keys .card:has(> #keys-table) { overflow-x: auto; }
+
+.intro { margin: -6px 0 16px; }
+.step p { margin: 8px 0 0; }
+.step-list { display: flex; flex-direction: column; }
+.step-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.step-row:last-child { border-bottom: none; }
+.step-row .name { font-weight: 600; min-width: 120px; }
+.step-row .detail { flex: 1; min-width: 160px; }
+.step-row .result { flex-basis: 100%; }
+a.button { display: inline-block; text-decoration: none; font-weight: 600; border-radius: 9px; padding: 6px 13px; }
+.link-pending { margin-top: 8px; }
+.link-code { font-family: var(--mono); font-size: 26px; font-weight: 600; letter-spacing: 0.08em; margin: 8px 0 4px; }
+.step .error:empty { display: none; }
+.step-row .result:empty { display: none; }

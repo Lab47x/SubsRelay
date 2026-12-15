@@ -76,9 +76,14 @@ func inUnit(cgroup string) bool {
 }
 
 // runTaskScript is the PowerShell that starts the logon task once process
-// pid has exited, and again while nothing answers at host:port, as when the
-// start came while Windows still counted the old one as running. With
-// enable, it switches the task on for each start and off again.
+// pid has exited, and again every 10 seconds while nothing answers at
+// host:port, as when the start came while Windows still counted the old one
+// as running. With enable, it switches the task on for each start and off
+// again.
+//
+// Each check waits at most half a second for the port: on Windows a connect
+// to a closed port takes about 2 seconds to be refused, which would stretch
+// the 10 seconds to almost a minute.
 func runTaskScript(pid int, enable bool, host, port string) string {
 	run := "schtasks /Run /TN " + taskName + " | Out-Null"
 	if enable {
@@ -89,10 +94,11 @@ func runTaskScript(pid int, enable bool, host, port string) string {
 Wait-Process -Id %d -Timeout 120
 for ($i = 0; $i -lt 6; $i++) {
   %s
-  for ($j = 0; $j -lt 20; $j++) {
+  $round = [Diagnostics.Stopwatch]::StartNew()
+  while ($round.Elapsed.TotalSeconds -lt 10) {
     Start-Sleep -Milliseconds 500
     $c = New-Object System.Net.Sockets.TcpClient
-    try { $c.Connect('%s', %s); exit 0 } catch {} finally { $c.Close() }
+    try { if ($c.ConnectAsync('%s', %s).Wait(500) -and $c.Connected) { exit 0 } } catch {} finally { $c.Close() }
   }
 }
 `, pid, run, strings.ReplaceAll(host, "'", "''"), port)

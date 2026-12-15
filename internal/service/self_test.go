@@ -56,18 +56,18 @@ func TestRunTaskScript(t *testing.T) {
 	}
 	s := decode(t, args[5])
 	wait, run := strings.Index(s, "Wait-Process -Id 4242 "), strings.Index(s, "schtasks /Run /TN AgenticID")
-	if wait < 0 || run < wait || !strings.Contains(s, "$c.Connect('127.0.0.1', 8787)") || strings.Contains(s, "/ENABLE") {
+	if wait < 0 || run < wait || !strings.Contains(s, "$c.ConnectAsync('127.0.0.1', 8787).Wait(500)") || strings.Contains(s, "/ENABLE") {
 		t.Fatalf("script:\n%s", s)
 	}
 
 	args, _ = helperArgs(7, true, "[::1]:9000")
 	s = decode(t, args[5])
 	on, off := strings.Index(s, "/ENABLE"), strings.Index(s, "/DISABLE")
-	if run = strings.Index(s, "/Run"); on < 0 || !(on < run && run < off) || !strings.Contains(s, "Connect('::1', 9000)") {
+	if run = strings.Index(s, "/Run"); on < 0 || !(on < run && run < off) || !strings.Contains(s, "ConnectAsync('::1', 9000)") {
 		t.Fatalf("script for a task that is off:\n%s", s)
 	}
 	// A quote in the host can't end the PowerShell string.
-	if s := runTaskScript(1, false, "a'b", "1"); !strings.Contains(s, "Connect('a''b', 1)") {
+	if s := runTaskScript(1, false, "a'b", "1"); !strings.Contains(s, "ConnectAsync('a''b', 1)") {
 		t.Fatalf("quoting:\n%s", s)
 	}
 	for _, bad := range []string{"127.0.0.1", "127.0.0.1:http", "127.0.0.1:70000", "h:1;calc"} {

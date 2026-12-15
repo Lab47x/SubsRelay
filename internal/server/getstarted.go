@@ -47,13 +47,15 @@ func (s *Server) apiStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"error": err.Error()})
 		return
 	}
-	active, now := 0, time.Now()
+	active, used, now := 0, false, time.Now()
 	for _, k := range list {
 		if k.Active(now) {
 			active++
+			used = used || k.LastUsedAt != nil
 		}
 	}
-	out := map[string]any{"agents": agents, "keys": active, "link": s.linkState()}
+	// used: an app has called SubsRelay with one of the keys.
+	out := map[string]any{"agents": agents, "keys": active, "used": used, "base_url": s.Cfg.BaseURL(), "link": s.linkState()}
 	if s.Account != nil && s.Account.Enforced() {
 		out["account"] = s.Account.Status()
 	}

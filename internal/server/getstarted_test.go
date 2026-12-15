@@ -49,8 +49,13 @@ func TestGetStartedAgents(t *testing.T) {
 	call := dashboardClient(t, e)
 
 	code, m := call("GET", "start")
-	if code != 200 || m["keys"] != float64(1) {
+	if code != 200 || m["keys"] != float64(1) || m["used"] != false || m["base_url"] != "http://"+e.srv.Cfg.Listen+"/v1" {
 		t.Fatalf("start: %d %v", code, m)
+	}
+	// "Connect your first app" is done once an app has called SubsRelay with a key.
+	e.do("GET", "/v1/models", e.key, nil, nil).Body.Close()
+	if _, m := call("GET", "start"); m["used"] != true {
+		t.Fatalf("after a request: used = %v", m["used"])
 	}
 	if _, ok := m["account"]; ok {
 		t.Fatalf("a build that needs no account shows the link step: %v", m)

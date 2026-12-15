@@ -237,7 +237,7 @@ Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowe
 
 Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
 
-- **Get started:** what is left to set up on this machine: a test prompt for each agent, linking the machine to your SubsRelay account (the dashboard shows the code to check in the portal, as `agid link` does), and your first API key. The dashboard opens here until all three are done.
+- **Get started:** what is left to set up on this machine: a test prompt for each agent, linking the machine to your SubsRelay account (the dashboard shows the code to check in the portal, as `agid link` does), and your first API key. The dashboard opens here until all three are done. A last step, "Connect your first app", links to the setup guides for n8n, the OpenAI SDKs, LangChain, Open WebUI and Continue, and is done once an app has sent a request with one of the keys.
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model
 - **Logs:** recent requests with filters and error details

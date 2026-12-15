@@ -86,9 +86,9 @@ func main() {
 		fs := flag.NewFlagSet("setup", flag.ExitOnError)
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
 		fs.Parse(args)
-		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
-		if err == nil {
-			err = offerLink(ctx, !*yes)
+		err = setup.Run(ctx, setupOptions(ctx, *yes))
+		if err == nil && *yes {
+			err = linkHint()
 		}
 	case "login":
 		err = loginCmd(ctx, args)
@@ -151,13 +151,26 @@ func serviceInstaller() func() error {
 	return service.Install
 }
 
+// setupOptions are setup's ways to start SubsRelay and open the dashboard,
+// where the rest of setup happens.
+func setupOptions(ctx context.Context, yes bool) setup.Options {
+	return setup.Options{NonInteractive: yes, ServiceInstall: serviceInstaller(), OpenDashboard: dashboardLink,
+		ServeHere: func() error {
+			// The dashboard link works once the server answers.
+			go func() {
+				if cfg, err := config.Load(); err == nil && setup.WaitReady(ctx, cfg, 30*time.Second) {
+					fmt.Println()
+					_ = dashboardLink()
+				}
+			}()
+			return serve(ctx, nil)
+		}}
+}
+
 // home is `agid` with no arguments: setup on first run, then a small menu.
 func home(ctx context.Context) error {
 	if !config.Exists() {
-		if err := setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()}); err != nil {
-			return err
-		}
-		return offerLink(ctx, true)
+		return setup.Run(ctx, setupOptions(ctx, false))
 	}
 	for {
 		choice := ""
@@ -188,7 +201,7 @@ func home(ctx context.Context) error {
 		case "keys":
 			err = keysCmd([]string{"list"})
 		case "setup":
-			err = setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()})
+			err = setup.Run(ctx, setupOptions(ctx, false))
 		case "serve":
 			return serve(ctx, nil)
 		case "quit":

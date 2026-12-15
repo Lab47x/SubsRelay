@@ -184,7 +184,9 @@ export function Dashboard() {
       <ul>
         <li>
           <strong>Working folder</strong>: where agents run, unless a key’s profile names other folders.
-          Sessions started in the old folder can’t be continued after a change.
+          Sessions started in the old folder can’t be continued after a change. When other computers can reach
+          SubsRelay, the folder is only shown: change <code>workspace</code> in <code>config.toml</code> on
+          this computer and restart SubsRelay.
         </li>
         <li>
           <strong>Start at login</strong>: turn starting SubsRelay when you log in off or on. SubsRelay keeps

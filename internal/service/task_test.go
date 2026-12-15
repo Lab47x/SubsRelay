@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/xml"
+	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -126,5 +128,36 @@ func TestLaunchdDisabled(t *testing.T) {
 	}
 	if launchdDisabled("\t\"dev.agenticid\" => enabled\n") || launchdDisabled("\t\"dev.agenticid.other\" => disabled\n") {
 		t.Error("enabled, or another label, read as disabled")
+	}
+}
+
+// TestRestartWindowsKeepsStartAtLogin restarts the logon task. A task that is
+// off is switched on for this one start and off again; one that is on, or
+// whose XML can't be read, is only ended and run, never switched off.
+func TestRestartWindowsKeepsStartAtLogin(t *testing.T) {
+	oldGOOS, oldRun, oldEnabled := goos, runCmd, taskEnabled
+	t.Cleanup(func() { goos, runCmd, taskEnabled = oldGOOS, oldRun, oldEnabled })
+	goos = "windows"
+	var calls []string
+	runCmd = func(name string, args ...string) error {
+		calls = append(calls, strings.Join(args, " "))
+		return nil
+	}
+	const q, end, run = "/Query /TN AgenticID", "/End /TN AgenticID", "/Run /TN AgenticID"
+	for name, c := range map[string]struct {
+		on   bool
+		err  error
+		want []string
+	}{
+		"on":         {true, nil, []string{q, end, run}},
+		"off":        {false, nil, []string{q, "/Change /TN AgenticID /ENABLE", end, run, "/Change /TN AgenticID /DISABLE"}},
+		"unreadable": {false, errors.New("reading the SubsRelay task: XML syntax error"), []string{q, end, run}},
+	} {
+		calls = nil
+		taskEnabled = func() (bool, error) { return c.on, c.err }
+		found, err := Restart()
+		if !found || err != nil || !slices.Equal(calls, c.want) {
+			t.Errorf("%s: %v %v, ran %q, want %q", name, found, err, calls, c.want)
+		}
 	}
 }

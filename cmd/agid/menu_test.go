@@ -2,13 +2,14 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestMenuOptions(t *testing.T) {
-	values := func(running, unlinked, canBackground bool) []string {
+	values := func(running, unlinked, canBackground bool, newer ...string) []string {
 		var v []string
-		for _, o := range menuOptions(running, unlinked, canBackground) {
+		for _, o := range menuOptions(running, unlinked, canBackground, strings.Join(newer, "")) {
 			v = append(v, o.Value)
 		}
 		return v
@@ -30,5 +31,12 @@ func TestMenuOptions(t *testing.T) {
 	}
 	if got := values(true, false, true); slices.Contains(got, "link") || got[len(got)-1] != "quit" {
 		t.Errorf("running and linked: %v", got)
+	}
+	// A newer release: updating comes right after starting or opening SubsRelay.
+	if got := values(true, false, true, "1.0.1"); got[1] != "update" || slices.Contains(values(true, false, true), "update") {
+		t.Errorf("newer release: %v", got)
+	}
+	if o := menuOptions(false, false, true, "1.0.1")[2]; o.Value != "update" || o.Key != "Update SubsRelay to 1.0.1" {
+		t.Errorf("update option: %+v", o)
 	}
 }

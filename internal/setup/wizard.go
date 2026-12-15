@@ -1,7 +1,10 @@
 package setup
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -437,10 +440,43 @@ func Running(ctx context.Context, cfg *config.Config) bool {
 	return WaitReady(ctx, cfg, 0)
 }
 
+// probeClient asks SubsRelay's /healthz. With TLS, SubsRelay's certificate is
+// often self-signed or made for a host name, which the usual check refuses for
+// 127.0.0.1, so it is accepted only when it is the certificate in cfg.TLSCert:
+// the answer still comes from this SubsRelay, and no other certificate passes.
+func probeClient(cfg *config.Config) *http.Client {
+	c := &http.Client{Timeout: 2 * time.Second}
+	if cfg.TLSCert == "" {
+		return c
+	}
+	var leaf []byte // the first certificate in the file is SubsRelay's own
+	if b, err := os.ReadFile(cfg.TLSCert); err == nil {
+		for rest := b; ; {
+			var blk *pem.Block
+			if blk, rest = pem.Decode(rest); blk == nil || blk.Type == "CERTIFICATE" {
+				if blk != nil {
+					leaf = blk.Bytes
+				}
+				break
+			}
+		}
+	}
+	c.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+		InsecureSkipVerify: true, // replaced by VerifyConnection
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if leaf == nil || len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, leaf) {
+				return errors.New("not the certificate in tls_cert")
+			}
+			return nil
+		},
+	}}
+	return c
+}
+
 // WaitReady waits up to d for SubsRelay to answer at the address in cfg.
 func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
 	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := probeClient(cfg)
 	deadline := time.Now().Add(d)
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

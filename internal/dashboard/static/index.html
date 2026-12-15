@@ -26,6 +26,7 @@
   <nav class="sidebar">
     <div class="brand"><img src="brand/mark.svg" alt="" width="22" height="22">SubsRelay</div>
     <div class="brand-sub">Local dashboard</div>
+    <a href="#start" data-page="start">Get started</a>
     <a href="#overview" data-page="overview">Overview</a>
     <a href="#usage" data-page="usage">Usage</a>
     <a href="#logs" data-page="logs">Logs</a>
@@ -45,6 +46,32 @@
         <button data-days="90">90 days</button>
       </div>
     </header>
+
+    <section id="page-start" class="page hidden">
+      <p class="muted intro">Finish setting up SubsRelay on this computer, in any order.</p>
+      <div class="card step">
+        <div class="card-head"><h3>Your agents</h3><span id="agents-state" class="pill"></span></div>
+        <div id="agents-list" class="step-list"></div>
+        <p class="muted small">Add or change agents with <code>agid setup</code> on this computer.</p>
+      </div>
+      <div id="step-link" class="card step hidden">
+        <div class="card-head"><h3>Link this computer to your account</h3><span id="link-state" class="pill"></span></div>
+        <p id="link-text" class="muted"></p>
+        <div id="link-pending" class="link-pending hidden">
+          <p>Open the portal, sign in (Free is fine), and check that it shows this code:</p>
+          <div class="link-code" id="link-code"></div>
+          <p><a id="link-url" class="button primary" target="_blank" rel="noopener">Open the SubsRelay portal</a></p>
+          <p class="muted small" id="link-wait"></p>
+        </div>
+        <p><button id="link-start" class="primary" type="button">Link this computer</button></p>
+        <p class="error" id="link-error"></p>
+      </div>
+      <div class="card step">
+        <div class="card-head"><h3>Create an API key</h3><span id="key-state" class="pill"></span></div>
+        <p class="muted">Each program that calls SubsRelay needs its own key. Point the program at <code id="base-url"></code> and give it the key.</p>
+        <p><button id="key-go" type="button">Create a key</button></p>
+      </div>
+    </section>
 
     <section id="page-overview" class="page">
       <div id="plan-notice" class="card notice hidden"></div>
@@ -84,7 +111,7 @@
 
     <section id="page-keys" class="page hidden">
       <form id="key-form" class="card inline-form">
-        <input id="key-name" placeholder="Name, e.g. n8n" required maxlength="64">
+        <input id="key-name" placeholder="Program name, such as my-app" required maxlength="64">
         <select id="key-profile"></select>
         <select id="key-expiry">
           <option value="0">Never expires</option><option value="30">30 days</option>

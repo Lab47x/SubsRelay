@@ -227,10 +227,11 @@ Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowe
 
 Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
 
+- **Get started:** what is left to set up on this machine: a test prompt for each agent, linking the machine to your SubsRelay account (the dashboard shows the code to check in the portal, as `agid link` does), and your first API key. The dashboard opens here until all three are done.
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model
 - **Logs:** recent requests with filters and error details
-- **API keys:** create, revoke
+- **API keys:** create, revoke, rotate, turn off and on, change scope
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
 
 Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.

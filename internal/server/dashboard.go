@@ -67,6 +67,9 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/enable", s.admin(s.apiEnableKey))
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/scope", s.admin(s.apiKeyScope))
 	mux.HandleFunc("GET /dashboard/api/providers", s.admin(s.apiProviders))
+	mux.HandleFunc("POST /dashboard/api/providers/{name}/test", s.admin(s.apiTestAgent))
+	mux.HandleFunc("GET /dashboard/api/start", s.admin(s.apiStart))
+	mux.HandleFunc("POST /dashboard/api/link", s.admin(s.apiLink))
 }
 
 // admin requires a dashboard session, and a custom header on writes so a

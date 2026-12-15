@@ -7,6 +7,7 @@ import { connect, limit, reject, type Env, type Identity } from './core'
 import { createProfile, device, joinWaitlist, profile, redeemInvite, sessionState } from './accounts'
 import { deliver, processMail, recover, sendNow, waitlistMail } from './mail'
 import { billing, webhook } from './billing'
+import { adminOverview } from './admin'
 import { download } from './downloads'
 import { isDoc } from '../src/docs/registry'
 import { accountPaths, isPage, movedDoc, nameError } from '../src/shared'
@@ -59,6 +60,7 @@ const actions = [
   '/mfa/challenge',
   '/billing/checkout',
   '/billing/manage',
+  '/admin',
 ]
 
 app.onError((error, c) => {
@@ -187,6 +189,7 @@ app.all('/api/*', async (c) => {
         await mfaAction(tx, env, id, p, path.slice(5), data.code)
         return { ok: true }
       }
+      if (path === '/admin') return adminOverview(tx, env, id, p)
       if (path.startsWith('/billing/')) return billing(tx, env, id, p, data, path === '/billing/manage')
       return device(tx, env, p, path, data)
     })

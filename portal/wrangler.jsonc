@@ -21,6 +21,8 @@
     "DOCS_ORIGIN": "https://docs.subsrelay.com",
     "CLOUD_DOMAIN": "relay.example",
     "MAIL_FROM": "SubsRelay <accounts@subsrelay.com>",
+    // Better Auth user IDs, comma-separated, that may open /admin (server/admin.ts). abu-8662.
+    "ADMIN_USERS": "jaHWEjyi37amtJjV3Ws48JRLPMS7vco4",
   },
   "triggers": { "crons": ["0 * * * *"] },
   // agid's installers and release archives, uploaded by .github/workflows/release.yml.

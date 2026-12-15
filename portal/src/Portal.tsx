@@ -14,6 +14,7 @@ import {
   Server,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react'
 import { Brand, CopyButton, Alert, Modal, docUrl, web, setSignedIn, clearSignedIn } from './ui'
 import {
@@ -29,6 +30,7 @@ import {
 } from './shared'
 import { request, preview } from './client'
 import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
+import { Admin } from './Admin'
 import './portal.css'
 
 const routes = [
@@ -36,6 +38,7 @@ const routes = [
   ['/cloud', 'Cloud', Cloud],
   ['/billing', 'Billing', CreditCard],
   ['/security', 'Security', ShieldCheck],
+  ['/admin', 'Admin', Users],
 ] as const
 type Props = { a: Account; refresh: () => Promise<void> }
 const params = () => new URLSearchParams(location.search)
@@ -152,11 +155,20 @@ export function Portal({ path }: { path: string }) {
   const a = state.account,
     props = { a, refresh }
   if (path === '/device') return <Device {...props} />
-  const current = routes.find(([p]) => p === path)
+  // The admin page is listed only for admins; anyone else who opens it sees "Page not available" and
+  // a link to their machines. The server's 404 is what guards it.
+  const visible = routes.filter(([p]) => p !== '/admin' || a.admin)
+  const current = visible.find(([p]) => p === path)
   if (!current)
     return (
-      <Gate title="Opening your portal…">
-        <span />
+      <Gate title={path === '/admin' ? 'Page not available' : 'Opening your portal…'}>
+        {path === '/admin' ? (
+          <a className="button dark" href="/machines">
+            Go to your machines
+          </a>
+        ) : (
+          <span />
+        )}
       </Gate>
     )
   return (
@@ -186,7 +198,7 @@ export function Portal({ path }: { path: string }) {
       <div className="workspace wrap">
         <aside>
           <nav aria-label="Portal">
-            {routes.map(([url, title, Icon]) => (
+            {visible.map(([url, title, Icon]) => (
               <a key={url} href={url} aria-current={url === path ? 'page' : undefined}>
                 <Icon size={18} />
                 {title}
@@ -214,6 +226,8 @@ export function Portal({ path }: { path: string }) {
             <Billing {...props} />
           ) : path === '/cloud' ? (
             <CloudAccess {...props} />
+          ) : path === '/admin' ? (
+            <Admin />
           ) : (
             <Security {...props} />
           )}

@@ -52,6 +52,10 @@ Save the returned price IDs, both billing portal configuration IDs and the webho
 
 Initial subscriptions use hosted Checkout. Changes to an existing subscription open Stripe’s hosted update confirmation flow. Selecting Free schedules cancellation through Stripe. This keeps a single subscription per account. Separate configurations keep invite-only upgrades out of the standard billing portal. Stripe webhooks use raw-body signatures, event deduplication, a price allowlist and reconciliation of current subscriptions. Active and trialing subscriptions receive paid entitlements. The initial policy falls back to Free on past-due or unpaid status. Decide on any grace period before launch.
 
+## Admin page
+
+`/admin` in the portal shows how many accounts, machines and waitlist sign-ups there are, then lists every account (username, email, status, sign-up date, sign-in method, plan, machine count, last check-in, last portal sign-in) and the waitlist, with a search box. It opens only for Better Auth user IDs listed, comma-separated, in `ADMIN_USERS` in `wrangler.jsonc`, and only once that account has an authenticator app and has entered its code this session. For anyone else `/api/admin` answers 404 and the page isn't listed. To add an admin, find the user ID with `select id from "user" where email='…'`, add it to `ADMIN_USERS`, and deploy. It is read-only and uses the runtime role's existing grants.
+
 Users join the waitlist at `/waitlist` or from the portal. To issue an invitation, export a database URL with invitation privileges and run `npm run invite -- user@example.com`. Deliver the printed code privately to the intended recipient. Only its digest is saved. The code expires after 14 days and can be redeemed once by that verified account. Beta eligibility does not start a paid subscription.
 
 ## Operations and release checks

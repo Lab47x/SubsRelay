@@ -550,8 +550,8 @@ function Waitlist() {
             {import.meta.env?.DEV
               ? 'Saved in this demo only. No email was sent.'
               : cloudOpen
-                ? 'We’ve sent you a confirmation, and we’ll email you when an invitation is available.'
-                : 'We’ve sent you a confirmation, and we’ll email you when Cloud and Business open.'}{' '}
+                ? 'New sign-ups get a confirmation email, and we’ll email you when an invitation is available.'
+                : 'New sign-ups get a confirmation email, and we’ll email you when Cloud and Business open.'}{' '}
             You can use SubsRelay free on your own computer today.
           </p>
           <div className="actions">

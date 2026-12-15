@@ -606,6 +606,31 @@ func (w *Wizard) enable(name string, on bool) {
 }
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
+// signInChoices is the options of setup's one sign-in question for a CLI, and
+// the one picked first: keep what works now (the current sign-in, or the saved
+// API key, whichever the CLI uses), else an API key if it used one, else the
+// plan sign-in.
+func signInChoices(name, auth string, signedIn, savedKey bool, detail string) ([]huh.Option[string], string) {
+	planLabel := "Sign in with my Claude subscription (recommended)"
+	keyLabel := "Use an Anthropic API key (billed per token)"
+	if name == provider.NameCodex {
+		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
+	}
+	var opts []huh.Option[string]
+	value := "subscription"
+	switch {
+	case auth == "subscription" && signedIn:
+		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+detail, "keep")), "keep"
+	case auth == "api_key" && savedKey:
+		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
+	case auth == "api_key":
+		value = "api_key"
+	}
+	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
+		huh.NewOption("Not now: leave "+managed.Label(name)+" off", "skip"))
+	return opts, value
+}
+
 func (w *Wizard) setupCLI(name string) outcome {
 	label := managed.Label(name)
 	dir := w.settingsDir(name)
@@ -654,11 +679,8 @@ func (w *Wizard) setupCLI(name string) outcome {
 		auth = w.cfg.Codex.Auth
 	}
 	savedKey := w.sec.AnthropicAPIKey
-	planLabel := "Sign in with my Claude subscription (recommended)"
-	keyLabel := "Use an Anthropic API key (billed per token)"
 	if name == provider.NameCodex {
 		savedKey = w.sec.CodexAPIKey
-		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
 	}
 	headless := Headless()
 	step := LoginClaude(st.Path, dir)
@@ -667,18 +689,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 	}
 
 	// One question: how it signs in. Picking the sign-in starts it.
-	var opts []huh.Option[string]
-	value := "subscription"
-	switch {
-	case auth == "subscription" && st.SignedIn:
-		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+st.Detail, "keep")), "keep"
-	case auth == "api_key" && savedKey != "":
-		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
-	case auth == "api_key":
-		value = "api_key"
-	}
-	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
-		huh.NewOption("Not now: leave "+label+" off", "skip"))
+	opts, value := signInChoices(name, auth, st.SignedIn, savedKey != "", st.Detail)
 	desc := "SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings, instructions and history stay out of API runs."
 	if !st.SignedIn {
 		if headless {

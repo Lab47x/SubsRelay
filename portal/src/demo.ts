@@ -203,7 +203,8 @@ export async function demo(path: string, body: Input = {}) {
     if (!a.mfa) throw Error('Add an authenticator app under Security to open the admin page.')
     return overview()
   }
-  if (path === '/mfa/setup') return { secret: 'DEMO ONLY · use 123456' }
+  // A key apps accept, so the QR code scans; the demo checks only for 123456.
+  if (path === '/mfa/setup') return { secret: 'DEMODEMODEMODEMODEMODEMODEMODEMO' }
   if (path === '/mfa/enable' || path === '/mfa/disable') {
     otp()
     a.mfa = path === '/mfa/enable'

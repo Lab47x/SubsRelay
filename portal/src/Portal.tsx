@@ -31,6 +31,7 @@ import {
 import { request, preview } from './client'
 import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
 import { Admin } from './Admin'
+import { QrCode, otpauthUri } from './Qr'
 import './portal.css'
 
 const routes = [
@@ -740,6 +741,7 @@ function Security({ a, refresh }: Props) {
   const [secret, setSecret] = useState(''),
     [disable, setDisable] = useState(false)
   const action = useAction()
+  const uri = secret && otpauthUri(secret, a.email)
   return (
     <div className="stack">
       <div className="panel stack">
@@ -790,16 +792,26 @@ function Security({ a, refresh }: Props) {
             )}
           >
             {secret && (
-              <>
-                <p>
-                  In your authenticator, choose manual setup and enter this time-based setup secret for
-                  SubsRelay.
-                </p>
-                <div className="inline-code">
-                  <code>{secret}</code>
-                  <CopyButton value={secret} label="Copy setup secret" />
+              <div className="mfa-setup">
+                <QrCode text={uri} label="QR code that adds SubsRelay to your authenticator app" />
+                <div className="stack">
+                  <p>
+                    Scan this code with your authenticator app, such as Google Authenticator, Microsoft
+                    Authenticator or 1Password. Then enter the six-digit code the app shows for SubsRelay.
+                  </p>
+                  <p>
+                    On this phone? <a href={uri}>Open it in your authenticator app</a>.
+                  </p>
+                  <details>
+                    <summary>Can’t scan the code?</summary>
+                    <p>In your app, choose to enter a setup key, and type this time-based key:</p>
+                    <div className="inline-code">
+                      <code>{secret.match(/.{1,4}/g)!.join(' ')}</code>
+                      <CopyButton value={secret} label="Copy setup key" />
+                    </div>
+                  </details>
                 </div>
-              </>
+              </div>
             )}
             <Otp />
             <button className={'button ' + (disable ? 'danger' : 'primary')} disabled={action.busy}>

@@ -10,6 +10,8 @@ import { deliver, template, waitlistMail, welcomeMail } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
 import { socialProviders } from '../server/auth'
 import { nameError, suffix } from '../src/shared'
+import { otpauthUri, qrPath } from '../src/Qr'
+import { encode } from 'uqr'
 
 const env = {
   SITE_ORIGIN: 'https://subsrelay.com',
@@ -347,4 +349,24 @@ test('agid downloads come from the release bucket, with the latest tag resolved 
   assert.equal((await get(env.PORTAL_ORIGIN + '/install.sh')).status, 302)
   assert.equal((await site('/install.sh', null)).status, 503)
   assert.equal((await site('/download/latest', null)).status, 503)
+})
+
+test('the authenticator QR code carries the setup key and draws every dark module once', () => {
+  const uri = otpauthUri('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'abu+test@example.com')
+  assert.equal(
+    uri,
+    'otpauth://totp/SubsRelay:abu%2Btest%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=SubsRelay&digits=6&period=30',
+  )
+  const { d, size } = qrPath(uri)
+  const drawn = Array.from({ length: size }, () => Array<boolean>(size).fill(false))
+  for (const [, x, y, run] of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g))
+    for (let i = 0; i < Number(run); i++) {
+      assert.equal(drawn[+y][+x + i], false, 'module drawn twice')
+      drawn[+y][+x + i] = true
+    }
+  assert.deepEqual(drawn, encode(uri, { ecc: 'M', border: 4 }).data)
+  // Scanners need four light modules on every side.
+  for (let i = 0; i < size; i++)
+    for (const j of [0, 1, 2, 3, size - 4, size - 3, size - 2, size - 1])
+      assert.ok(!drawn[i][j] && !drawn[j][i], 'quiet zone')
 })

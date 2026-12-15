@@ -80,6 +80,8 @@ const sameInBoth = [
   'console-active',
   'console-text',
   'online',
+  'qr-ink',
+  'qr-paper',
   'signal-soft',
   'signal-glow',
   'art-port-ring',

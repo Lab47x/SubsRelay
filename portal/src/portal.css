@@ -1,4 +1,5 @@
 .gate {
+  position: relative;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -9,6 +10,11 @@
     radial-gradient(ellipse at 50% 20%, var(--signal-tint), transparent 70%),
     radial-gradient(var(--line) 0.7px, transparent 0.9px) 0 0/18px 18px,
     var(--paper);
+}
+.gate .theme-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 .gate .panel {
   margin: 28px auto 22px;

@@ -16,7 +16,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { Brand, CopyButton, Alert, Modal, docUrl, web, setSignedIn, clearSignedIn } from './ui'
+import { Brand, CopyButton, Alert, Modal, ThemeToggle, docUrl, web, setSignedIn, clearSignedIn } from './ui'
 import {
   plans,
   planNames,
@@ -184,6 +184,7 @@ export function Portal({ path }: { path: string }) {
             <span className="avatar">{a.handle.slice(0, 2).toUpperCase()}</span>
             {a.handle}
           </div>
+          <ThemeToggle />
           <button
             className="icon"
             title="Sign out"

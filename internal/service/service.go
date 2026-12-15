@@ -32,7 +32,9 @@ func exe() (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 
-func runCmd(name string, args ...string) error {
+// runCmd runs a command and returns its output with any error; tests
+// replace it.
+var runCmd = func(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -156,6 +158,42 @@ func writePlist(bin string) error {
 </plist>
 `, label, bin, agidHome, servicePath(home), filepath.Join(logDir, "agid.log"), filepath.Join(logDir, "agid.log"))
 	return os.WriteFile(p, []byte(plist), 0o644)
+}
+
+// Restart restarts the background SubsRelay, so it runs the program now at
+// its path, as after an update. It reports false, and does nothing, when
+// there is no background service to restart.
+func Restart() (bool, error) {
+	home, _ := os.UserHomeDir()
+	switch goos {
+	case "linux":
+		if _, err := os.Stat(filepath.Join(home, ".config", "systemd", "user", name+".service")); err != nil {
+			return false, nil
+		}
+		return true, runCmd("systemctl", "--user", "restart", name+".service")
+	case "darwin":
+		if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", label+".plist")); err != nil {
+			return false, nil
+		}
+		return true, runCmd("launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), label))
+	case "windows":
+		if runCmd("schtasks", "/Query", "/TN", taskName) != nil {
+			return false, nil // no task
+		}
+		// A disabled task (start at login turned off) won't run: allow it for
+		// this one start. Only when it is known to be off: if its XML can't be
+		// read, switching it back off afterwards could turn off a task that
+		// was on, so it is only ended and run.
+		if on, err := taskEnabled(); err == nil && !on {
+			if err := runCmd("schtasks", "/Change", "/TN", taskName, "/ENABLE"); err != nil {
+				return true, err
+			}
+			defer runCmd("schtasks", "/Change", "/TN", taskName, "/DISABLE")
+		}
+		_ = runCmd("schtasks", "/End", "/TN", taskName)
+		return true, runCmd("schtasks", "/Run", "/TN", taskName)
+	}
+	return false, nil
 }
 
 // Uninstall stops and removes the service.

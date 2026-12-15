@@ -64,7 +64,8 @@ Usage:
                                SubsRelay's own copies of Claude Code and Codex
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
-  agid service install | uninstall | status
+  agid service install | uninstall | status | restart
+  agid update [--version vX.Y.Z]  Install the newest SubsRelay and restart it
   agid version
 
 Data folder: %s (set AGID_HOME to change)
@@ -118,6 +119,8 @@ func main() {
 		err = logsCmd(args)
 	case "service":
 		err = serviceCmd(args)
+	case "update":
+		err = updateCmd(ctx, args)
 	case "version", "--version", "-v":
 		fmt.Println("agid", version)
 	case "help", "--help", "-h":
@@ -920,7 +923,7 @@ func truncate(s string, n int) string {
 
 func serviceCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agid service install | uninstall | status")
+		return errors.New("usage: agid service install | uninstall | status | restart [--if-running]")
 	}
 	switch args[0] {
 	case "install":
@@ -937,6 +940,20 @@ func serviceCmd(args []string) error {
 		out, err := service.Status()
 		fmt.Println(out)
 		return err
+	case "restart":
+		// --if-running: the installers' "after an update" restart, which leaves a stopped SubsRelay stopped.
+		if len(args) > 1 && args[1] == "--if-running" {
+			return restartRunning(context.Background())
+		}
+		restarted, err := service.Restart()
+		if err != nil {
+			return err
+		}
+		if !restarted {
+			fmt.Println("SubsRelay isn't set up to run in the background. Start it with `agid service install`.")
+			return nil
+		}
+		fmt.Println("Restarted SubsRelay in the background.")
 	default:
 		return fmt.Errorf("unknown service command %q", args[0])
 	}

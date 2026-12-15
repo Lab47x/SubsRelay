@@ -473,6 +473,34 @@ export function Install() {
           </p>
         </Callout>
       )}
+      <H2 id="uninstall">Uninstall</H2>
+      <p>
+        Run <code>agid uninstall</code>, or choose <strong>Uninstall SubsRelay</strong> in the{' '}
+        <code>agid</code> menu or at the bottom of the dashboard’s Settings. Each asks what to remove, shows
+        what goes and what stays, and asks once more:
+      </p>
+      <ul>
+        <li>
+          <strong>Remove everything</strong> deletes the program, stops SubsRelay running in the background,
+          unlinks this computer from your account, and deletes the data folder (<code>~/.agenticid</code>)
+          with your settings, API keys, usage, the agents’ sign-ins for SubsRelay and its own copies of Claude
+          Code and Codex.
+        </li>
+        <li>
+          <strong>Remove the program only</strong> deletes the program and stops SubsRelay running in the
+          background, but keeps the data folder and the account link. Install SubsRelay again and it carries
+          on with the same keys and settings.
+        </li>
+      </ul>
+      <Terminal
+        lines={[{ cmd: 'agid uninstall --all' }, { cmd: 'agid uninstall --keep-data' }]}
+        title="Skip the first question"
+      />
+      <p>
+        Neither touches your own installs of Claude Code, Codex and other agents, or a working folder outside
+        the data folder. On Windows, the running <code>agid.exe</code> is deleted a moment after it exits. If
+        SubsRelay can’t reach your account, remove the computer in the <a href={portal()}>portal</a> too.
+      </p>
       <H2 id="next">Next steps</H2>
       <Cards>
         <Card href="/quickstart#request" title="Make your first request" icon={<Rocket />} />

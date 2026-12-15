@@ -252,7 +252,10 @@ export function Service() {
       ))}
       <H2 id="uninstall">Turn it off</H2>
       <Terminal lines={[{ cmd: 'agid service uninstall' }, { out: 'Background service removed.' }]} />
-      <p>This stops the server and removes what install set up. Your keys and settings stay.</p>
+      <p>
+        This stops the server and removes what install set up. Your keys and settings stay. To remove
+        SubsRelay itself, see <a href="/install#uninstall">Uninstall</a>.
+      </p>
       {dockerImage && (
         <Callout kind="note" title="In Docker">
           <p>
@@ -330,6 +333,13 @@ const commands: { id: string; title: string; rows: Row[] }[] = [
       [
         'agid service install | status | uninstall',
         'Run the server in the background. See Background service.',
+      ],
+      [
+        'agid uninstall [--all | --keep-data] [--yes]',
+        <>
+          Remove SubsRelay from this computer: everything, or the program only. See{' '}
+          <a href="/install#uninstall">Uninstall</a>.
+        </>,
       ],
     ],
   },

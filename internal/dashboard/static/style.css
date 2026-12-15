@@ -108,3 +108,8 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .link-code { font-family: var(--mono); font-size: 26px; font-weight: 600; letter-spacing: 0.08em; margin: 8px 0 4px; }
 .step .error:empty { display: none; }
 .step-row .result:empty { display: none; }
+.field-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field-row input { flex: 1; min-width: 220px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-width: 360px; font-weight: 600; }
+.field input { font-weight: 400; }
+.step .result-ok { color: var(--success); }

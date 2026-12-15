@@ -14,7 +14,7 @@
 <div id="login" class="login hidden">
   <form id="login-form" class="card login-card">
     <h1 class="brand"><img src="brand/mark.svg" alt="" width="28" height="28">SubsRelay</h1>
-    <p class="muted" id="login-hint">Enter the dashboard password you set during setup.</p>
+    <p class="muted" id="login-hint">Enter your dashboard password.</p>
     <input type="password" id="password" placeholder="Password" autocomplete="current-password">
     <button type="submit">Sign in</button>
     <p class="error" id="login-error"></p>
@@ -32,6 +32,7 @@
     <a href="#logs" data-page="logs">Logs</a>
     <a href="#keys" data-page="keys">API keys</a>
     <a href="#providers" data-page="providers">Providers</a>
+    <a href="#settings" data-page="settings">Settings</a>
     <div class="spacer"></div>
     <button id="theme" class="link" type="button">Dark theme</button>
     <button id="logout" class="link">Sign out</button>
@@ -133,6 +134,37 @@
     <section id="page-providers" class="page hidden">
       <div id="providers-grid" class="provider-grid"></div>
       <div class="card"><div class="card-head"><h3>Models exposed</h3></div><table id="models"></table></div>
+    </section>
+
+    <section id="page-settings" class="page hidden">
+      <form id="ws-form" class="card step">
+        <div class="card-head"><h3>Working folder</h3></div>
+        <p class="muted">The agents run in this folder, unless a key&rsquo;s profile names other folders. Sessions started in the old folder can&rsquo;t be continued after a change.</p>
+        <div class="field-row">
+          <input id="ws-input" aria-label="Working folder" autocomplete="off" spellcheck="false" required>
+          <button type="submit" id="ws-save">Save</button>
+        </div>
+        <p class="muted small hidden" id="ws-remote">SubsRelay can be reached from other computers, so the working folder is changed only on this computer: set <code>workspace</code> in <code id="ws-config"></code>, then restart SubsRelay.</p>
+        <p class="small" id="ws-result" role="status"></p>
+      </form>
+      <div class="card step">
+        <div class="card-head"><h3>Who can reach the API</h3></div>
+        <p id="reach-text"></p>
+        <p class="muted small">To serve a Docker network or your LAN, set <code>listen</code>, <code>tls_cert</code> and <code>tls_key</code> in <code id="config-file"></code>, then restart SubsRelay.</p>
+      </div>
+      <form id="pw-form" class="card step">
+        <div class="card-head"><h3>Dashboard password</h3><span id="pw-state" class="pill"></span></div>
+        <p class="muted" id="pw-text"></p>
+        <input type="text" autocomplete="username" value="SubsRelay dashboard" hidden>
+        <label class="field" id="pw-current-row">Current password
+          <input type="password" id="pw-current" autocomplete="current-password"></label>
+        <label class="field">New password
+          <input type="password" id="pw-new" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+        <p class="muted small">8 to 72 characters. Saving signs out the dashboard everywhere else.</p>
+        <p class="field-row"><button type="submit" class="primary" id="pw-save">Save password</button>
+          <button type="button" id="pw-remove" class="hidden">Remove password</button></p>
+        <p class="small" id="pw-result" role="status"></p>
+      </form>
     </section>
   </main>
 </div>

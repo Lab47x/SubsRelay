@@ -49,6 +49,7 @@ type Server struct {
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
 	linking    linking       // the dashboard's link to the Account, while it waits for approval
+	settings   settingsLock  // the settings the dashboard changes while the server runs
 }
 
 // Options are what a server is built from.

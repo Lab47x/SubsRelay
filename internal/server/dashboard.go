@@ -71,6 +71,9 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard/api/start", s.admin(s.apiStart))
 	mux.HandleFunc("GET /dashboard/api/link", s.admin(s.apiLinkState))
 	mux.HandleFunc("POST /dashboard/api/link", s.admin(s.apiLink))
+	mux.HandleFunc("GET /dashboard/api/settings", s.admin(s.apiSettings))
+	mux.HandleFunc("POST /dashboard/api/settings/workspace", s.admin(s.apiSetWorkspace))
+	mux.HandleFunc("POST /dashboard/api/settings/password", s.admin(s.apiSetPassword))
 }
 
 // admin requires a dashboard session, and a custom header on writes so a
@@ -79,7 +82,7 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(adminCookie)
 		if err != nil || !s.Store.ValidAdminSession(c.Value) {
-			writeJSON(w, 401, map[string]any{"error": "login required", "password_set": s.Cfg.Dashboard.PasswordHash != ""})
+			writeJSON(w, 401, map[string]any{"error": "login required", "password_set": s.passwordHash() != ""})
 			return
 		}
 		if r.Method != http.MethodGet && r.Header.Get("X-Agid-Dashboard") != "1" {
@@ -164,7 +167,7 @@ func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
-	if !dashboard.CheckPassword(s.Cfg.Dashboard.PasswordHash, body.Password) {
+	if !dashboard.CheckPassword(s.passwordHash(), body.Password) {
 		time.Sleep(s.loginDelay)
 		writeJSON(w, 401, map[string]any{"error": "wrong password"})
 		return
@@ -362,5 +365,5 @@ func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 		models = append(models, map[string]string{"id": m.ID, "provider": m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"providers": list, "openrouter_key": orInfo, "models": models,
-		"listen": s.Cfg.Listen, "workspace": s.Cfg.Workspace})
+		"listen": s.Cfg.Listen, "workspace": s.Policy.Workspace()})
 }

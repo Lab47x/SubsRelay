@@ -60,7 +60,7 @@
 
   // ---- navigation ----
   const PLANS = { free: "Free", cloud: "Cloud", business: "Business" };
-  const TITLES = { start: "Get started", overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
+  const TITLES = { start: "Get started", overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers", settings: "Settings" };
   function go(page) {
     if (!TITLES[page]) page = "overview";
     state.page = page;
@@ -81,7 +81,7 @@
   });
 
   function load() {
-    const f = { start: loadStart, overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders }[state.page];
+    const f = { start: loadStart, overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders, settings: loadSettings }[state.page];
     f().catch((err) => { if (err.message !== "login required") console.error(err); });
   }
 
@@ -164,6 +164,56 @@
       const r = await api(`providers/${encodeURIComponent(name)}/test`, { method: "POST" });
       show(r.ok ? { cls: "", text: `Replied “${r.reply}” in ${r.seconds.toFixed(1)} s.` } : { cls: "error", text: r.error });
     } catch (err) { show({ cls: "error", text: err.message }); }
+  });
+
+  // ---- settings ----
+  // The working folder and the dashboard password are saved to config.toml and used at once. Who
+  // can reach the API is only shown: a new address needs TLS settings and a restart.
+  const say = (id, text, ok) => { $(id).className = "small " + (ok ? "result-ok" : "error"); $(id).textContent = text.charAt(0).toUpperCase() + text.slice(1); };
+  async function loadSettings() {
+    const d = await api("settings");
+    if (document.activeElement !== $("ws-input")) $("ws-input").value = d.workspace;
+    $("reach-text").innerHTML = d.local
+      ? `Only this computer, at <code>${esc(d.listen)}</code>.`
+      : `Address <code>${esc(d.listen)}</code>. Programs on other computers that can reach it can use the API with a key.`;
+    $("config-file").textContent = $("ws-config").textContent = d.config_file;
+    // Reached from other computers, the folder is shown but changed only in config.toml.
+    $("ws-input").readOnly = !d.local;
+    $("ws-save").classList.toggle("hidden", !d.local);
+    $("ws-remote").classList.toggle("hidden", d.local);
+    $("pw-state").className = "pill " + (d.password_set ? "ok" : "off");
+    $("pw-state").textContent = d.password_set ? "Set" : "Not set";
+    $("pw-text").innerHTML = d.password_set
+      ? "Sign in with this password, or with a one-time link from <code>agid dashboard</code> on this computer."
+      : "Without a password, you sign in with one-time links from <code>agid dashboard</code> on this computer. Set one to sign in from the browser alone.";
+    $("pw-current-row").classList.toggle("hidden", !d.password_set);
+    $("pw-current").required = d.password_set;
+    $("pw-remove").classList.toggle("hidden", !d.password_set);
+    $("pw-save").textContent = d.password_set ? "Change password" : "Set password";
+    return d;
+  }
+  $("ws-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("ws-result").textContent = "";
+    try {
+      const r = await api("settings/workspace", { method: "POST", body: JSON.stringify({ workspace: $("ws-input").value }) });
+      $("ws-input").value = r.workspace;
+      say("ws-result", "Saved. New runs use this folder.", true);
+    } catch (err) { if (err.message !== "login required") say("ws-result", err.message, false); }
+  });
+  async function savePassword(password) {
+    $("pw-result").textContent = "";
+    try {
+      const r = await api("settings/password", { method: "POST", body: JSON.stringify({ current: $("pw-current").value, password }) });
+      $("pw-current").value = $("pw-new").value = "";
+      await loadSettings();
+      say("pw-result", r.password_set ? "Password saved." : "Password removed. Sign in with a link from agid dashboard from now on.", true);
+    } catch (err) { if (err.message !== "login required") say("pw-result", err.message, false); }
+  }
+  $("pw-form").addEventListener("submit", (e) => { e.preventDefault(); savePassword($("pw-new").value); });
+  $("pw-remove").addEventListener("click", () => {
+    if (!$("pw-current").value) { say("pw-result", "Enter the current password to remove it.", false); $("pw-current").focus(); return; }
+    savePassword("");
   });
 
   // ---- overview ----

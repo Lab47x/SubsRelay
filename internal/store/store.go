@@ -546,5 +546,12 @@ func (s *Store) DeleteAdminSession(token string) {
 	_, _ = s.db.Exec(`DELETE FROM admin_sessions WHERE token=?`, token)
 }
 
+// DeleteOtherAdminSessions signs out every dashboard session but keep, as a
+// new dashboard password does.
+func (s *Store) DeleteOtherAdminSessions(keep string) error {
+	_, err := s.db.Exec(`DELETE FROM admin_sessions WHERE token<>?`, keep)
+	return err
+}
+
 // DB exposes the handle for analytics queries.
 func (s *Store) DB() *sql.DB { return s.db }

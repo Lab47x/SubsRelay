@@ -275,7 +275,7 @@ func FindBinary(name string) string {
 		}
 	}
 	if native := npmNative[name]; runtime.GOOS == "windows" && native != nil {
-		for _, d := range append(pathDirs(), filepath.Join(os.Getenv("APPDATA"), "npm")) {
+		for _, d := range pathDirs(filepath.Join(os.Getenv("APPDATA"), "npm")) {
 			if p := native(d, runtime.GOARCH); p != "" {
 				return p
 			}
@@ -354,7 +354,7 @@ func windowsShim(name string) string {
 	if runtime.GOOS != "windows" {
 		return ""
 	}
-	for _, d := range append(pathDirs(), filepath.Join(os.Getenv("APPDATA"), "npm")) {
+	for _, d := range pathDirs(filepath.Join(os.Getenv("APPDATA"), "npm")) {
 		for _, e := range []string{".cmd", ".bat"} {
 			if p := filepath.Join(d, name+e); isFile(p) {
 				return p
@@ -364,7 +364,18 @@ func windowsShim(name string) string {
 	return ""
 }
 
-func pathDirs() []string { return filepath.SplitList(os.Getenv("PATH")) }
+// pathDirs is the folders in PATH, then extra, keeping only absolute ones: an
+// empty or relative entry ("", ".") would look in the current folder, where a
+// downloaded project could plant a program. exec.LookPath skips them too.
+func pathDirs(extra ...string) []string {
+	var out []string
+	for _, d := range append(filepath.SplitList(os.Getenv("PATH")), extra...) {
+		if filepath.IsAbs(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
 
 func isFile(p string) bool {
 	st, err := os.Stat(p)

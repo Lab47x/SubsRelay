@@ -204,3 +204,15 @@ func TestManagedCopy(t *testing.T) {
 		t.Fatalf("old copy: %+v", r)
 	}
 }
+
+// TestPathDirs keeps only absolute folders: an empty or relative PATH entry,
+// or an APPDATA that isn't set, would make the npm search look in the
+// current folder.
+func TestPathDirs(t *testing.T) {
+	abs := t.TempDir()
+	sep := string(os.PathListSeparator)
+	t.Setenv("PATH", sep+"."+sep+abs+sep+filepath.Join("rel", "bin")+sep)
+	if got := pathDirs(filepath.Join(os.Getenv("NO_SUCH_VAR"), "npm"), filepath.Join(abs, "npm")); !slices.Equal(got, []string{abs, filepath.Join(abs, "npm")}) {
+		t.Fatalf("pathDirs = %q", got)
+	}
+}

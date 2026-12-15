@@ -128,3 +128,29 @@ func TestKeyScopeAndDisabled(t *testing.T) {
 		t.Fatal("an unknown key changed")
 	}
 }
+
+// TestRenewAdminSession keeps a dashboard sign-in alive while it is used,
+// writing at most once a day.
+func TestRenewAdminSession(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	month := 30 * 24 * time.Hour
+	st.AddAdminSession("fresh", month)
+	if st.RenewAdminSession("fresh", month) {
+		t.Fatal("renewed a session made a moment ago")
+	}
+	st.AddAdminSession("old", 10*24*time.Hour) // as if made 20 days ago
+	if !st.RenewAdminSession("old", month) || st.RenewAdminSession("old", month) {
+		t.Fatal("an old session should be renewed once")
+	}
+	st.AddAdminSession("ended", -time.Minute)
+	if st.RenewAdminSession("ended", month) || st.ValidAdminSession("ended") {
+		t.Fatal("renewed a session that had ended")
+	}
+	if st.RenewAdminSession("unknown", month) {
+		t.Fatal("renewed an unknown session")
+	}
+}

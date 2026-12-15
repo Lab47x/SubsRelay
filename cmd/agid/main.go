@@ -152,7 +152,27 @@ func serviceInstaller() func() error {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return nil // containers run `agid serve` as their main process
 	}
-	return service.Install
+	return func() error {
+		if err := service.Install(); err != nil {
+			return err
+		}
+		addShortcut()
+		return nil
+	}
+}
+
+// addShortcut adds the "SubsRelay dashboard" shortcut to the Start menu or
+// the desktop's app list, where there is a desktop to show it. Not fatal.
+func addShortcut() {
+	cfg, err := config.Load()
+	if err != nil || setup.Headless() {
+		return
+	}
+	if p, err := service.AddShortcut(strings.TrimSuffix(cfg.BaseURL(), "/v1") + "/dashboard/"); err != nil {
+		fmt.Fprintln(os.Stderr, "note: couldn't add the dashboard shortcut:", err)
+	} else if p != "" {
+		fmt.Println("Added a \"SubsRelay dashboard\" shortcut to your", map[bool]string{true: "Start menu.", false: "apps."}[runtime.GOOS == "windows"])
+	}
 }
 
 // setupOptions are setup's ways to start SubsRelay and open the dashboard,
@@ -984,7 +1004,11 @@ func serviceCmd(args []string) error {
 	}
 	switch args[0] {
 	case "install":
-		if err := service.Install(); err != nil {
+		install := serviceInstaller()
+		if install == nil {
+			return errors.New("in a container SubsRelay runs as the container's main process (`agid serve`), not as a background service")
+		}
+		if err := install(); err != nil {
 			return err
 		}
 		fmt.Println("SubsRelay will now run in the background and start when you log in.")
@@ -992,6 +1016,7 @@ func serviceCmd(args []string) error {
 		if err := service.Uninstall(); err != nil {
 			return err
 		}
+		_ = service.RemoveShortcut()
 		fmt.Println("Background service removed.")
 	case "status":
 		out, err := service.Status()

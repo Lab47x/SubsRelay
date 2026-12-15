@@ -121,7 +121,8 @@ func registerTask(bin string) error {
 
 // taskEnabled reports whether the logon task exists and is switched on, from
 // its XML, which, unlike schtasks' other output, is not translated.
-func taskEnabled() (bool, error) {
+// Tests replace it.
+var taskEnabled = func() (bool, error) {
 	out, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
 	if err != nil {
 		return false, nil // no task
@@ -132,10 +133,7 @@ func taskEnabled() (bool, error) {
 // taskXMLEnabled reads Settings/Enabled from a task's XML, as schtasks prints
 // it: in UTF-16 or in the console's code page.
 func taskXMLEnabled(out []byte) (bool, error) {
-	if bytes.HasPrefix(out, []byte{0xFF, 0xFE}) || bytes.IndexByte(out, 0) >= 0 {
-		out = bytes.ReplaceAll(bytes.TrimPrefix(out, []byte{0xFF, 0xFE}), []byte{0}, nil)
-	}
-	d := xml.NewDecoder(bytes.NewReader(out))
+	d := xml.NewDecoder(bytes.NewReader(taskText(out)))
 	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	for {
 		tok, err := d.Token()
@@ -153,6 +151,23 @@ func taskXMLEnabled(out []byte) (bool, error) {
 			return st.Enabled == nil || *st.Enabled, nil
 		}
 	}
+}
+
+// taskText turns schtasks' output into UTF-8. UTF-16 (with a byte order mark,
+// or with zero bytes, which text in a code page never has) is decoded, so
+// that names such as PC\José or PC\李雷 survive; text in the console's code
+// page keeps its ASCII, and other bytes become U+FFFD, which the XML decoder
+// accepts.
+func taskText(out []byte) []byte {
+	if !bytes.HasPrefix(out, []byte{0xFF, 0xFE}) && bytes.IndexByte(out, 0) < 0 {
+		return bytes.ToValidUTF8(out, []byte("\uFFFD"))
+	}
+	out = bytes.TrimPrefix(out, []byte{0xFF, 0xFE})
+	u := make([]uint16, len(out)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(out[2*i:])
+	}
+	return []byte(string(utf16.Decode(u)))
 }
 
 // StartsAtLogin reports whether SubsRelay starts in the background when the
@@ -222,7 +237,10 @@ func SetStartAtLogin(on bool) error {
 		return runCmd("launchctl", "enable", target)
 	case "windows":
 		if !on {
-			if ok, _ := taskEnabled(); !ok {
+			// No task, or one already off: nothing to do. A task whose XML
+			// can't be read exists (no task gives no error), so it is
+			// switched off anyway rather than reported as off.
+			if ok, err := taskEnabled(); err == nil && !ok {
 				return nil
 			}
 			return runCmd("schtasks", "/Change", "/TN", taskName, "/DISABLE")

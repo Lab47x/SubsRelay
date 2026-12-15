@@ -243,7 +243,7 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **Logs:** recent requests with filters and error details
 - **API keys:** create, revoke, rotate, turn off and on, change scope
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
-- **Settings:** the working folder and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
+- **Settings:** the working folder (only while SubsRelay listens on this computer alone; otherwise set it in `config.toml`) and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
 
 The sidebar shows the running version, and a notice at the top says when a newer SubsRelay is out (see [Update](#update)).
 

@@ -233,21 +233,6 @@ func openStore() (*config.Config, *store.Store, []byte, error) {
 
 // ---- serve ----
 
-// openServeLog opens logs/agid.log in the data folder for `agid serve
-// --background`. A log past 10 MB is moved to agid.log.1 first, replacing
-// the one before.
-func openServeLog() (*os.File, error) {
-	dir := config.Path("logs")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	p := filepath.Join(dir, "agid.log")
-	if fi, err := os.Stat(p); err == nil && fi.Size() > 10<<20 {
-		_ = os.Rename(p, p+".1")
-	}
-	return os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-}
-
 func serve(ctx context.Context, args []string) (err error) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "", "address to listen on (default from config, 127.0.0.1:8787)")

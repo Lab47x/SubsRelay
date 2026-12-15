@@ -113,3 +113,6 @@ a.button { display: inline-block; text-decoration: none; font-weight: 600; borde
 .field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-width: 360px; font-weight: 600; }
 .field input { font-weight: 400; }
 .step .result-ok { color: var(--success); }
+.update { margin-bottom: 20px; }
+.update p { margin: 0; }
+.update .card-head button.link { padding: 0; font-size: 12px; }

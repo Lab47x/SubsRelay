@@ -25,7 +25,7 @@
 <div id="app" class="app hidden">
   <nav class="sidebar">
     <div class="brand"><img src="brand/mark.svg" alt="" width="22" height="22">SubsRelay</div>
-    <div class="brand-sub">Local dashboard</div>
+    <div class="brand-sub">Local dashboard<span id="version"></span></div>
     <a href="#start" data-page="start">Get started</a>
     <a href="#overview" data-page="overview">Overview</a>
     <a href="#usage" data-page="usage">Usage</a>
@@ -38,6 +38,11 @@
     <button id="logout" class="link">Sign out</button>
   </nav>
   <main>
+    <div id="update" class="card notice update hidden" role="status">
+      <div class="card-head"><h3 id="update-title"></h3><button id="update-later" class="link" type="button">Not now</button></div>
+      <p class="muted">To update, run this in a terminal on this computer. SubsRelay restarts with the new version, and your keys and settings stay as they are.</p>
+      <pre id="update-command"></pre>
+    </div>
     <header class="topbar">
       <h2 id="page-title">Overview</h2>
       <div class="range" id="range">

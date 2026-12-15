@@ -30,6 +30,8 @@ agid update --version v1.2.3   # install a given release
 
 `agid update` replaces the program you run with the newest release, after checking the download against that release's `checksums.txt`, and restarts SubsRelay if it runs in the background, so it runs the new version. Running the install command again does the same. On Windows, where a running `agid.exe` can't be overwritten, both move it aside as `agid.exe.old-…` first and remove that copy at the next update. A SubsRelay running in a terminal (`agid serve`) keeps the old version until you start it again.
 
+SubsRelay looks for a new release a minute after the server starts and then once a day (it never installs one by itself). When one is out, the dashboard shows a notice with the command to run, the `agid` menu offers "Update SubsRelay", and `agid doctor` says so. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
+
 **Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
@@ -242,6 +244,8 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **API keys:** create, revoke, rotate, turn off and on, change scope
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
 - **Settings:** the working folder and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
+
+The sidebar shows the running version, and a notice at the top says when a newer SubsRelay is out (see [Update](#update)).
 
 Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
 

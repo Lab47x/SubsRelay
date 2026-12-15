@@ -35,6 +35,7 @@ import (
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
 	"github.com/lab47x/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/update"
 )
 
 var version = "dev"
@@ -199,9 +200,16 @@ func home(ctx context.Context) error {
 		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
 			unlinked = true
 		}
+		newer := ""
+		if serviceInstaller() != nil { // in Docker, a new image updates it
+			newer = newerRelease(ctx, 3*time.Second)
+		}
+		if newer != "" {
+			status += "\nSubsRelay " + newer + " is out (you have " + version + ")."
+		}
 		choice := ""
 		err = huh.NewSelect[string]().Title("SubsRelay").Description(status).
-			Options(menuOptions(running, unlinked, serviceInstaller() != nil)...).Value(&choice).Run()
+			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice).Run()
 		if err != nil {
 			return err
 		}
@@ -209,6 +217,11 @@ func home(ctx context.Context) error {
 		case "background":
 			if err = startBackground(ctx); err == nil {
 				err = dashboardLink()
+			}
+		case "update":
+			if err = updateCmd(ctx, nil); err == nil {
+				fmt.Println("Run `agid` again to use the new version.")
+				return nil
 			}
 		case "link":
 			err = linkCmd(ctx, nil)
@@ -237,7 +250,8 @@ func home(ctx context.Context) error {
 // menuOptions are the menu's choices. While SubsRelay is not running, the
 // first ones start it, and the dashboard, which needs it, is left out; while
 // it runs, starting it again here would clash on its port, so that goes.
-func menuOptions(running, unlinked, canBackground bool) []huh.Option[string] {
+// newer is a newer release's version, or "".
+func menuOptions(running, unlinked, canBackground bool, newer string) []huh.Option[string] {
 	var opts []huh.Option[string]
 	if running {
 		opts = append(opts, huh.NewOption("Open the dashboard", "dashboard"))
@@ -246,6 +260,9 @@ func menuOptions(running, unlinked, canBackground bool) []huh.Option[string] {
 			opts = append(opts, huh.NewOption("Start SubsRelay in the background (and when you log in)", "background"))
 		}
 		opts = append(opts, huh.NewOption("Start SubsRelay in this window", "serve"))
+	}
+	if newer != "" {
+		opts = append(opts, huh.NewOption("Update SubsRelay to "+newer, "update"))
 	}
 	if unlinked {
 		opts = append(opts, huh.NewOption("Link this computer to your SubsRelay account", "link"))
@@ -392,6 +409,7 @@ func serve(ctx context.Context, args []string) (err error) {
 	reg := provider.NewRegistry(cfg, sec)
 	go warnNotReady(ctx, log, reg)
 	go keepCLIsUpdated(ctx, log, cfg)
+	go watchForUpdates(ctx, log)
 	acct, err := openAccount()
 	if err != nil {
 		return err
@@ -405,7 +423,13 @@ func serve(ctx context.Context, args []string) (err error) {
 		startup = serviceStartup{}
 	}
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: reg, Log: log, Account: acct, Startup: startup})
+		Providers: reg, Log: log, Account: acct, Startup: startup,
+		Release: server.Release{Version: version, Command: updateCommand(), Newer: func() string {
+			if !update.Release(version) {
+				return ""
+			}
+			return update.LoadCheck(config.Home()).Available(version)
+		}}})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
@@ -467,6 +491,17 @@ func doctor(ctx context.Context) error {
 	}
 	ok, bad := "✓", "✗"
 	fmt.Println("SubsRelay", version, "· data folder", config.Home())
+	if update.Release(version) {
+		c, err := update.Refresh(ctx, &http.Client{Timeout: 10 * time.Second}, update.Base(), config.Home())
+		switch v := c.Available(version); {
+		case v != "":
+			fmt.Printf("  ↑ SubsRelay %s is out: run `%s`\n", v, updateCommand())
+		case err != nil:
+			fmt.Println("  " + bad + " couldn't check for a newer SubsRelay: " + err.Error())
+		default:
+			fmt.Println("  " + ok + " the newest release")
+		}
+	}
 	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameAntigravity: "Antigravity",
 		provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
 	reg := provider.NewRegistry(cfg, sec)

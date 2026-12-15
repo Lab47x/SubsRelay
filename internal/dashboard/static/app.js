@@ -402,9 +402,28 @@
     $("models").innerHTML = `<tr><th>Model id</th><th>Provider</th></tr>` + (d.models.map((m) => `<tr><td><code>${esc(m.id)}</code></td><td>${esc(LABELS[m.provider] || m.provider)}</td></tr>`).join("") || emptyRow(2));
   }
 
+  // ---- version and update notice ----
+  // The running version, and a notice when a newer release is out. "Not now" hides the notice
+  // for that release until a newer one comes out.
+  async function loadVersion() {
+    const d = await api("version");
+    $("version").textContent = d.version && d.version !== "dev" ? " · " + d.version : "";
+    let later = null;
+    try { later = localStorage.getItem("subsrelay-update-later"); } catch {}
+    $("update").classList.toggle("hidden", !d.update || later === d.update);
+    if (!d.update) return;
+    $("update-title").textContent = `SubsRelay ${d.update} is out (you have ${d.version})`;
+    $("update-command").textContent = d.command;
+    $("update-later").onclick = () => {
+      try { localStorage.setItem("subsrelay-update-later", d.update); } catch {}
+      $("update").classList.add("hidden");
+    };
+  }
+
   // Opens the page in the address, or else Get started while something there is left to do.
   async function start() {
     $("app").classList.remove("hidden");
+    loadVersion().catch((err) => { if (err.message !== "login required") console.error(err); });
     let page = location.hash.slice(1);
     if (!page) {
       const d = await api("start").catch(() => null);

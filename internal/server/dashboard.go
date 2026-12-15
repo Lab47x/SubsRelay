@@ -70,6 +70,7 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dashboard/api/providers/{name}/test", s.admin(s.apiTestAgent))
 	mux.HandleFunc("GET /dashboard/api/start", s.admin(s.apiStart))
 	mux.HandleFunc("POST /dashboard/api/link", s.admin(s.apiLink))
+	mux.HandleFunc("GET /dashboard/api/version", s.admin(s.apiVersion))
 	mux.HandleFunc("GET /dashboard/api/settings", s.admin(s.apiSettings))
 	mux.HandleFunc("POST /dashboard/api/settings/workspace", s.admin(s.apiSetWorkspace))
 	mux.HandleFunc("POST /dashboard/api/settings/password", s.admin(s.apiSetPassword))

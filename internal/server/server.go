@@ -44,6 +44,8 @@ type Server struct {
 	// Startup turns starting SubsRelay at login on and off; nil when this
 	// system has no such setting, as in Docker.
 	Startup Startup
+	// Release is the running version and the update notice.
+	Release Release
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -65,6 +67,7 @@ type Options struct {
 	Log       *slog.Logger
 	Account   *account.Account // the Machine's link to its Account; nil for none
 	Startup   Startup          // starting at login; nil where it can't be set
+	Release   Release          // the running version and how to update it
 }
 
 // Startup turns starting SubsRelay in the background at login on and off.
@@ -77,7 +80,7 @@ type Startup interface {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		Account: o.Account, Startup: o.Startup,
+		Account: o.Account, Startup: o.Startup, Release: o.Release,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
 }

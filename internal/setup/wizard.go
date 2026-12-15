@@ -417,6 +417,11 @@ func (w *Wizard) finish() error {
 	return w.opts.OpenDashboard()
 }
 
+// Running reports whether SubsRelay answers at the address in cfg now.
+func Running(ctx context.Context, cfg *config.Config) bool {
+	return WaitReady(ctx, cfg, 0)
+}
+
 // probeClient asks SubsRelay's /healthz. With TLS, SubsRelay's certificate is
 // often self-signed or made for a host name, which the usual check refuses for
 // 127.0.0.1, so it is accepted only when it is the certificate in cfg.TLSCert:

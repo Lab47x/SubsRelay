@@ -57,5 +57,9 @@ func TestWaitReadyTLS(t *testing.T) {
 		if got := WaitReady(ctx, cfg, 0); got != c.want {
 			t.Errorf("%s: running %v, want %v", name, got, c.want)
 		}
+		// The menu's status line asks the same way.
+		if got := Running(ctx, cfg); got != c.want {
+			t.Errorf("%s: Running %v, want %v", name, got, c.want)
+		}
 	}
 }

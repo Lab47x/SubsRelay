@@ -386,6 +386,7 @@ test('Free links any number of machines', async () => {
 test('only a listed admin with an authenticator gets the admin overview, and it counts live machines', async () => {
   const olga = { id: 'olga', sessionId: 's9', email: 'olga@example.com' }
   await sql`insert into "user"(id,email,name,"emailVerified") values ('olga','olga@example.com','Olga',true)`
+  await sql`insert into "session"(id,"userId",token,"expiresAt") values ('s9','olga','olga-token',now()+interval '1 day')`
   await createProfile(sql, olga, 'olga')
   const admins = { ...env, ADMIN_USERS: ' someone-else , olga ' }
   assert.equal(isAdmin(admins, 'olga'), true)
@@ -393,11 +394,14 @@ test('only a listed admin with an authenticator gets the admin overview, and it 
   assert.equal((await sessionState(sql, admins, olga)).account?.admin, true)
   assert.equal((await sessionState(sql, env, olga)).account?.admin, false)
   // Not listed: the action doesn't exist. Listed without an authenticator: set one up first.
-  await assert.rejects(adminOverview(sql, env, 'olga', await profile(sql, olga)), /Unknown action/)
-  await assert.rejects(adminOverview(sql, admins, 'olga', await profile(sql, olga)), /authenticator/)
+  await assert.rejects(adminOverview(sql, env, olga, await profile(sql, olga)), /Unknown action/)
+  await assert.rejects(adminOverview(sql, admins, olga, await profile(sql, olga)), /authenticator/)
+  // With an authenticator, this session must also have entered its code.
   await sql`update profiles set mfa_cipher='cipher' where user_id='olga'`
+  await assert.rejects(adminOverview(sql, admins, olga, await profile(sql, olga)), /Verify your sign-in/)
+  await sql`insert into mfa_sessions(session_id,user_id) values ('s9','olga')`
   await sql`insert into waitlist(email,joined_at) values ('newest@example.com',now()+interval '1 minute')`
-  const view = await adminOverview(sql, admins, 'olga', await profile(sql, olga))
+  const view = await adminOverview(sql, admins, olga, await profile(sql, olga))
   assert.equal(view.totals.users, (await count('"user"')).n)
   assert.equal(view.users.length, view.totals.users)
   const live = `relay.machines m where not exists(select 1 from revoked_access r

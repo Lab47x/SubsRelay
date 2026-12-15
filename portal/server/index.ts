@@ -177,7 +177,7 @@ app.all('/api/*', async (c) => {
         await mfaAction(tx, env, id, p, path.slice(5), data.code)
         return { ok: true }
       }
-      if (path === '/admin') return adminOverview(tx, env, id.id, p)
+      if (path === '/admin') return adminOverview(tx, env, id, p)
       if (path.startsWith('/billing/')) return billing(tx, env, id, p, data, path === '/billing/manage')
       return device(tx, env, p, path, data)
     })

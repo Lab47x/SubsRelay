@@ -1,5 +1,6 @@
 import { adminRows, type AdminOverview } from '../src/shared'
-import { reject, type DB, type Env, type Profile } from './core'
+import { reject, type DB, type Env, type Identity, type Profile } from './core'
+import { verified } from './auth'
 
 // Whether this account may open the admin page. Admins are listed by user ID in ADMIN_USERS, so an
 // email address or username alone never grants it.
@@ -12,10 +13,12 @@ export function isAdmin(env: Pick<Env, 'ADMIN_USERS'>, userId: string) {
 }
 // The admin page's figures and lists: every account with its plan, sign-in methods and machine
 // activity, and the waitlist. Read-only. The page lists email addresses, so it needs an admin with
-// an authenticator app; the caller has already checked this session's code.
-export async function adminOverview(sql: DB, env: Env, userId: string, p: Profile): Promise<AdminOverview> {
-  if (!isAdmin(env, userId)) reject('Unknown action.', 404)
+// an authenticator app whose code this session has entered. It checks all of that itself, so it
+// stays safe wherever it is called from.
+export async function adminOverview(sql: DB, env: Env, id: Identity, p: Profile): Promise<AdminOverview> {
+  if (!isAdmin(env, id.id)) reject('Unknown action.', 404)
   if (!p.mfa_cipher) reject('Add an authenticator app under Security to open the admin page.', 403)
+  if (!(await verified(sql, id))) reject('Verify your sign-in first.', 403)
   // Machines whose removal was requested are gone, as on the Machines page: live_machines leaves
   // out the ones in revoked_access.
   const [totals] =

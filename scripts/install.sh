@@ -31,8 +31,15 @@ if command -v sha256sum >/dev/null; then got=$(sha256sum "$tmp/agid.tar.gz" | aw
 [ "$want" = "$got" ] || { echo "Checksum mismatch for $file"; exit 1; }
 tar -xzf "$tmp/agid.tar.gz" -C "$tmp"
 mkdir -p "$BIN_DIR"
+updating=false
+[ -x "$BIN_DIR/agid" ] && updating=true
+# install writes a new file, so a SubsRelay running from the old one carries on until it restarts.
 install -m 0755 "$tmp/agid" "$BIN_DIR/agid"
 echo "Installed SubsRelay at $BIN_DIR/agid"
+if [ "$updating" = true ]; then
+  # Restart SubsRelay if it runs in the background, so it uses the new version. Not fatal.
+  "$BIN_DIR/agid" service restart --if-running || true
+fi
 case ":$PATH:" in
   *":$BIN_DIR:"*)
     echo "Run 'agid' to set up and link this machine to your SubsRelay account."

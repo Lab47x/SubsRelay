@@ -60,7 +60,7 @@
 
   // ---- navigation ----
   const PLANS = { free: "Free", cloud: "Cloud", business: "Business" };
-  const TITLES = { overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers" };
+  const TITLES = { start: "Get started", overview: "Overview", usage: "Usage", logs: "Logs", keys: "API keys", providers: "Providers", settings: "Settings" };
   function go(page) {
     if (!TITLES[page]) page = "overview";
     state.page = page;
@@ -81,9 +81,168 @@
   });
 
   function load() {
-    const f = { overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders }[state.page];
+    const f = { start: loadStart, overview: loadOverview, usage: loadUsage, logs: loadLogs, keys: loadKeys, providers: loadProviders, settings: loadSettings }[state.page];
     f().catch((err) => { if (err.message !== "login required") console.error(err); });
   }
+
+  // ---- get started ----
+  // What is left to set up: the agents (each with a test prompt), the link to the SubsRelay
+  // account, and a first API key. While a link waits for approval in the portal, the page asks
+  // for the link's state every few seconds.
+  const setPill = (id, done) => { $(id).className = "pill " + (done ? "ok" : "off"); $(id).textContent = done ? "Done" : "To do"; };
+  let linkTimer = 0;
+  // Each agent's last test prompt, by name, so the page keeps it when it asks /start again.
+  const tests = {};
+  async function loadStart() {
+    clearTimeout(linkTimer);
+    const d = await api("start");
+    const agents = d.agents.filter((a) => a.enabled);
+    setPill("agents-state", agents.some((a) => a.ready));
+    $("agents-list").innerHTML = agents.map((a) => `<div class="step-row" data-agent="${esc(a.name)}">
+        <span class="name"><span class="dot" style="background:${COLORS[a.name] || COLORS.unknown}"></span>${esc(LABELS[a.name] || a.name)}</span>
+        <span class="pill ${a.ready ? "ok" : "err"}">${a.ready ? "ready" : "not ready"}</span>
+        <span class="detail muted small">${esc(a.detail)}</span>
+        ${a.testable ? `<button type="button" data-test="${esc(a.name)}"${tests[a.name]?.running ? " disabled" : ""}>Send a test prompt</button>` : ""}
+        <span class="result small ${tests[a.name]?.cls || ""}">${esc(tests[a.name]?.text || "")}</span></div>`).join("") ||
+      `<p class="muted">No agents are set up yet. Run <code>agid setup</code> on this computer.</p>`;
+
+    const acct = d.account, link = d.link;
+    $("step-link").classList.toggle("hidden", !acct);
+    if (acct) {
+      setPill("link-state", acct.linked);
+      $("link-text").textContent = acct.linked
+        ? `Linked to ${acct.account || "your account"}${PLANS[acct.plan] ? " on " + PLANS[acct.plan] : ""}.`
+        : "SubsRelay needs a free account. Requests are refused until this computer is linked.";
+      $("link-start").parentElement.classList.toggle("hidden", acct.linked || link.running);
+      $("link-pending").classList.toggle("hidden", acct.linked || !link.running || !link.code);
+      $("link-error").textContent = acct.linked ? "" : link.error || "";
+      if (!acct.linked && link.running && link.code) {
+        $("link-code").textContent = link.code;
+        $("link-url").href = link.url;
+        $("link-wait").textContent = "Waiting for you to approve it" + (link.expires ? ` (until ${new Date(link.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})` : "") + "…";
+      }
+      if (!acct.linked && link.running) linkTimer = setTimeout(waitForLink, 3000);
+    }
+    setPill("key-state", d.keys > 0);
+    $("base-url").textContent = $("app-url").textContent = d.base_url;
+    setPill("app-state", d.used);
+    $("app-text").innerHTML = d.used
+      ? `An app has called SubsRelay. See its requests in <a href="#logs">Logs</a>.`
+      : d.keys > 0 ? "This step is done when an app sends its first request with one of your keys." : "Create an API key first.";
+    return d;
+  }
+  // While a link waits for approval, ask only for its state (/start runs every agent's checks),
+  // and load the whole page again once it ends or a new code shows.
+  async function waitForLink() {
+    if (state.page !== "start") return;
+    const d = await api("link").catch(() => null);
+    if (!d || (d.link.running && !d.account?.linked && (d.link.code || "") === $("link-code").textContent)) {
+      linkTimer = setTimeout(waitForLink, 3000);
+      return;
+    }
+    loadStart().catch(() => {});
+  }
+  $("link-start").addEventListener("click", async () => {
+    $("link-error").textContent = "";
+    $("link-start").disabled = true;
+    try { await api("link", { method: "POST" }); } catch (err) { if (err.message !== "login required") $("link-error").textContent = err.message; }
+    $("link-start").disabled = false;
+    loadStart().catch(() => {});
+  });
+  $("key-go").addEventListener("click", () => { location.hash = "keys"; });
+  $("agents-list").addEventListener("click", async (e) => {
+    const name = e.target.dataset.test;
+    if (!name) return;
+    // Shown in whichever row the page has drawn by the time the reply comes.
+    const show = (t) => {
+      tests[name] = t;
+      const row = $("agents-list").querySelector(`[data-agent="${CSS.escape(name)}"]`);
+      if (!row) return;
+      const out = row.querySelector(".result"), btn = row.querySelector("[data-test]");
+      out.className = "result small " + t.cls;
+      out.textContent = t.text;
+      if (btn) btn.disabled = !!t.running;
+    };
+    show({ running: true, cls: "muted", text: "Waiting for a reply…" });
+    try {
+      const r = await api(`providers/${encodeURIComponent(name)}/test`, { method: "POST" });
+      show(r.ok ? { cls: "", text: `Replied “${r.reply}” in ${r.seconds.toFixed(1)} s.` } : { cls: "error", text: r.error });
+    } catch (err) { show({ cls: "error", text: err.message }); }
+  });
+
+  // ---- settings ----
+  // The working folder and the dashboard password are saved to config.toml and used at once. Who
+  // can reach the API is only shown: a new address needs TLS settings and a restart. Starting at
+  // login is the system's own setting (a logon task, launchd or systemd), shown where it exists.
+  const say = (id, text, ok) => { $(id).className = "small " + (ok ? "result-ok" : "error"); $(id).textContent = text.charAt(0).toUpperCase() + text.slice(1); };
+  async function loadSettings() {
+    const d = await api("settings");
+    if (document.activeElement !== $("ws-input")) $("ws-input").value = d.workspace;
+    $("reach-text").innerHTML = d.local
+      ? `Only this computer, at <code>${esc(d.listen)}</code>.`
+      : `Address <code>${esc(d.listen)}</code>. Programs on other computers that can reach it can use the API with a key.`;
+    $("config-file").textContent = $("ws-config").textContent = d.config_file;
+    // Reached from other computers, the folder is shown but changed only in config.toml.
+    $("ws-input").readOnly = !d.local;
+    $("ws-save").classList.toggle("hidden", !d.local);
+    $("ws-remote").classList.toggle("hidden", d.local);
+    $("pw-state").className = "pill " + (d.password_set ? "ok" : "off");
+    $("pw-state").textContent = d.password_set ? "Set" : "Not set";
+    $("pw-text").innerHTML = d.password_set
+      ? "Sign in with this password, or with a one-time link from <code>agid dashboard</code> on this computer."
+      : "Without a password, you sign in with one-time links from <code>agid dashboard</code> on this computer. Set one to sign in from the browser alone.";
+    $("pw-current-row").classList.toggle("hidden", !d.password_set);
+    $("pw-current").required = d.password_set;
+    $("pw-remove").classList.toggle("hidden", !d.password_set);
+    $("pw-save").textContent = d.password_set ? "Change password" : "Set password";
+    showStartAtLogin(d.start_at_login);
+    return d;
+  }
+  function showStartAtLogin(st) {
+    $("login-start").classList.toggle("hidden", !st.available);
+    if (!st.available) return;
+    $("login-start-state").className = "pill " + (st.on ? "ok" : "off");
+    $("login-start-state").textContent = st.on ? "On" : "Off";
+    $("login-start-text").innerHTML = st.on
+      ? "SubsRelay starts in the background when you sign in to this computer."
+      : "SubsRelay doesn&rsquo;t start by itself. After a restart, run <code>agid serve</code> to start it.";
+    $("login-start-toggle").textContent = st.on ? "Turn off" : "Turn on";
+    $("login-start-toggle").dataset.on = st.on ? "1" : "";
+    if (st.error) say("login-start-result", st.error, false);
+  }
+  $("login-start-toggle").addEventListener("click", async () => {
+    const on = !$("login-start-toggle").dataset.on;
+    $("login-start-toggle").disabled = true;
+    $("login-start-result").textContent = "";
+    try {
+      showStartAtLogin(await api("settings/start-at-login", { method: "POST", body: JSON.stringify({ on }) }));
+      say("login-start-result", on ? "Turned on. SubsRelay keeps running now too." : "Turned off. SubsRelay keeps running until you restart or sign out.", true);
+    } catch (err) { if (err.message !== "login required") say("login-start-result", err.message, false); }
+    $("login-start-toggle").disabled = false;
+  });
+  $("ws-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("ws-result").textContent = "";
+    try {
+      const r = await api("settings/workspace", { method: "POST", body: JSON.stringify({ workspace: $("ws-input").value }) });
+      $("ws-input").value = r.workspace;
+      say("ws-result", "Saved. New runs use this folder.", true);
+    } catch (err) { if (err.message !== "login required") say("ws-result", err.message, false); }
+  });
+  async function savePassword(password) {
+    $("pw-result").textContent = "";
+    try {
+      const r = await api("settings/password", { method: "POST", body: JSON.stringify({ current: $("pw-current").value, password }) });
+      $("pw-current").value = $("pw-new").value = "";
+      await loadSettings();
+      say("pw-result", r.password_set ? "Password saved." : "Password removed. Sign in with a link from agid dashboard from now on.", true);
+    } catch (err) { if (err.message !== "login required") say("pw-result", err.message, false); }
+  }
+  $("pw-form").addEventListener("submit", (e) => { e.preventDefault(); savePassword($("pw-new").value); });
+  $("pw-remove").addEventListener("click", () => {
+    if (!$("pw-current").value) { say("pw-result", "Enter the current password to remove it.", false); $("pw-current").focus(); return; }
+    savePassword("");
+  });
 
   // ---- overview ----
   async function loadOverview() {
@@ -200,33 +359,79 @@
   // ---- keys ----
   async function loadKeys() {
     const d = await api("keys");
+    // Global keys work through Cloud; until this machine's plan has Cloud, keys are local only.
+    const anyGlobal = d.keys.some((k) => k.scope === "global" && !k.revoked_at);
+    $("key-scope").classList.toggle("hidden", !d.cloud);
+    if (!d.cloud) $("key-scope").value = "local";
+    const showScope = d.cloud || anyGlobal;
     $("key-profile").innerHTML = d.profiles.sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<option value="${esc(p.name)}" ${p.name === "readonly" ? "selected" : ""}>${esc(p.name)}</option>`).join("");
     const pill = { active: "ok", disabled: "off", expired: "err", revoked: "err" };
-    $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th><th>Scope</th><th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
+    $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th>${showScope ? "<th>Scope</th>" : ""}<th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
       (d.keys.map((k) => {
         const live = !k.revoked_at;
         const actions = live ? [
           `<button data-rotate="${esc(k.id)}">Rotate</button>`,
           k.status === "disabled" ? `<button data-enable="${esc(k.id)}">Enable</button>` : k.active ? `<button data-disable="${esc(k.id)}">Disable</button>` : "",
-          `<button data-scope="${esc(k.id)}" data-to="${k.scope === "global" ? "local" : "global"}">${k.scope === "global" ? "Make local" : "Make global"}</button>`,
+          k.scope === "global" ? `<button data-scope="${esc(k.id)}" data-to="local">Make local</button>`
+            : d.cloud ? `<button data-scope="${esc(k.id)}" data-to="global">Make global</button>` : "",
           `<button data-revoke="${esc(k.id)}">Revoke</button>`,
-        ].join(" ") : "";
-        return `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td><td>${esc(k.scope)}</td><td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${pill[k.status] || ""}">${esc(k.status)}</span></td><td class="actions">${actions}</td></tr>`;
-      }).join("") || emptyRow(9));
+        ].filter(Boolean).join(" ") : "";
+        return `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td>${showScope ? `<td>${esc(k.scope)}</td>` : ""}<td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${pill[k.status] || ""}">${esc(k.status)}</span></td><td class="actions">${actions}</td></tr>`;
+      }).join("") || emptyRow(showScope ? 9 : 8));
   }
   $("key-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const d = await api("keys", { method: "POST", body: JSON.stringify({ name: $("key-name").value, profile: $("key-profile").value, expires_days: Number($("key-expiry").value), scope: $("key-scope").value }) });
-      showNewKey(d.key);
+      showNewKey(d);
       $("key-name").value = "";
       loadKeys();
     } catch (err) { alertError(err); }
   });
-  function showNewKey(key) {
-    $("new-key-value").textContent = key;
+  // The new key, once, with what a program needs to use it: the base URL, the models its profile
+  // allows, and a request to try from a terminal (curl, or PowerShell's Invoke-RestMethod on Windows).
+  let newKey = null;
+  function showNewKey(d) {
+    newKey = d;
+    $("new-key-value").textContent = d.key;
+    $("new-key-url").textContent = d.base_url;
+    const models = d.models || [];
+    $("new-key-models").innerHTML = models.length
+      ? models.slice(0, 6).map((m) => `<code>${esc(m)}</code>`).join(" ") + (models.length > 6 ? ` <span class="muted small">and ${models.length - 6} more (GET /v1/models lists them)</span>` : "")
+      : `<span class="muted">None yet: this key&rsquo;s profile allows no model that is set up. See Providers.</span>`;
+    const os = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    showTry(/^Win/i.test(os) ? "ps" : "sh");
     $("new-key").classList.remove("hidden");
+    $("new-key").scrollIntoView({ block: "nearest" });
   }
+  function showTry(shell) {
+    const d = newKey, model = (d.models || [])[0] || "MODEL";
+    const body = JSON.stringify({ model, messages: [{ role: "user", content: "Say hello" }] });
+    $("new-key-try").textContent = shell === "ps"
+      ? `(Invoke-RestMethod ${d.base_url}/chat/completions -Method Post \`\n  -Headers @{ Authorization = "Bearer ${d.key}" } \`\n  -ContentType "application/json" \`\n  -Body '${body}').choices[0].message.content`
+      : `curl ${d.base_url}/chat/completions \\\n  -H "Authorization: Bearer ${d.key}" \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'`;
+    document.querySelectorAll(".try .tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.shell === shell)));
+  }
+  document.querySelector(".try .tabs").addEventListener("click", (e) => { if (e.target.dataset.shell) showTry(e.target.dataset.shell); });
+  $("new-key-done").addEventListener("click", () => {
+    $("new-key").classList.add("hidden");
+    $("new-key-value").textContent = $("new-key-try").textContent = "";
+    newKey = null;
+  });
+  // Copy buttons copy the text of the element they name.
+  document.addEventListener("click", async (e) => {
+    const id = e.target.dataset && e.target.dataset.copy;
+    if (!id) return;
+    const text = $(id).textContent;
+    try { await navigator.clipboard.writeText(text); } catch {
+      const r = document.createRange(); r.selectNodeContents($(id));
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      return;
+    }
+    const was = e.target.textContent;
+    e.target.textContent = "Copied";
+    setTimeout(() => { e.target.textContent = was; }, 1500);
+  });
   $("keys-table").addEventListener("click", async (e) => {
     const { revoke, rotate, disable, enable, scope, to } = e.target.dataset;
     if (disable) {
@@ -241,7 +446,7 @@
       try { await api(`keys/${encodeURIComponent(revoke)}/revoke`, { method: "POST" }); loadKeys(); } catch (err) { alertError(err); }
     } else if (rotate) {
       if (!window.confirm("Replace this key with a new one? The old key stops working now; give programs the new key.")) return;
-      try { const d = await api(`keys/${encodeURIComponent(rotate)}/rotate`, { method: "POST" }); showNewKey(d.key); loadKeys(); } catch (err) { alertError(err); }
+      try { const d = await api(`keys/${encodeURIComponent(rotate)}/rotate`, { method: "POST" }); showNewKey(d); loadKeys(); } catch (err) { alertError(err); }
     }
   });
   function alertError(err) { if (err.message !== "login required") window.alert(err.message); }
@@ -262,9 +467,34 @@
     $("models").innerHTML = `<tr><th>Model id</th><th>Provider</th></tr>` + (d.models.map((m) => `<tr><td><code>${esc(m.id)}</code></td><td>${esc(LABELS[m.provider] || m.provider)}</td></tr>`).join("") || emptyRow(2));
   }
 
-  function start() {
+  // ---- version and update notice ----
+  // The running version, and a notice when a newer release is out. "Not now" hides the notice
+  // for that release until a newer one comes out.
+  async function loadVersion() {
+    const d = await api("version");
+    $("version").textContent = d.version && d.version !== "dev" ? " · " + d.version : "";
+    let later = null;
+    try { later = localStorage.getItem("subsrelay-update-later"); } catch {}
+    $("update").classList.toggle("hidden", !d.update || later === d.update);
+    if (!d.update) return;
+    $("update-title").textContent = `SubsRelay ${d.update} is out (you have ${d.version})`;
+    $("update-command").textContent = d.command;
+    $("update-later").onclick = () => {
+      try { localStorage.setItem("subsrelay-update-later", d.update); } catch {}
+      $("update").classList.add("hidden");
+    };
+  }
+
+  // Opens the page in the address, or else Get started while something there is left to do.
+  async function start() {
     $("app").classList.remove("hidden");
-    go(location.hash.slice(1) || "overview");
+    loadVersion().catch((err) => { if (err.message !== "login required") console.error(err); });
+    let page = location.hash.slice(1);
+    if (!page) {
+      const d = await api("start").catch(() => null);
+      page = d && ((d.account && !d.account.linked) || !d.keys || !d.agents.some((a) => a.ready)) ? "start" : "overview";
+    }
+    go(page);
   }
   // Probe the session, then start.
   fetch("api/keys", { credentials: "same-origin" }).then(async (r) => {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/policy"
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // MinCodexToolsVersion is the oldest Codex that client tools were checked
@@ -103,7 +104,7 @@ func (c *Codex) StartTools(req Request, tools []Tool) (ToolRun, error) {
 	}()
 
 	perms := codexPermissions("read-only", req.Grant)
-	cmd := exec.CommandContext(r.ctx, bin, codexToolCommand(req.Grant)...)
+	cmd := proc.Prepare(exec.CommandContext(r.ctx, bin, codexToolCommand(req.Grant)...))
 	cmd.Dir, cmd.Env = req.Grant.Folder, env
 	cmd.Stderr = &r.stderr
 	cmd.Cancel = func() error {

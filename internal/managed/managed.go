@@ -34,6 +34,8 @@ import (
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // The CLIs SubsRelay can install, by provider name.
@@ -296,7 +298,7 @@ func (in *Installer) checkRuns(ctx context.Context, program, version string) err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, program, "--version")
+	cmd := proc.Prepare(exec.CommandContext(ctx, program, "--version"))
 	// No auto-update and no settings folder of the user's: --version only.
 	cmd.Env = append(os.Environ(), "DISABLE_AUTOUPDATER=1", "DISABLE_UPDATES=1")
 	out, err := cmd.CombinedOutput()

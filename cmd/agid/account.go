@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/huh"
-
 	"github.com/lab47x/agenticid/internal/account"
 	"github.com/lab47x/agenticid/internal/checkin"
 	"github.com/lab47x/agenticid/internal/config"
@@ -63,29 +61,17 @@ func linkCmd(ctx context.Context, args []string) error {
 	return nil
 }
 
-// offerLink ends setup: a build that needs an Account and a Machine not
-// linked yet offers to link it now, or says how.
-func offerLink(ctx context.Context, interactive bool) error {
+// linkHint ends `agid setup --yes`: a build that needs an Account, on a
+// Machine not linked yet, says how to link it. Interactive setup leaves that
+// to the dashboard.
+func linkHint() error {
 	acct, err := openAccount()
 	if err != nil || !acct.Enforced() || acct.Status().Linked {
 		return err
 	}
 	fmt.Println()
-	if !interactive {
-		fmt.Println("Next: run `agid link` to link this machine to your SubsRelay account. Requests are refused until then.")
-		return nil
-	}
-	now := true
-	if err := huh.NewConfirm().Title("Link this machine to your SubsRelay account now?").
-		Description("SubsRelay needs a free account. Requests are refused until the machine is linked.").
-		Value(&now).Run(); err != nil {
-		return err
-	}
-	if !now {
-		fmt.Println("Run `agid link` when you're ready.")
-		return nil
-	}
-	return linkCmd(ctx, nil)
+	fmt.Println("Next: run `agid link`, or open the dashboard, to link this machine to your SubsRelay account. Requests are refused until then.")
+	return nil
 }
 
 func unlinkCmd(ctx context.Context) error {

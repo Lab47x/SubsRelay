@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/policy"
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // Request is one agent turn.
@@ -140,7 +141,7 @@ type lineHandler func(line []byte) error
 // stdout lines to handle. On context cancel it interrupts the process, then
 // kills it after 10s.
 func runJSONL(ctx context.Context, bin string, args []string, dir string, env []string, stdin string, handle lineHandler) (stderr string, err error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := proc.Prepare(exec.CommandContext(ctx, bin, args...))
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(stdin)

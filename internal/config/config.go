@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -212,6 +213,24 @@ type Secrets struct {
 	// SourceKeys are API keys for Local model sources that need one, by
 	// source name.
 	SourceKeys map[string]string `json:"source_keys,omitempty"`
+}
+
+// BaseURL is the address programs on this computer call, such as
+// http://127.0.0.1:8787/v1: the listen address, with an address that listens
+// everywhere replaced by 127.0.0.1.
+func (c *Config) BaseURL() string {
+	host, p, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return "http://127.0.0.1:8787/v1"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	scheme := "http"
+	if c.TLSCert != "" {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/v1", scheme, net.JoinHostPort(host, p))
 }
 
 // Home returns the data folder.

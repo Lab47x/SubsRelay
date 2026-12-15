@@ -37,6 +37,7 @@ type fakeAgent struct {
 	// final result text.
 	deltas []string
 	text   string
+	checks int // Check calls, under mu
 }
 
 func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(provider.Event)) (*provider.Result, error) {
@@ -70,7 +71,17 @@ func (f *fakeAgent) Run(ctx context.Context, req provider.Request, emit func(pro
 }
 
 func (f *fakeAgent) Check(context.Context) provider.Readiness {
+	f.mu.Lock()
+	f.checks++
+	f.mu.Unlock()
 	return provider.Readiness{Version: "test", SignedIn: true, Ready: true}
+}
+
+// checked is how many times Check ran.
+func (f *fakeAgent) checked() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checks
 }
 
 func (f *fakeAgent) last() provider.Request {

@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { auth, mfaAction, socialProviders, startMfa, verified } from './auth'
-import { connect, limit, reject, type Env, type Identity } from './core'
+import { connect, limit, reject, themeScriptHash, type Env, type Identity } from './core'
 import { createProfile, device, joinWaitlist, profile, redeemInvite, sessionState } from './accounts'
 import { deliver, processMail, recover, sendNow, waitlistMail } from './mail'
 import { billing, webhook } from './billing'
@@ -93,7 +93,7 @@ app.use('*', async (c, next) => {
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   c.header(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+    `default-src 'self'; script-src 'self' ${themeScriptHash}; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`,
   )
   // Built files have a content hash in their name, so they never change.
   if (c.req.path.startsWith('/assets/') && c.res.ok)

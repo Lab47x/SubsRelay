@@ -241,6 +241,40 @@ test('docs: screenshots load and their tabs switch pages', async ({ page }) => {
   await openDoc(page, '/troubleshooting')
   await expect(page.locator('.rp > li')).toHaveCount(8)
 })
+test('the theme follows the system until you pick one, and the pick outlasts a reload', async ({ page }) => {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme)
+  const picked = async () => (await page.context().cookies()).find((c) => c.name === 'subsrelay_theme')?.value
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  // The theme script runs first in <head>, inline, so the page never paints in the wrong theme.
+  expect(await page.evaluate(() => document.head.firstElementChild?.outerHTML.slice(0, 8))).toBe('<script>')
+  expect(await theme()).toBe('dark')
+  const toggle = page.getByRole('button', { name: 'Dark theme' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const darkBackground = await background()
+  await toggle.click()
+  expect(await theme()).toBe('light')
+  expect(await background()).not.toBe(darkBackground)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect(await picked()).toBe('light')
+  // The pick holds over a reload, on other pages, and when the system setting changes.
+  await page.goto('/pricing')
+  expect(await theme()).toBe('light')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  expect(await theme()).toBe('light')
+  // Picking the system's own theme forgets the pick, so the page follows the system again.
+  await toggle.click()
+  expect(await theme()).toBe('dark')
+  expect(await picked()).toBeUndefined()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect.poll(theme).toBe('light')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  // The docs have the same switch.
+  await openDoc(page, '/quickstart')
+  await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'false')
+})
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the
   // Worker does. `npm run build` runs before this in CI.

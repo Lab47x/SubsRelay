@@ -225,7 +225,7 @@ Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowe
 
 ## Dashboard
 
-Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
+Open `http://127.0.0.1:8787/dashboard/` (in a browser, `http://127.0.0.1:8787/` and the API address `/v1` lead there too). Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
 
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model

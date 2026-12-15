@@ -34,6 +34,21 @@ SubsRelay looks for a new release a minute after the server starts and then once
 
 The dashboard's notice also has **Update now**, which does the same without a terminal: it installs the newest release over the running program, checked against `checksums.txt`, and restarts SubsRelay on it, and the page reloads once the new version answers. The restart goes through the background service: systemd restarts the unit, launchd starts the agent again once it exits, and on Windows a hidden PowerShell runs the logon task once the old `agid.exe` has exited (switching the task on for that one start if starting at login is off). A SubsRelay running in a terminal is updated on disk and keeps running the old version until you start it again; in Docker, and in builds from source, the notice has no button. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
 
+### Uninstall
+
+```sh
+agid uninstall                 # asks what to remove, shows it, and asks again before removing
+agid uninstall --all           # everything
+agid uninstall --keep-data     # the program only
+```
+
+The `agid` menu has the same choice under "Uninstall SubsRelay". Either way SubsRelay stops running in the background and starting at login, the "SubsRelay dashboard" shortcut goes, and the `agid` program (which serves the dashboard too) is deleted.
+
+- **Remove everything** also unlinks this computer from your SubsRelay account and deletes the data folder (`~/.agenticid`): settings, API keys, usage and logs, the agents' sign-ins for SubsRelay, SubsRelay's own copies of Claude Code and Codex, and the default working folder. If SubsRelay can't reach your account, it unlinks the computer here and asks you to remove it in the portal. On Windows it also takes the program's folder off your PATH when nothing else is in it. A data folder set with `AGID_HOME` loses only SubsRelay's own files, and stays if anything else is in it.
+- **Remove the program only** keeps the data folder and the account link. Install SubsRelay again and it carries on with the same keys and settings.
+
+Neither touches a working folder outside the data folder, or your own installs of Claude Code, Codex and other agents and their own sign-ins. On Windows, where a running `agid.exe` can't be deleted, a hidden PowerShell deletes it (and any file still in use) a moment after `agid` exits. If SubsRelay still runs in a terminal (`agid serve`), `agid uninstall` asks you to stop it there first. Add `--yes` to skip the questions, for scripts. In Docker, remove the container instead: `docker compose down` (add `-v` to delete its data too).
+
 **Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). For Claude Code installed with `npm install -g @anthropic-ai/claude-code` and Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `claude.exe` or `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
@@ -311,6 +326,7 @@ agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
 agid service ...          install, uninstall, status, restart
 agid update               install the newest release and restart SubsRelay
+agid uninstall            remove everything, or the program only (--all, --keep-data)
 ```
 
 ## Releases

@@ -67,6 +67,9 @@ Usage:
   agid logs [--limit 50] [--errors]
   agid service install | uninstall | status | restart
   agid update [--version vX.Y.Z]  Install the newest SubsRelay and restart it
+  agid uninstall [--all | --keep-data] [--yes]
+                               Remove SubsRelay: everything, or only the program
+                               (--keep-data keeps settings, keys and data)
   agid version
 
 Data folder: %s (set AGID_HOME to change)
@@ -122,6 +125,8 @@ func main() {
 		err = serviceCmd(args)
 	case "update":
 		err = updateCmd(ctx, args)
+	case "uninstall":
+		err = uninstallCmd(ctx, args)
 	case "version", "--version", "-v":
 		fmt.Println("agid", version)
 	case "help", "--help", "-h":
@@ -257,6 +262,11 @@ func home(ctx context.Context) error {
 			err = setup.Run(ctx, setupOptions(ctx, false))
 		case "serve":
 			return serve(ctx, nil)
+		case "uninstall":
+			var removed bool
+			if removed, err = runUninstall(ctx, nil); removed {
+				return err
+			}
 		case "quit":
 			return nil
 		}
@@ -287,13 +297,16 @@ func menuOptions(running, unlinked, canBackground bool, newer string) []huh.Opti
 	if unlinked {
 		opts = append(opts, huh.NewOption("Link this computer to your SubsRelay account", "link"))
 	}
-	return append(opts,
+	opts = append(opts,
 		huh.NewOption("Create an API key", "key"),
 		huh.NewOption("List API keys", "keys"),
 		huh.NewOption("Change providers or settings", "setup"),
 		huh.NewOption("Check everything (doctor)", "doctor"),
-		huh.NewOption("Quit", "quit"),
 	)
+	if canBackground { // in Docker, the container is the install
+		opts = append(opts, huh.NewOption("Uninstall SubsRelay", "uninstall"))
+	}
+	return append(opts, huh.NewOption("Quit", "quit"))
 }
 
 // startBackground starts SubsRelay as the background service, set to start

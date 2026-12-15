@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
 )
@@ -29,6 +30,25 @@ func AddrInUse(err error) bool {
 		return false
 	}
 	return errno == syscall.EADDRINUSE || (runtime.GOOS == "windows" && errno == 10048) // WSAEADDRINUSE
+}
+
+// ListenWait listens at addr, waiting up to d for the address to come free
+// while another program holds it. A restart of the background SubsRelay
+// needs this: Windows ends the old process a few seconds after
+// `schtasks /End` returns, and the new one starts before that.
+func ListenWait(ctx context.Context, addr string, d time.Duration) (net.Listener, error) {
+	deadline := time.Now().Add(d)
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || !AddrInUse(err) || time.Now().After(deadline) {
+			return ln, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // PortTakenByOther reports whether another program, not SubsRelay, holds

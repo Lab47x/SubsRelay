@@ -62,19 +62,50 @@ func restartRunning(ctx context.Context) error {
 	if err != nil || !setup.Running(ctx, cfg) {
 		return nil // not set up, or not running: it starts on the new program next time
 	}
-	restarted, err := service.Restart()
+	restarted, err := restartAndWait(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("couldn't restart SubsRelay: %w. Restart it with `agid service restart`", err)
+		return err
 	}
 	if !restarted {
 		fmt.Println("SubsRelay is running in a terminal: stop it there and run `agid serve` again to use the new version.")
 		return nil
 	}
-	if !setup.WaitReady(ctx, cfg, 30*time.Second) {
-		return fmt.Errorf("SubsRelay hasn't answered at %s since the restart; see `agid service status`", setup.BaseURL(cfg))
-	}
 	fmt.Println("✓ Restarted SubsRelay in the background with the new version.")
 	return nil
+}
+
+// How long a restart waits for the new SubsRelay to answer; and the
+// service restart it uses. Tests replace both.
+var (
+	restartWait    = 30 * time.Second
+	serviceRestart = service.Restart
+)
+
+// restartAndWait restarts the background SubsRelay and waits until the new
+// one answers, not the one it replaces, which can still answer for a few
+// seconds. It reports false, and does nothing, when there is no background
+// service.
+func restartAndWait(ctx context.Context, cfg *config.Config) (bool, error) {
+	old, up := setup.Instance(ctx, cfg)
+	restarted, err := serviceRestart()
+	if err != nil {
+		return restarted, fmt.Errorf("couldn't restart SubsRelay: %w. Restart it with `agid service restart`", err)
+	}
+	if !restarted {
+		return false, nil
+	}
+	if setup.WaitRestarted(ctx, cfg, old, up, restartWait) {
+		return true, nil
+	}
+	// Nothing new answers. If nothing answers at all, the start may have
+	// been asked for while the old one was still stopping and been dropped
+	// (Windows runs one copy of the task at a time): ask once more.
+	if !setup.Running(ctx, cfg) {
+		if _, err := serviceRestart(); err == nil && setup.WaitRestarted(ctx, cfg, old, false, restartWait) {
+			return true, nil
+		}
+	}
+	return true, fmt.Errorf("SubsRelay hasn't answered at %s since the restart; see `agid service status`", setup.BaseURL(cfg))
 }
 
 // newerRelease is the newer SubsRelay release than this one, as a version

@@ -340,33 +340,79 @@
   // ---- keys ----
   async function loadKeys() {
     const d = await api("keys");
+    // Global keys work through Cloud; until this machine's plan has Cloud, keys are local only.
+    const anyGlobal = d.keys.some((k) => k.scope === "global" && !k.revoked_at);
+    $("key-scope").classList.toggle("hidden", !d.cloud);
+    if (!d.cloud) $("key-scope").value = "local";
+    const showScope = d.cloud || anyGlobal;
     $("key-profile").innerHTML = d.profiles.sort((a, b) => a.name.localeCompare(b.name)).map((p) => `<option value="${esc(p.name)}" ${p.name === "readonly" ? "selected" : ""}>${esc(p.name)}</option>`).join("");
     const pill = { active: "ok", disabled: "off", expired: "err", revoked: "err" };
-    $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th><th>Scope</th><th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
+    $("keys-table").innerHTML = `<tr><th>Name</th><th>Key</th><th>Profile</th>${showScope ? "<th>Scope</th>" : ""}<th>Created</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr>` +
       (d.keys.map((k) => {
         const live = !k.revoked_at;
         const actions = live ? [
           `<button data-rotate="${esc(k.id)}">Rotate</button>`,
           k.status === "disabled" ? `<button data-enable="${esc(k.id)}">Enable</button>` : k.active ? `<button data-disable="${esc(k.id)}">Disable</button>` : "",
-          `<button data-scope="${esc(k.id)}" data-to="${k.scope === "global" ? "local" : "global"}">${k.scope === "global" ? "Make local" : "Make global"}</button>`,
+          k.scope === "global" ? `<button data-scope="${esc(k.id)}" data-to="local">Make local</button>`
+            : d.cloud ? `<button data-scope="${esc(k.id)}" data-to="global">Make global</button>` : "",
           `<button data-revoke="${esc(k.id)}">Revoke</button>`,
-        ].join(" ") : "";
-        return `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td><td>${esc(k.scope)}</td><td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${pill[k.status] || ""}">${esc(k.status)}</span></td><td class="actions">${actions}</td></tr>`;
-      }).join("") || emptyRow(9));
+        ].filter(Boolean).join(" ") : "";
+        return `<tr><td>${esc(k.name)}</td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.profile)}</td>${showScope ? `<td>${esc(k.scope)}</td>` : ""}<td>${esc(when(k.created_at))}</td><td>${esc(when(k.last_used_at))}</td><td>${esc(k.expires_at ? when(k.expires_at) : "never")}</td><td><span class="pill ${pill[k.status] || ""}">${esc(k.status)}</span></td><td class="actions">${actions}</td></tr>`;
+      }).join("") || emptyRow(showScope ? 9 : 8));
   }
   $("key-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const d = await api("keys", { method: "POST", body: JSON.stringify({ name: $("key-name").value, profile: $("key-profile").value, expires_days: Number($("key-expiry").value), scope: $("key-scope").value }) });
-      showNewKey(d.key);
+      showNewKey(d);
       $("key-name").value = "";
       loadKeys();
     } catch (err) { alertError(err); }
   });
-  function showNewKey(key) {
-    $("new-key-value").textContent = key;
+  // The new key, once, with what a program needs to use it: the base URL, the models its profile
+  // allows, and a request to try from a terminal (curl, or PowerShell's Invoke-RestMethod on Windows).
+  let newKey = null;
+  function showNewKey(d) {
+    newKey = d;
+    $("new-key-value").textContent = d.key;
+    $("new-key-url").textContent = d.base_url;
+    const models = d.models || [];
+    $("new-key-models").innerHTML = models.length
+      ? models.slice(0, 6).map((m) => `<code>${esc(m)}</code>`).join(" ") + (models.length > 6 ? ` <span class="muted small">and ${models.length - 6} more (GET /v1/models lists them)</span>` : "")
+      : `<span class="muted">None yet: this key&rsquo;s profile allows no model that is set up. See Providers.</span>`;
+    const os = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    showTry(/^Win/i.test(os) ? "ps" : "sh");
     $("new-key").classList.remove("hidden");
+    $("new-key").scrollIntoView({ block: "nearest" });
   }
+  function showTry(shell) {
+    const d = newKey, model = (d.models || [])[0] || "MODEL";
+    const body = JSON.stringify({ model, messages: [{ role: "user", content: "Say hello" }] });
+    $("new-key-try").textContent = shell === "ps"
+      ? `(Invoke-RestMethod ${d.base_url}/chat/completions -Method Post \`\n  -Headers @{ Authorization = "Bearer ${d.key}" } \`\n  -ContentType "application/json" \`\n  -Body '${body}').choices[0].message.content`
+      : `curl ${d.base_url}/chat/completions \\\n  -H "Authorization: Bearer ${d.key}" \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'`;
+    document.querySelectorAll(".try .tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.shell === shell)));
+  }
+  document.querySelector(".try .tabs").addEventListener("click", (e) => { if (e.target.dataset.shell) showTry(e.target.dataset.shell); });
+  $("new-key-done").addEventListener("click", () => {
+    $("new-key").classList.add("hidden");
+    $("new-key-value").textContent = $("new-key-try").textContent = "";
+    newKey = null;
+  });
+  // Copy buttons copy the text of the element they name.
+  document.addEventListener("click", async (e) => {
+    const id = e.target.dataset && e.target.dataset.copy;
+    if (!id) return;
+    const text = $(id).textContent;
+    try { await navigator.clipboard.writeText(text); } catch {
+      const r = document.createRange(); r.selectNodeContents($(id));
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      return;
+    }
+    const was = e.target.textContent;
+    e.target.textContent = "Copied";
+    setTimeout(() => { e.target.textContent = was; }, 1500);
+  });
   $("keys-table").addEventListener("click", async (e) => {
     const { revoke, rotate, disable, enable, scope, to } = e.target.dataset;
     if (disable) {
@@ -381,7 +427,7 @@
       try { await api(`keys/${encodeURIComponent(revoke)}/revoke`, { method: "POST" }); loadKeys(); } catch (err) { alertError(err); }
     } else if (rotate) {
       if (!window.confirm("Replace this key with a new one? The old key stops working now; give programs the new key.")) return;
-      try { const d = await api(`keys/${encodeURIComponent(rotate)}/rotate`, { method: "POST" }); showNewKey(d.key); loadKeys(); } catch (err) { alertError(err); }
+      try { const d = await api(`keys/${encodeURIComponent(rotate)}/rotate`, { method: "POST" }); showNewKey(d); loadKeys(); } catch (err) { alertError(err); }
     }
   });
   function alertError(err) { if (err.message !== "login required") window.alert(err.message); }

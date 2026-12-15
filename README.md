@@ -30,7 +30,9 @@ agid update --version v1.2.3   # install a given release
 
 `agid update` replaces the program you run with the newest release, after checking the download against that release's `checksums.txt`, and restarts SubsRelay if it runs in the background, so it runs the new version. Running the install command again does the same. On Windows, where a running `agid.exe` can't be overwritten, both move it aside as `agid.exe.old-…` first and remove that copy at the next update. A SubsRelay running in a terminal (`agid serve`) keeps the old version until you start it again.
 
-SubsRelay looks for a new release a minute after the server starts and then once a day (it never installs one by itself). When one is out, the dashboard shows a notice with the command to run, the `agid` menu offers "Update SubsRelay", and `agid doctor` says so. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
+SubsRelay looks for a new release a minute after the server starts and then once a day (it never installs one by itself). When one is out, the dashboard shows a notice with the command to run, the `agid` menu offers "Update SubsRelay", and `agid doctor` says so.
+
+The dashboard's notice also has **Update now**, which does the same without a terminal: it installs the newest release over the running program, checked against `checksums.txt`, and restarts SubsRelay on it, and the page reloads once the new version answers. The restart goes through the background service: systemd restarts the unit, launchd starts the agent again once it exits, and on Windows a hidden PowerShell runs the logon task once the old `agid.exe` has exited (switching the task on for that one start if starting at login is off). A SubsRelay running in a terminal is updated on disk and keeps running the old version until you start it again; in Docker, and in builds from source, the notice has no button. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
 
 ### Uninstall
 

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lab47x/agenticid/internal/account"
@@ -55,6 +56,13 @@ type Server struct {
 	loginDelay time.Duration // pause after a wrong password
 	linking    linking       // the dashboard's link to the Account, while it waits for approval
 	settings   settingsLock  // the settings the dashboard changes while the server runs
+
+	// instance tells this process apart from the SubsRelay it replaces in a
+	// restart: /healthz reports it, so a restart can wait for the new one.
+	instance string
+	// updating is set while the dashboard's Update now runs, and for good
+	// once it has restarted SubsRelay.
+	updating atomic.Bool
 }
 
 // Options are what a server is built from.
@@ -82,7 +90,7 @@ func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
 		Account: o.Account, Startup: o.Startup, Release: o.Release,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
-		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond, instance: keys.RandomToken(12)}
 }
 
 // Handler returns the HTTP routes for requests that reach the Machine
@@ -91,7 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"status":"ok"}`)
+		io.WriteString(w, `{"status":"ok","instance":"`+s.instance+`"}`)
 	})
 	s.mountAPI(mux, keys.Direct)
 	if s.Cfg.Dashboard.Enabled {

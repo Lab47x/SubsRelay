@@ -316,18 +316,19 @@ func startBackground(ctx context.Context) error {
 	if install == nil {
 		return errors.New("SubsRelay can't run in the background here; run `agid serve`")
 	}
-	if cfg, err := config.Load(); err == nil && setup.PortTakenByOther(ctx, cfg) {
-		return setup.ListenError(ctx, cfg, syscall.EADDRINUSE)
-	}
-	fmt.Println("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
-	if err := install(); err != nil {
-		return fmt.Errorf("SubsRelay couldn't start in the background: %w. Choose \"Start SubsRelay in this window\" instead", err)
-	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	if !setup.WaitReady(ctx, cfg, 30*time.Second) {
+	if setup.PortTakenByOther(ctx, cfg) {
+		return setup.ListenError(ctx, cfg, syscall.EADDRINUSE)
+	}
+	fmt.Println("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	old, up := setup.Instance(ctx, cfg)
+	if err := install(); err != nil {
+		return fmt.Errorf("SubsRelay couldn't start in the background: %w. Choose \"Start SubsRelay in this window\" instead", err)
+	}
+	if !setup.WaitRestarted(ctx, cfg, old, up, restartWait) {
 		return fmt.Errorf("SubsRelay hasn't answered at %s yet; see `agid service status`", setup.BaseURL(cfg))
 	}
 	fmt.Println("✓ SubsRelay is running at", setup.BaseURL(cfg))
@@ -361,6 +362,9 @@ func serve(ctx context.Context, args []string) (err error) {
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
 	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
 	fs.Parse(args)
+	// Everything below stops with ctx, which the dashboard's Update now ends too.
+	ctx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
 	var logOut io.Writer = os.Stderr
 	if *background {
 		f, ferr := openServeLog()
@@ -450,12 +454,19 @@ func serve(ctx context.Context, args []string) (err error) {
 				return ""
 			}
 			return update.LoadCheck(config.Home()).Available(version)
-		}}})
+		}, Update: dashboardUpdate(cfg, *background, stopServing)}})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil && *background && setup.AddrInUse(err) {
+		// Started by a restart of the background SubsRelay: the one it
+		// replaces may still be stopping (on Windows, for a few seconds
+		// after `schtasks /End`), so wait for the port instead of quitting.
+		log.Info("waiting for the previous SubsRelay to stop", "addr", cfg.Listen)
+		ln, err = setup.ListenWait(ctx, cfg.Listen, 30*time.Second)
+	}
 	if err != nil {
 		return setup.ListenError(ctx, cfg, err)
 	}
@@ -1005,10 +1016,19 @@ func serviceCmd(args []string) error {
 		if install == nil {
 			return errors.New("in a container SubsRelay runs as the container's main process (`agid serve`), not as a background service")
 		}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		ctx := context.Background()
+		old, up := setup.Instance(ctx, cfg)
 		if err := install(); err != nil {
 			return err
 		}
-		fmt.Println("SubsRelay will now run in the background and start when you log in.")
+		if !setup.WaitRestarted(ctx, cfg, old, up, restartWait) {
+			return fmt.Errorf("SubsRelay hasn't answered at %s since it was started in the background; see `agid service status`", setup.BaseURL(cfg))
+		}
+		fmt.Println("SubsRelay now runs in the background and starts when you log in.")
 	case "uninstall":
 		if err := service.Uninstall(); err != nil {
 			return err
@@ -1024,7 +1044,11 @@ func serviceCmd(args []string) error {
 		if len(args) > 1 && args[1] == "--if-running" {
 			return restartRunning(context.Background())
 		}
-		restarted, err := service.Restart()
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		restarted, err := restartAndWait(context.Background(), cfg)
 		if err != nil {
 			return err
 		}

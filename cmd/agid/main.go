@@ -349,6 +349,9 @@ func serve(ctx context.Context, args []string) (err error) {
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
 	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
 	fs.Parse(args)
+	// Everything below stops with ctx, which the dashboard's Update now ends too.
+	ctx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
 	var logOut io.Writer = os.Stderr
 	if *background {
 		f, ferr := openServeLog()
@@ -438,7 +441,7 @@ func serve(ctx context.Context, args []string) (err error) {
 				return ""
 			}
 			return update.LoadCheck(config.Home()).Available(version)
-		}}})
+		}, Update: dashboardUpdate(cfg, *background, stopServing)}})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,

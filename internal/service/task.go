@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 // The Windows logon task. `schtasks /SC ONLOGON` makes a task for any user's
@@ -123,7 +125,7 @@ func registerTask(bin string) error {
 // its XML, which, unlike schtasks' other output, is not translated.
 // Tests replace it.
 var taskEnabled = func() (bool, error) {
-	out, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
+	out, err := proc.Prepare(exec.Command("schtasks", "/Query", "/TN", taskName, "/XML")).Output()
 	if err != nil {
 		return false, nil // no task
 	}

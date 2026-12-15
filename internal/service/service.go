@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/proc"
 )
 
 const (
@@ -33,9 +34,10 @@ func exe() (string, error) {
 }
 
 // runCmd runs a command and returns its output with any error; tests
-// replace it.
+// replace it. In the background on Windows (the dashboard's start at login
+// and Uninstall), the command opens no console window.
 var runCmd = func(name string, args ...string) error {
-	out, err := exec.Command(name, args...).CombinedOutput()
+	out, err := proc.Prepare(exec.Command(name, args...)).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}

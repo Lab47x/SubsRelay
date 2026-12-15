@@ -569,9 +569,8 @@ func doctor(ctx context.Context) error {
 	if len(cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is enabled")
 	}
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/healthz")
-	if err == nil {
-		resp.Body.Close()
+	// Asked as the menu asks, so a TLS listener with its own certificate counts.
+	if setup.Running(ctx, cfg) {
 		fmt.Println("  " + ok + " server is running")
 	} else {
 		fmt.Println("  " + bad + " server is not running: start it with `agid serve` or `agid service install`")

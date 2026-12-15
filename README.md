@@ -233,6 +233,7 @@ Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, o
 - **Logs:** recent requests with filters and error details
 - **API keys:** create, revoke, rotate, turn off and on, change scope
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
+- **Settings:** the working folder and the dashboard password, saved to `config.toml` and used at once; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
 
 Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
 

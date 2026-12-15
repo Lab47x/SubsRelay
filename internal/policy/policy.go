@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
@@ -74,6 +75,7 @@ func deny(k Kind, format string, a ...any) *Denied {
 
 // Policy decides what agent runs may touch, for one configuration.
 type Policy struct {
+	mu      sync.RWMutex // guards cfg.Workspace, which the dashboard can change while runs start
 	cfg     *config.Config
 	dataDir string // AgenticID's data folder, symlinks resolved
 }
@@ -100,11 +102,36 @@ func (p *Policy) CheckFolder(dir string) error {
 	return p.checkData(exp)
 }
 
+// Workspace is the working folder: where runs go when a key's profile names
+// no folders.
+func (p *Policy) Workspace() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.cfg.Workspace
+}
+
+// SetWorkspace checks dir as CheckFolder does and makes it the working
+// folder for runs that start from now on. It returns the folder as stored:
+// absolute, with ~ expanded.
+func (p *Policy) SetWorkspace(dir string) (string, error) {
+	if err := p.CheckFolder(dir); err != nil {
+		return "", err
+	}
+	dir = CleanFolder(dir)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cfg.Workspace = dir
+	return dir, nil
+}
+
+// CleanFolder is a folder as SubsRelay stores it: ~ expanded, cleaned.
+func CleanFolder(dir string) string { return filepath.Clean(ExpandHome(strings.TrimSpace(dir))) }
+
 // CheckConfig checks the workspace and every profile's folders, so a bad
 // folder is reported when the server starts or setup saves, not on a run.
 func (p *Policy) CheckConfig() error {
 	var errs []error
-	if err := p.CheckFolder(p.cfg.Workspace); err != nil {
+	if err := p.CheckFolder(p.Workspace()); err != nil {
 		errs = append(errs, fmt.Errorf("workspace: %w", err))
 	}
 	for _, name := range sortedNames(p.cfg.Profiles) {
@@ -254,7 +281,7 @@ func (p *Policy) roots(prof config.Profile) []string {
 	if len(prof.Folders) > 0 {
 		return prof.Folders
 	}
-	return []string{p.cfg.Workspace}
+	return []string{p.Workspace()}
 }
 
 func (p *Policy) resolve(folder string) string { return RealPath(ExpandHome(folder)) }

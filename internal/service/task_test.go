@@ -92,6 +92,13 @@ func TestTaskXMLEnabled(t *testing.T) {
 		"text off":   {[]byte(off), false},
 		"in <Tasks>": {[]byte("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Tasks>\n<!-- \\AgenticID -->\n" +
 			strings.SplitN(off, "?>\n", 2)[1] + "</Tasks>\n"), false},
+		// schtasks /Create /SC adds an Author before Settings; a name that
+		// isn't ASCII must not stop the read.
+		"utf-16 José":    {utf16File(withAuthor(off, `PC\José`)), false},
+		"utf-16 李雷":      {utf16File(withAuthor(on, `PC\李雷`)), true},
+		"utf-8 李雷":       {[]byte(withAuthor(off, `PC\李雷`)), false},
+		"code page José": {[]byte(withAuthor(on, "PC\\Jos\xe9")), true},
+		"no BOM, utf-16": {utf16File(withAuthor(off, `PC\José`))[2:], false},
 	} {
 		got, err := taskXMLEnabled(c.out)
 		if err != nil || got != c.want {
@@ -101,6 +108,12 @@ func TestTaskXMLEnabled(t *testing.T) {
 	if _, err := taskXMLEnabled([]byte("ERROR: The system cannot find the file specified.")); err == nil {
 		t.Error("an error message read as a task")
 	}
+}
+
+// withAuthor adds an Author to a task's RegistrationInfo, as tasks made by
+// `schtasks /Create /SC` carry one.
+func withAuthor(x, author string) string {
+	return strings.Replace(x, "<RegistrationInfo>", "<RegistrationInfo>\n    <Author>"+author+"</Author>", 1)
 }
 
 func TestLaunchdDisabled(t *testing.T) {

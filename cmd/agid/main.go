@@ -35,6 +35,7 @@ import (
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
 	"github.com/lab47x/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/uninstall"
 	"github.com/lab47x/agenticid/internal/update"
 )
 
@@ -354,7 +355,20 @@ func openStore() (*config.Config, *store.Store, []byte, error) {
 
 // ---- serve ----
 
-func serve(ctx context.Context, args []string) (err error) {
+// serve runs the API server until it is stopped. When the dashboard's
+// Uninstall stopped it, the files go once the server has closed them.
+func serve(ctx context.Context, args []string) error {
+	var finish func()
+	err := serveUntil(ctx, args, &finish)
+	if finish != nil {
+		finish()
+	}
+	return err
+}
+
+// serveUntil runs the API server. The dashboard's Uninstall sets *finish,
+// for serve to run once everything here is closed.
+func serveUntil(ctx context.Context, args []string, finish *func()) (err error) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "", "address to listen on (default from config, 127.0.0.1:8787)")
 	insecure := fs.Bool("allow-insecure-remote", false, "allow a non-localhost address without TLS (for Docker, behind a host port bound to 127.0.0.1)")
@@ -362,7 +376,8 @@ func serve(ctx context.Context, args []string) (err error) {
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
 	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
 	fs.Parse(args)
-	// Everything below stops with ctx, which the dashboard's Update now ends too.
+	// Everything below stops with ctx, which the dashboard's Update now and
+	// Uninstall end too.
 	ctx, stopServing := context.WithCancel(ctx)
 	defer stopServing()
 	var logOut io.Writer = os.Stderr
@@ -447,8 +462,18 @@ func serve(ctx context.Context, args []string) (err error) {
 	if serviceInstaller() != nil && os.Getenv("AGID_HEADLESS") == "" {
 		startup = serviceStartup{}
 	}
+	var uninst *server.Uninstall
+	if serviceInstaller() != nil { // in Docker, the container is the install
+		uninst = &server.Uninstall{
+			New: func() (*uninstall.Uninstaller, error) { return newUninstaller(acct) },
+			Finish: func(u *uninstall.Uninstaller, m uninstall.Mode) {
+				*finish = func() { finishUninstall(u, m) }
+				stopServing()
+			},
+		}
+	}
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: reg, Log: log, Account: acct, Startup: startup,
+		Providers: reg, Log: log, Account: acct, Startup: startup, Uninstall: uninst,
 		Release: server.Release{Version: version, Command: updateCommand(), Newer: func() string {
 			if !update.Release(version) {
 				return ""

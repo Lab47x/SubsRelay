@@ -47,6 +47,9 @@ type Server struct {
 	Startup Startup
 	// Release is the running version and the update notice.
 	Release Release
+	// Uninstall removes SubsRelay from the dashboard; nil where it can't,
+	// as in Docker.
+	Uninstall *Uninstall
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -63,6 +66,8 @@ type Server struct {
 	// updating is set while the dashboard's Update now runs, and for good
 	// once it has restarted SubsRelay.
 	updating atomic.Bool
+	// uninstalling is set once the dashboard's Uninstall has begun.
+	uninstalling atomic.Bool
 }
 
 // Options are what a server is built from.
@@ -76,6 +81,7 @@ type Options struct {
 	Account   *account.Account // the Machine's link to its Account; nil for none
 	Startup   Startup          // starting at login; nil where it can't be set
 	Release   Release          // the running version and how to update it
+	Uninstall *Uninstall       // removing SubsRelay from the dashboard; nil where it can't
 }
 
 // Startup turns starting SubsRelay in the background at login on and off.
@@ -88,7 +94,7 @@ type Startup interface {
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		Account: o.Account, Startup: o.Startup, Release: o.Release,
+		Account: o.Account, Startup: o.Startup, Release: o.Release, Uninstall: o.Uninstall,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
 		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond, instance: keys.RandomToken(12)}
 }

@@ -55,6 +55,11 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "SubsRelay is already updating."})
 		return
 	}
+	if s.uninstalling.Load() {
+		s.updating.Store(false)
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "SubsRelay is being uninstalled."})
+		return
+	}
 	// Closing the page doesn't stop a download half way.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), updateTimeout)
 	defer cancel()

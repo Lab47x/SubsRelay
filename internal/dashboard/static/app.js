@@ -196,6 +196,7 @@
     $("pw-remove").classList.toggle("hidden", !d.password_set);
     $("pw-save").textContent = d.password_set ? "Change password" : "Set password";
     showStartAtLogin(d.start_at_login);
+    loadUninstall().catch((err) => { if (err.message !== "login required") console.error(err); });
     return d;
   }
   function showStartAtLogin(st) {
@@ -243,6 +244,77 @@
     if (!$("pw-current").value) { say("pw-result", "Enter the current password to remove it.", false); $("pw-current").focus(); return; }
     savePassword("");
   });
+
+  // ---- uninstall ----
+  // Remove everything, or the program only, as `agid uninstall` does. The page shows what each
+  // removes and keeps here, and asks once more. The server answers, then stops and deletes its
+  // files, so the page ends on a screen of its own and asks the server nothing more.
+  let unPlan = null;
+  const unMode = () => (document.querySelector('input[name="un-mode"]:checked') || {}).value;
+  async function loadUninstall() {
+    const d = await api("uninstall");
+    $("uninstall").classList.toggle("hidden", !d.available);
+    if (!d.available) return;
+    unPlan = d;
+    // Reached from other computers, it is uninstalled only on this computer.
+    $("un-remote").classList.toggle("hidden", d.local);
+    document.querySelectorAll('input[name="un-mode"]').forEach((i) => { i.disabled = !d.local; });
+    showUninstallPlan();
+  }
+  function showUninstallPlan() {
+    const m = unMode(), p = m && unPlan && unPlan[m];
+    $("un-plan").classList.toggle("hidden", !p);
+    $("un-go").disabled = !p || !unPlan.local;
+    $("un-go").textContent = m === "program" ? "Remove the program" : m === "everything" ? "Remove everything" : "Uninstall";
+    if (!p) return;
+    const items = (xs) => (xs || []).map((x) => `<li>${esc(x)}</li>`).join("");
+    $("un-removes").innerHTML = items(p.removes);
+    $("un-keeps").innerHTML = items(p.keeps);
+  }
+  document.querySelectorAll('input[name="un-mode"]').forEach((i) => i.addEventListener("change", showUninstallPlan));
+  function showSteps(id, steps) {
+    $(id).innerHTML = steps.map((s) => `<li class="${s.error ? "fail" : ""}">${esc(s.what)}${s.error ? ": " + esc(s.error) : ""}</li>`).join("");
+    $(id).classList.toggle("hidden", !steps.length);
+  }
+  $("un-go").addEventListener("click", async () => {
+    const m = unMode();
+    if (!m) return;
+    const ask = m === "everything"
+      ? "Remove SubsRelay and everything it keeps on this computer? Your API keys, settings and usage are deleted. This can't be undone."
+      : "Remove the SubsRelay program? Your settings, API keys and data stay for a later install.";
+    if (!window.confirm(ask)) return;
+    $("un-go").disabled = true;
+    $("un-result").textContent = "";
+    $("un-steps").classList.add("hidden");
+    try {
+      // Not api(): a failure here comes with the steps taken, to show them.
+      const res = await fetch("api/uninstall", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Agid-Dashboard": "1" }, body: JSON.stringify({ mode: m }) });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 401) { showLogin(body.password_set); return; }
+      if (!res.ok) {
+        say("un-result", body.error || res.statusText, false);
+        if (body.steps) showSteps("un-steps", body.steps);
+        $("un-go").disabled = false;
+        return;
+      }
+      showGone(m, body);
+    } catch (err) {
+      say("un-result", err.message, false);
+      $("un-go").disabled = false;
+    }
+  });
+  function showGone(m, r) {
+    showSteps("gone-steps", (r.steps || []).concat([{ what: m === "everything"
+      ? `Deleting the data folder ${r.data_dir} and the agid program, ${r.program}, as SubsRelay stops`
+      : `Deleting the agid program, ${r.program}, as SubsRelay stops` }]));
+    $("gone-text").textContent = m === "everything"
+      ? "To use SubsRelay again, install it from subsrelay.com."
+      : `Your settings, API keys and data are still in ${r.data_dir}. Install SubsRelay again from subsrelay.com to carry on where you left off.`;
+    $("app").classList.add("hidden");
+    $("gone").classList.remove("hidden");
+    document.title = "SubsRelay is uninstalled";
+  }
 
   // ---- overview ----
   async function loadOverview() {

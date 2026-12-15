@@ -605,7 +605,6 @@ func (w *Wizard) enable(name string, on bool) {
 	}
 }
 
-// setupCLI installs (if needed) and signs in to Claude Code or Codex.
 // signInChoices is the options of setup's one sign-in question for a CLI, and
 // the one picked first: keep what works now (the current sign-in, or the saved
 // API key, whichever the CLI uses), else an API key if it used one, else the
@@ -631,6 +630,7 @@ func signInChoices(name, auth string, signedIn, savedKey bool, detail string) ([
 	return opts, value
 }
 
+// setupCLI installs (if needed) and signs in to Claude Code or Codex.
 func (w *Wizard) setupCLI(name string) outcome {
 	label := managed.Label(name)
 	dir := w.settingsDir(name)

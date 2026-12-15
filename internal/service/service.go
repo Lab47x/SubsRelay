@@ -32,7 +32,9 @@ func exe() (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 
-func runCmd(name string, args ...string) error {
+// runCmd runs a command and returns its output with any error; tests
+// replace it.
+var runCmd = func(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
@@ -175,12 +177,14 @@ func Restart() (bool, error) {
 		}
 		return true, runCmd("launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), label))
 	case "windows":
-		if exec.Command("schtasks", "/Query", "/TN", taskName).Run() != nil {
+		if runCmd("schtasks", "/Query", "/TN", taskName) != nil {
 			return false, nil // no task
 		}
-		on, _ := taskEnabled()
-		// A disabled task (start at login turned off) won't run: allow it for this one start.
-		if !on {
+		// A disabled task (start at login turned off) won't run: allow it for
+		// this one start. Only when it is known to be off: if its XML can't be
+		// read, switching it back off afterwards could turn off a task that
+		// was on, so it is only ended and run.
+		if on, err := taskEnabled(); err == nil && !on {
 			if err := runCmd("schtasks", "/Change", "/TN", taskName, "/ENABLE"); err != nil {
 				return true, err
 			}

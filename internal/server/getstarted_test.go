@@ -145,13 +145,25 @@ func TestGetStartedLinks(t *testing.T) {
 		t.Fatalf("start while waiting: %v", m)
 	}
 
+	// While it waits, the page asks GET link, which runs no agent's checks.
+	checks := e.claude.checked()
+	code, m = call("GET", "link")
+	if l, _ := m["link"].(map[string]any); code != 200 || l["running"] != true || l["code"] != "ABCD-EFGH" ||
+		m["account"].(map[string]any)["linked"] != false {
+		t.Fatalf("link state while waiting: %d %v", code, m)
+	}
+	if got := e.claude.checked(); got != checks {
+		t.Fatalf("GET link ran %d agent checks", got-checks)
+	}
+
 	mu.Lock()
 	approved = true
 	mu.Unlock()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
+		// The account is saved as linked a moment before the link stops running.
 		_, m = call("GET", "start")
-		if m["account"].(map[string]any)["linked"] == true {
+		if m["account"].(map[string]any)["linked"] == true && m["link"].(map[string]any)["running"] == false {
 			break
 		}
 		if time.Now().After(deadline) {

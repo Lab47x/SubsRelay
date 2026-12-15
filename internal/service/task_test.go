@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/xml"
+	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -92,6 +94,13 @@ func TestTaskXMLEnabled(t *testing.T) {
 		"text off":   {[]byte(off), false},
 		"in <Tasks>": {[]byte("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Tasks>\n<!-- \\AgenticID -->\n" +
 			strings.SplitN(off, "?>\n", 2)[1] + "</Tasks>\n"), false},
+		// schtasks /Create /SC adds an Author before Settings; a name that
+		// isn't ASCII must not stop the read.
+		"utf-16 José":    {utf16File(withAuthor(off, `PC\José`)), false},
+		"utf-16 李雷":      {utf16File(withAuthor(on, `PC\李雷`)), true},
+		"utf-8 李雷":       {[]byte(withAuthor(off, `PC\李雷`)), false},
+		"code page José": {[]byte(withAuthor(on, "PC\\Jos\xe9")), true},
+		"no BOM, utf-16": {utf16File(withAuthor(off, `PC\José`))[2:], false},
 	} {
 		got, err := taskXMLEnabled(c.out)
 		if err != nil || got != c.want {
@@ -101,6 +110,12 @@ func TestTaskXMLEnabled(t *testing.T) {
 	if _, err := taskXMLEnabled([]byte("ERROR: The system cannot find the file specified.")); err == nil {
 		t.Error("an error message read as a task")
 	}
+}
+
+// withAuthor adds an Author to a task's RegistrationInfo, as tasks made by
+// `schtasks /Create /SC` carry one.
+func withAuthor(x, author string) string {
+	return strings.Replace(x, "<RegistrationInfo>", "<RegistrationInfo>\n    <Author>"+author+"</Author>", 1)
 }
 
 func TestLaunchdDisabled(t *testing.T) {
@@ -113,5 +128,36 @@ func TestLaunchdDisabled(t *testing.T) {
 	}
 	if launchdDisabled("\t\"dev.agenticid\" => enabled\n") || launchdDisabled("\t\"dev.agenticid.other\" => disabled\n") {
 		t.Error("enabled, or another label, read as disabled")
+	}
+}
+
+// TestRestartWindowsKeepsStartAtLogin restarts the logon task. A task that is
+// off is switched on for this one start and off again; one that is on, or
+// whose XML can't be read, is only ended and run, never switched off.
+func TestRestartWindowsKeepsStartAtLogin(t *testing.T) {
+	oldGOOS, oldRun, oldEnabled := goos, runCmd, taskEnabled
+	t.Cleanup(func() { goos, runCmd, taskEnabled = oldGOOS, oldRun, oldEnabled })
+	goos = "windows"
+	var calls []string
+	runCmd = func(name string, args ...string) error {
+		calls = append(calls, strings.Join(args, " "))
+		return nil
+	}
+	const q, end, run = "/Query /TN AgenticID", "/End /TN AgenticID", "/Run /TN AgenticID"
+	for name, c := range map[string]struct {
+		on   bool
+		err  error
+		want []string
+	}{
+		"on":         {true, nil, []string{q, end, run}},
+		"off":        {false, nil, []string{q, "/Change /TN AgenticID /ENABLE", end, run, "/Change /TN AgenticID /DISABLE"}},
+		"unreadable": {false, errors.New("reading the SubsRelay task: XML syntax error"), []string{q, end, run}},
+	} {
+		calls = nil
+		taskEnabled = func() (bool, error) { return c.on, c.err }
+		found, err := Restart()
+		if !found || err != nil || !slices.Equal(calls, c.want) {
+			t.Errorf("%s: %v %v, ran %q, want %q", name, found, err, calls, c.want)
+		}
 	}
 }

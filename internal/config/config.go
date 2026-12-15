@@ -215,7 +215,6 @@ type Secrets struct {
 	SourceKeys map[string]string `json:"source_keys,omitempty"`
 }
 
-// Home returns the data folder.
 // BaseURL is the address programs on this computer call, such as
 // http://127.0.0.1:8787/v1: the listen address, with an address that listens
 // everywhere replaced by 127.0.0.1.
@@ -234,6 +233,7 @@ func (c *Config) BaseURL() string {
 	return fmt.Sprintf("%s://%s/v1", scheme, net.JoinHostPort(host, p))
 }
 
+// Home returns the data folder.
 func Home() string {
 	if h := os.Getenv("AGID_HOME"); h != "" {
 		return h

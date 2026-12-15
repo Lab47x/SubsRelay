@@ -415,6 +415,7 @@ dialog {
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 20px;
+  background: var(--panel);
   color: var(--ink);
   box-shadow: 0 20px 70px color-mix(in srgb, var(--shade) 13%, transparent);
 }

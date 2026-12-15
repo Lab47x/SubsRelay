@@ -3,7 +3,7 @@ import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { GithubMark, GoogleMark } from './Flow'
 import { request, preview, type Input } from './client'
 import { nameError, planNames, type Plan, type Provider } from './shared'
-import { Alert, Brand, clearSignedIn, docUrl, web } from './ui'
+import { Alert, Brand, ThemeToggle, clearSignedIn, docUrl, web } from './ui'
 
 export function useAction() {
   const [busy, setBusy] = useState(false),
@@ -68,6 +68,7 @@ export function Gate({
         Skip to content
       </a>
       <main className="gate" id="main">
+        <ThemeToggle />
         <Brand />
         <div className="panel">
           <h1>{title}</h1>

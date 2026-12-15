@@ -275,6 +275,23 @@ test('the theme follows the system until you pick one, and the pick outlasts a r
   await openDoc(page, '/quickstart')
   await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute('aria-pressed', 'false')
 })
+test('the portal’s sign-in screens and its header have the theme switch too', async ({ page }) => {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/sign-in')
+  const toggle = page.getByRole('button', { name: 'Dark theme' })
+  await expect(toggle).toBeInViewport()
+  await toggle.click()
+  expect(await theme()).toBe('dark')
+  await page.getByText('Explore demo').click()
+  await expect(page.getByRole('heading', { name: 'Machines' })).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await toggle.click()
+  expect(await theme()).toBe('light')
+  // The header still fits a phone with the switch in it.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 })
+})
 test('a prerendered page shows the current year after it hydrates', async ({ page }) => {
   // The dev server renders pages from scratch, so serve the built home page and its bundles, as the
   // Worker does. `npm run build` runs before this in CI.

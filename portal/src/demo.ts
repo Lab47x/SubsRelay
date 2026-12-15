@@ -180,7 +180,7 @@ export async function demo(path: string, body: Input = {}) {
       platform: 'darwin/arm64',
       lastSeen: later(0),
       linkedAt: later(0),
-      online: true,
+      online: false, // until SubsRelay starts there and checks in
       cloud: false,
     })
   }

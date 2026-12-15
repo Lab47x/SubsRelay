@@ -21,7 +21,7 @@ func laterScript(pid int, files, dirs []string) string {
 	list := func(ps []string) string {
 		q := make([]string, len(ps))
 		for i, p := range ps {
-			q[i] = "'" + strings.ReplaceAll(p, "'", "''") + "'"
+			q[i] = "'" + psQuote.Replace(p) + "'"
 		}
 		return "@(" + strings.Join(q, ",") + ")"
 	}
@@ -37,6 +37,14 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 `, pid, list(files), list(dirs))
 }
+
+// psQuote escapes text for a single-quoted PowerShell string. PowerShell
+// takes five characters as a single quote, not only ', so that a name such
+// as O’Brien can't end the string; each is doubled, which leaves one. This
+// works in every language mode, unlike decoding the paths with .NET calls,
+// which Constrained Language Mode refuses.
+var psQuote = strings.NewReplacer(
+	"'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201A", "\u201A\u201A", "\u201B", "\u201B\u201B")
 
 // encodedCommand is script as powershell -EncodedCommand takes it: base64 of
 // UTF-16LE, which needs no quoting on a command line.

@@ -294,7 +294,20 @@ func TestLaterScript(t *testing.T) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "-Recurse") {
+	// PowerShell takes ' ‘ ’ ‚ ‛ all as single quotes: each is doubled, so no
+	// path can end its string and add a command.
+	for _, q := range []string{"'", "\u2018", "\u2019", "\u201A", "\u201B"} {
+		p := `C:\Users\a` + q + `b'; Remove-Item -Recurse C:\ #`
+		s := laterScript(1, []string{p}, nil)
+		want := "@('" + `C:\Users\a` + q + q + `b''; Remove-Item -Recurse C:\ #` + "')"
+		if !strings.Contains(s, want) {
+			t.Fatalf("quote %q: script lacks %s:\n%s", q, want, s)
+		}
+		if got := psUnquote(t, s, "$files = "); got != p {
+			t.Fatalf("quote %q: PowerShell would read %q, want %q", q, got, p)
+		}
+	}
+	if strings.Contains(laterScript(1, nil, nil), "-Recurse") {
 		t.Fatal("the helper must not delete folders with what they hold")
 	}
 	b, err := base64.StdEncoding.DecodeString(encodedCommand("é;"))
@@ -305,4 +318,34 @@ func TestLaterScript(t *testing.T) {
 	if string(utf16.Decode(u)) != "é;" {
 		t.Fatalf("decoded %q", string(utf16.Decode(u)))
 	}
+}
+
+// psUnquote reads the first single-quoted string after prefix in script as
+// PowerShell's tokenizer does: any of its five single quotes ends the
+// string, unless another follows, which stands for one.
+func psUnquote(t *testing.T, script, prefix string) string {
+	t.Helper()
+	isQuote := func(r rune) bool { return strings.ContainsRune("'\u2018\u2019\u201A\u201B", r) }
+	i := strings.Index(script, prefix)
+	if i < 0 {
+		t.Fatalf("no %q in script", prefix)
+	}
+	rs := []rune(script[i+len(prefix):])
+	for len(rs) > 0 && !isQuote(rs[0]) {
+		rs = rs[1:]
+	}
+	var out []rune
+	for j := 1; j < len(rs); j++ {
+		if isQuote(rs[j]) {
+			if j+1 < len(rs) && isQuote(rs[j+1]) {
+				j++
+				out = append(out, rs[j])
+				continue
+			}
+			return string(out)
+		}
+		out = append(out, rs[j])
+	}
+	t.Fatal("unterminated string")
+	return ""
 }

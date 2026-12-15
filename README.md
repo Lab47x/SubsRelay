@@ -21,7 +21,7 @@ SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts ask `https://subsrelay.com/download/latest` for the latest release, download its archive and check it against that release's `checksums.txt`, so they work once a `v*` tag has been released (see [Releases](#releases)). `AGID_VERSION=v1.2.3` installs a given release. A build from source does not need a SubsRelay account; release builds do.
 
-**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). For Claude Code installed with `npm install -g @anthropic-ai/claude-code` and Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `claude.exe` or `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 

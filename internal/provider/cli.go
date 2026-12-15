@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -244,8 +245,9 @@ func firstLine(s string) string {
 
 // FindBinary looks on PATH and in each installer's default folder. On
 // Windows it returns only native .exe files: npm's .cmd and .bat launchers run
-// through cmd.exe, which AgenticID refuses (see CheckLauncher). For Codex
-// installed with npm it finds the native codex.exe inside the package.
+// through cmd.exe, which AgenticID refuses (see CheckLauncher). For Claude
+// Code and Codex installed with npm it finds the native .exe inside the
+// package.
 func FindBinary(name string) string {
 	if p, err := exec.LookPath(name); err == nil && CheckLauncher(p, runtime.GOOS) == nil {
 		return p
@@ -272,14 +274,55 @@ func FindBinary(name string) string {
 			return p
 		}
 	}
-	if runtime.GOOS == "windows" && name == "codex" {
+	if native := npmNative[name]; runtime.GOOS == "windows" && native != nil {
 		for _, d := range append(pathDirs(), filepath.Join(os.Getenv("APPDATA"), "npm")) {
-			if p := npmNativeCodex(d, runtime.GOARCH); p != "" {
+			if p := native(d, runtime.GOARCH); p != "" {
 				return p
 			}
 		}
 	}
 	return ""
+}
+
+// npmNative finds, for a CLI installed with npm on Windows, the native program
+// inside the package, given the folder that holds npm's launcher.
+var npmNative = map[string]func(npmDir, goarch string) string{"codex": npmNativeCodex, "claude": npmNativeClaude}
+
+// npmNativeClaude finds the native claude.exe that a global `npm install -g
+// @anthropic-ai/claude-code` puts under npmDir (the folder holding the
+// claude.cmd shim). The package's postinstall copies it from the platform
+// package over bin/claude.exe; where install scripts did not run, that file
+// is a text placeholder, so it counts only as a Windows program, and the
+// platform package's own copy is used.
+func npmNativeClaude(npmDir, goarch string) string {
+	pkg := "claude-code-win32-x64"
+	if goarch == "arm64" {
+		pkg = "claude-code-win32-arm64"
+	}
+	modules := filepath.Join(npmDir, "node_modules", "@anthropic-ai")
+	for _, p := range []string{
+		filepath.Join(modules, "claude-code", "bin", "claude.exe"),
+		filepath.Join(modules, pkg, "claude.exe"),
+		filepath.Join(modules, "claude-code", "node_modules", "@anthropic-ai", pkg, "claude.exe"),
+	} {
+		if isWindowsProgram(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// isWindowsProgram reports whether p is a file that starts like a Windows
+// program (the "MZ" of a PE file).
+func isWindowsProgram(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var head [2]byte
+	_, err = io.ReadFull(f, head[:])
+	return err == nil && string(head[:]) == "MZ"
 }
 
 // npmNativeCodex finds the native codex.exe that a global `npm install -g

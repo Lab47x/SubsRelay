@@ -23,7 +23,6 @@ import {
   hasCloud,
   cloudOpen,
   platformName,
-  otpauthUri,
   type Account,
   type Machine,
   type State,
@@ -32,7 +31,7 @@ import {
 import { request, preview } from './client'
 import { destination, Entry, Finish, Gate, Otp, Recover, submit, useAction } from './Access'
 import { Admin } from './Admin'
-import { QrCode } from './Qr'
+import { QrCode, otpauthUri } from './Qr'
 import './portal.css'
 
 const routes = [

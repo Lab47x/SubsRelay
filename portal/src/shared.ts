@@ -103,13 +103,6 @@ export type AdminOverview = {
   users: AdminUser[]
   waitlist: { email: string; joined: string }[]
 }
-// The address an authenticator app reads from the setup QR code (Google's Key Uri Format, the same
-// one Better Auth's createOTP().url() builds). The portal checks SHA-1 codes of six digits that
-// change every 30 seconds, which is what apps assume, so the URI says only digits and period.
-export function otpauthUri(secret: string, account: string) {
-  const query = new URLSearchParams({ secret, issuer: 'SubsRelay', digits: '6', period: '30' })
-  return `otpauth://totp/SubsRelay:${encodeURIComponent(account)}?${query}`
-}
 export type Provider = 'google' | 'github'
 export type State =
   // providers: the social sign-ins the portal has credentials for; only those get a button.

@@ -9,8 +9,8 @@ import { subscriptionPlan, webhook } from '../server/billing'
 import { deliver, template, waitlistMail, welcomeMail } from '../server/mail'
 import { cloudDomain, type Env } from '../server/core'
 import { socialProviders } from '../server/auth'
-import { nameError, otpauthUri, suffix } from '../src/shared'
-import { qrPath } from '../src/Qr'
+import { nameError, suffix } from '../src/shared'
+import { otpauthUri, qrPath } from '../src/Qr'
 import { encode } from 'uqr'
 
 const env = {

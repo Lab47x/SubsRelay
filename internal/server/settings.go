@@ -41,12 +41,18 @@ func (s *Server) saveConfig(change func(*config.Config)) error {
 	return c.Save()
 }
 
-func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
+// localOnly reports whether the server listens on this computer only, so that
+// only programs on it can reach the dashboard.
+func (s *Server) localOnly() bool {
 	host, _, _ := net.SplitHostPort(s.Cfg.Listen)
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"workspace":      s.Policy.Workspace(),
 		"listen":         s.Cfg.Listen,
-		"local":          host == "127.0.0.1" || host == "localhost" || host == "::1",
+		"local":          s.localOnly(),
 		"config_file":    config.Path("config.toml"),
 		"password_set":   s.passwordHash() != "",
 		"start_at_login": s.startAtLogin(),
@@ -93,7 +99,16 @@ func (s *Server) apiSetStartAtLogin(w http.ResponseWriter, r *http.Request) {
 // apiSetWorkspace changes the working folder. Runs that start afterwards use
 // it; sessions started in the old one can no longer continue, unless a key's
 // profile names that folder.
+//
+// Only a dashboard that this computer alone can reach may change it: on a LAN
+// address, a guessed or leaked dashboard password would otherwise let runs
+// write to any of the user's folders. There it is changed in config.toml.
 func (s *Server) apiSetWorkspace(w http.ResponseWriter, r *http.Request) {
+	if !s.localOnly() {
+		writeJSON(w, 403, map[string]any{"error": "SubsRelay can be reached from other computers, so change the working folder in " +
+			config.Path("config.toml") + " on this computer, then restart SubsRelay"})
+		return
+	}
 	var body struct {
 		Workspace string `json:"workspace"`
 	}

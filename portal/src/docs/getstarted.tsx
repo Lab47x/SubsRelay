@@ -285,15 +285,15 @@ export function Quickstart() {
         <Step title="Finish in the dashboard" id="dashboard">
           <p>
             The dashboard opens on <strong>Get started</strong>. Do its steps in any order. It opens there
-            until all of them are done.
+            while this computer isn’t linked, has no API key, or has no agent ready.
           </p>
           <Shot
             name="dashboard-get-started"
-            alt="The dashboard's Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal with an Open the SubsRelay portal button, and a Create a key button"
+            alt="The dashboard's Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal with an Open the SubsRelay portal button, a Create a key button, and guides to connect your first app"
             width={1440}
-            height={820}
+            height={965}
             address="127.0.0.1:8787/dashboard/#start"
-            caption="Get started: test your agents, link this computer and create your first key."
+            caption="Get started: test your agents, link this computer, create your first key and connect an app."
           />
           <ul>
             <li>
@@ -307,6 +307,10 @@ export function Quickstart() {
             </li>
             <li>
               <strong>Create an API key</strong> for the first app that will call SubsRelay.
+            </li>
+            <li>
+              <strong>Connect your first app</strong> shows the base URL and links to a guide for each
+              popular app and library. It’s done once an app has used one of your keys.
             </li>
           </ul>
           <Callout kind="warning" title="Copy the key now">
@@ -438,6 +442,11 @@ export function Install() {
         <a href="/quickstart#dashboard">quickstart</a>.
       </p>
       <p>
+        On a computer with no browser, such as a server you reach over SSH, setup instead offers to link the
+        computer and create your first key right in the terminal, or to finish in the dashboard through an SSH
+        tunnel, and prints the command for the tunnel.
+      </p>
+      <p>
         If SubsRelay can’t start in the background, setup offers to run it in the terminal window instead.
         Afterwards, <code>agid</code> opens a small menu, and <code>agid setup</code> runs setup again.
       </p>
@@ -501,6 +510,64 @@ export function Install() {
           </p>
         </Callout>
       )}
+      <H2 id="update">Update</H2>
+      <p>
+        SubsRelay looks for a new release a minute after it starts and then once a day. It never installs one
+        by itself. When one is out, the <a href="/dashboard">dashboard</a> shows a notice at the top, the{' '}
+        <code>agid</code> menu offers to update, and <code>agid doctor</code> says so.
+      </p>
+      <p>
+        Choose <strong>Update now</strong> in the dashboard’s notice. SubsRelay downloads the release, checks
+        it against the release’s checksums, restarts with it and reloads the page, which takes a few seconds.
+        Your keys, settings and sign-ins stay as they are. Or update from a terminal:
+      </p>
+      <Terminal
+        lines={[
+          { cmd: 'agid update' },
+          { out: 'Updating SubsRelay 1.1.0 to 1.1.1…' },
+          { out: '✓ Installed SubsRelay 1.1.1 at /Users/sam/.local/bin/agid' },
+          { out: '✓ Restarted SubsRelay in the background with the new version.' },
+        ]}
+      />
+      <p>
+        Running the install command again does the same. To install a particular release, use{' '}
+        <code>agid update --version v1.2.3</code>. If SubsRelay runs in a terminal (<code>agid serve</code>),
+        the update is installed and the running copy keeps the old version until you start it again.
+        {dockerImage && (
+          <>
+            {' '}
+            In Docker, pull the new image: <code>docker compose pull && docker compose up -d</code>.
+          </>
+        )}
+      </p>
+      <H2 id="uninstall">Uninstall</H2>
+      <p>
+        Run <code>agid uninstall</code>, or choose <strong>Uninstall SubsRelay</strong> in the{' '}
+        <code>agid</code> menu or at the bottom of the dashboard’s Settings. Each asks what to remove, shows
+        what goes and what stays, and asks once more:
+      </p>
+      <ul>
+        <li>
+          <strong>Remove everything</strong> deletes the program, stops SubsRelay running in the background,
+          unlinks this computer from your account, and deletes the data folder (<code>~/.agenticid</code>)
+          with your settings, API keys, usage, the agents’ sign-ins for SubsRelay and its own copies of Claude
+          Code and Codex.
+        </li>
+        <li>
+          <strong>Remove the program only</strong> deletes the program and stops SubsRelay running in the
+          background, but keeps the data folder and the account link. Install SubsRelay again and it carries
+          on with the same keys and settings.
+        </li>
+      </ul>
+      <Terminal
+        lines={[{ cmd: 'agid uninstall --all' }, { cmd: 'agid uninstall --keep-data' }]}
+        title="Skip the first question"
+      />
+      <p>
+        Neither touches your own installs of Claude Code, Codex and other agents, or a working folder outside
+        the data folder. On Windows, the running <code>agid.exe</code> is deleted a moment after it exits. If
+        SubsRelay can’t reach your account, remove the computer in the <a href={portal()}>portal</a> too.
+      </p>
       <H2 id="next">Next steps</H2>
       <Cards>
         <Card href="/quickstart#request" title="Make your first request" icon={<Rocket />} />

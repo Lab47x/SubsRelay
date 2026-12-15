@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,11 +29,14 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/keys"
 	"github.com/lab47x/agenticid/internal/policy"
+	"github.com/lab47x/agenticid/internal/proc"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
 	"github.com/lab47x/agenticid/internal/store"
+	"github.com/lab47x/agenticid/internal/uninstall"
+	"github.com/lab47x/agenticid/internal/update"
 )
 
 var version = "dev"
@@ -62,7 +66,11 @@ Usage:
                                SubsRelay's own copies of Claude Code and Codex
   agid sessions [list | end <id>]
   agid logs [--limit 50] [--errors]
-  agid service install | uninstall | status
+  agid service install | uninstall | status | restart
+  agid update [--version vX.Y.Z]  Install the newest SubsRelay and restart it
+  agid uninstall [--all | --keep-data] [--yes]
+                               Remove SubsRelay: everything, or only the program
+                               (--keep-data keeps settings, keys and data)
   agid version
 
 Data folder: %s (set AGID_HOME to change)
@@ -84,9 +92,9 @@ func main() {
 		fs := flag.NewFlagSet("setup", flag.ExitOnError)
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
 		fs.Parse(args)
-		err = setup.Run(ctx, setup.Options{NonInteractive: *yes, ServiceInstall: serviceInstaller()})
-		if err == nil {
-			err = offerLink(ctx, !*yes)
+		err = setup.Run(ctx, setupOptions(ctx, *yes))
+		if err == nil && *yes {
+			err = linkHint()
 		}
 	case "login":
 		err = loginCmd(ctx, args)
@@ -116,6 +124,10 @@ func main() {
 		err = logsCmd(args)
 	case "service":
 		err = serviceCmd(args)
+	case "update":
+		err = updateCmd(ctx, args)
+	case "uninstall":
+		err = uninstallCmd(ctx, args)
 	case "version", "--version", "-v":
 		fmt.Println("agid", version)
 	case "help", "--help", "-h":
@@ -135,39 +147,108 @@ func main() {
 	}
 }
 
+// serviceStartup is starting at login for the dashboard: the background
+// service, switched on and off without starting or stopping this SubsRelay.
+type serviceStartup struct{}
+
+func (serviceStartup) StartsAtLogin() (bool, error)  { return service.StartsAtLogin() }
+func (serviceStartup) SetStartAtLogin(on bool) error { return service.SetStartAtLogin(on) }
+
 func serviceInstaller() func() error {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return nil // containers run `agid serve` as their main process
 	}
-	return service.Install
-}
-
-// home is `agid` with no arguments: setup on first run, then a small menu.
-func home(ctx context.Context) error {
-	if !config.Exists() {
-		if err := setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()}); err != nil {
+	return func() error {
+		if err := service.Install(); err != nil {
 			return err
 		}
-		return offerLink(ctx, true)
+		addShortcut()
+		return nil
+	}
+}
+
+// addShortcut adds the "SubsRelay dashboard" shortcut to the Start menu or
+// the desktop's app list, where there is a desktop to show it. Not fatal.
+func addShortcut() {
+	cfg, err := config.Load()
+	if err != nil || setup.Headless() {
+		return
+	}
+	if p, err := service.AddShortcut(strings.TrimSuffix(cfg.BaseURL(), "/v1") + "/dashboard/"); err != nil {
+		fmt.Fprintln(os.Stderr, "note: couldn't add the dashboard shortcut:", err)
+	} else if p != "" {
+		fmt.Println("Added a \"SubsRelay dashboard\" shortcut to your", map[bool]string{true: "Start menu.", false: "apps."}[runtime.GOOS == "windows"])
+	}
+}
+
+// setupOptions are setup's ways to start SubsRelay and open the dashboard,
+// where the rest of setup happens.
+func setupOptions(ctx context.Context, yes bool) setup.Options {
+	return setup.Options{NonInteractive: yes, ServiceInstall: serviceInstaller(), OpenDashboard: dashboardLink,
+		FinishHere: func() error {
+			if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
+				if err := linkCmd(ctx, nil); err != nil {
+					return err
+				}
+				fmt.Println()
+			}
+			return interactiveKey()
+		},
+		ServeHere: func() error {
+			// The dashboard link works once the server answers.
+			go func() {
+				if cfg, err := config.Load(); err == nil && setup.WaitReady(ctx, cfg, 30*time.Second) {
+					fmt.Println()
+					_ = dashboardLink()
+				}
+			}()
+			return serve(ctx, nil)
+		}}
+}
+
+// home is `agid` with no arguments: setup on first run, then a small menu
+// that says whether SubsRelay is running and starts it if not.
+func home(ctx context.Context) error {
+	if !config.Exists() {
+		return setup.Run(ctx, setupOptions(ctx, false))
 	}
 	for {
-		choice := ""
-		opts := []huh.Option[string]{huh.NewOption("Check status (doctor)", "doctor")}
-		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
-			opts = []huh.Option[string]{huh.NewOption("Link this machine to your SubsRelay account", "link"), opts[0]}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
 		}
-		err := huh.NewSelect[string]().Title("SubsRelay").Options(append(opts,
-			huh.NewOption("Open the dashboard", "dashboard"),
-			huh.NewOption("Create an API key", "key"),
-			huh.NewOption("List API keys", "keys"),
-			huh.NewOption("Change providers or settings", "setup"),
-			huh.NewOption("Start the server here", "serve"),
-			huh.NewOption("Quit", "quit"),
-		)...).Value(&choice).Run()
+		running := setup.Running(ctx, cfg)
+		status := "Not running. Start it so your programs can reach it."
+		if running {
+			status = "Running at " + setup.BaseURL(cfg)
+		}
+		unlinked := false
+		if acct, err := openAccount(); err == nil && acct.Enforced() && !acct.Status().Linked {
+			unlinked = true
+		}
+		newer := ""
+		if serviceInstaller() != nil { // in Docker, a new image updates it
+			newer = newerRelease(ctx, 3*time.Second)
+		}
+		if newer != "" {
+			status += "\nSubsRelay " + newer + " is out (you have " + version + ")."
+		}
+		choice := ""
+		err = huh.NewSelect[string]().Title("SubsRelay").Description(status).
+			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice).Run()
 		if err != nil {
 			return err
 		}
 		switch choice {
+		case "background":
+			if err = startBackground(ctx); err == nil {
+				err = dashboardLink()
+			}
+		case "update":
+			if err = updateCmd(ctx, nil); err == nil {
+				fmt.Println("Run `agid` again to use the new version.")
+				return nil
+			}
 		case "link":
 			err = linkCmd(ctx, nil)
 		case "doctor":
@@ -179,9 +260,14 @@ func home(ctx context.Context) error {
 		case "keys":
 			err = keysCmd([]string{"list"})
 		case "setup":
-			err = setup.Run(ctx, setup.Options{ServiceInstall: serviceInstaller()})
+			err = setup.Run(ctx, setupOptions(ctx, false))
 		case "serve":
 			return serve(ctx, nil)
+		case "uninstall":
+			var removed bool
+			if removed, err = runUninstall(ctx, nil); removed {
+				return err
+			}
 		case "quit":
 			return nil
 		}
@@ -190,6 +276,64 @@ func home(ctx context.Context) error {
 		}
 		fmt.Println()
 	}
+}
+
+// menuOptions are the menu's choices. While SubsRelay is not running, the
+// first ones start it, and the dashboard, which needs it, is left out; while
+// it runs, starting it again here would clash on its port, so that goes.
+// newer is a newer release's version, or "".
+func menuOptions(running, unlinked, canBackground bool, newer string) []huh.Option[string] {
+	var opts []huh.Option[string]
+	if running {
+		opts = append(opts, huh.NewOption("Open the dashboard", "dashboard"))
+	} else {
+		if canBackground {
+			opts = append(opts, huh.NewOption("Start SubsRelay in the background (and when you log in)", "background"))
+		}
+		opts = append(opts, huh.NewOption("Start SubsRelay in this window", "serve"))
+	}
+	if newer != "" {
+		opts = append(opts, huh.NewOption("Update SubsRelay to "+newer, "update"))
+	}
+	if unlinked {
+		opts = append(opts, huh.NewOption("Link this computer to your SubsRelay account", "link"))
+	}
+	opts = append(opts,
+		huh.NewOption("Create an API key", "key"),
+		huh.NewOption("List API keys", "keys"),
+		huh.NewOption("Change providers or settings", "setup"),
+		huh.NewOption("Check everything (doctor)", "doctor"),
+	)
+	if canBackground { // in Docker, the container is the install
+		opts = append(opts, huh.NewOption("Uninstall SubsRelay", "uninstall"))
+	}
+	return append(opts, huh.NewOption("Quit", "quit"))
+}
+
+// startBackground starts SubsRelay as the background service, set to start
+// at login, and waits until it answers.
+func startBackground(ctx context.Context) error {
+	install := serviceInstaller()
+	if install == nil {
+		return errors.New("SubsRelay can't run in the background here; run `agid serve`")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if setup.PortTakenByOther(ctx, cfg) {
+		return setup.ListenError(ctx, cfg, syscall.EADDRINUSE)
+	}
+	fmt.Println("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	old, up := setup.Instance(ctx, cfg)
+	if err := install(); err != nil {
+		return fmt.Errorf("SubsRelay couldn't start in the background: %w. Choose \"Start SubsRelay in this window\" instead", err)
+	}
+	if !setup.WaitRestarted(ctx, cfg, old, up, restartWait) {
+		return fmt.Errorf("SubsRelay hasn't answered at %s yet; see `agid service status`", setup.BaseURL(cfg))
+	}
+	fmt.Println("✓ SubsRelay is running at", setup.BaseURL(cfg))
+	return nil
 }
 
 func openStore() (*config.Config, *store.Store, []byte, error) {
@@ -211,13 +355,48 @@ func openStore() (*config.Config, *store.Store, []byte, error) {
 
 // ---- serve ----
 
+// serve runs the API server until it is stopped. When the dashboard's
+// Uninstall stopped it, the files go once the server has closed them.
 func serve(ctx context.Context, args []string) error {
+	var finish func()
+	err := serveUntil(ctx, args, &finish)
+	if finish != nil {
+		finish()
+	}
+	return err
+}
+
+// serveUntil runs the API server. The dashboard's Uninstall sets *finish,
+// for serve to run once everything here is closed.
+func serveUntil(ctx context.Context, args []string, finish *func()) (err error) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "", "address to listen on (default from config, 127.0.0.1:8787)")
 	insecure := fs.Bool("allow-insecure-remote", false, "allow a non-localhost address without TLS (for Docker, behind a host port bound to 127.0.0.1)")
 	jsonLogs := fs.Bool("json-logs", false, "log as JSON")
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
+	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
 	fs.Parse(args)
+	// Everything below stops with ctx, which the dashboard's Update now and
+	// Uninstall end too.
+	ctx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+	var logOut io.Writer = os.Stderr
+	if *background {
+		f, ferr := openServeLog()
+		if ferr != nil {
+			return ferr
+		}
+		defer f.Close()
+		// Nothing reads the console from here on: errors go to the log too.
+		defer func() {
+			if err != nil {
+				fmt.Fprintf(f, "time=%s level=ERROR msg=%q\n", time.Now().Format(time.RFC3339), "SubsRelay stopped: "+err.Error())
+			}
+		}()
+		logOut = f
+		proc.HideWindows()
+		_ = proc.Detach()
+	}
 	if *wait && !config.Exists() {
 		fmt.Fprintln(os.Stderr, "SubsRelay is not set up yet. Run: docker compose exec -it agenticid agid setup")
 		for !config.Exists() {
@@ -259,9 +438,9 @@ func serve(ctx context.Context, args []string) error {
 			"or pass --allow-insecure-remote when a firewall or Docker port binding keeps it private", cfg.Listen)
 	}
 
-	var handler slog.Handler = slog.NewTextHandler(os.Stderr, nil)
+	var handler slog.Handler = slog.NewTextHandler(logOut, nil)
 	if *jsonLogs {
-		handler = slog.NewJSONHandler(os.Stderr, nil)
+		handler = slog.NewJSONHandler(logOut, nil)
 	}
 	log := slog.New(handler)
 	for _, w := range pol.Warnings() {
@@ -270,6 +449,7 @@ func serve(ctx context.Context, args []string) error {
 	reg := provider.NewRegistry(cfg, sec)
 	go warnNotReady(ctx, log, reg)
 	go keepCLIsUpdated(ctx, log, cfg)
+	go watchForUpdates(ctx, log)
 	acct, err := openAccount()
 	if err != nil {
 		return err
@@ -278,18 +458,49 @@ func serve(ctx context.Context, args []string) error {
 		log.Warn(s.Problem)
 	}
 	go acct.Run(ctx, log, time.Minute)
+	var startup server.Startup
+	if serviceInstaller() != nil && os.Getenv("AGID_HEADLESS") == "" {
+		startup = serviceStartup{}
+	}
+	var uninst *server.Uninstall
+	if serviceInstaller() != nil { // in Docker, the container is the install
+		uninst = &server.Uninstall{
+			New: func() (*uninstall.Uninstaller, error) { return newUninstaller(acct) },
+			Finish: func(u *uninstall.Uninstaller, m uninstall.Mode) {
+				*finish = func() { finishUninstall(u, m) }
+				stopServing()
+			},
+		}
+	}
 	srv := server.New(server.Options{Config: cfg, Store: st, Secret: secret, Policy: pol,
-		Providers: reg, Log: log, Account: acct})
+		Providers: reg, Log: log, Account: acct, Startup: startup, Uninstall: uninst,
+		Release: server.Release{Version: version, Command: updateCommand(), Newer: func() string {
+			if !update.Release(version) {
+				return ""
+			}
+			return update.LoadCheck(config.Home()).Available(version)
+		}, Update: dashboardUpdate(cfg, *background, stopServing)}})
 	srv.StartMaintenance(ctx)
 
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 15 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil && *background && setup.AddrInUse(err) {
+		// Started by a restart of the background SubsRelay: the one it
+		// replaces may still be stopping (on Windows, for a few seconds
+		// after `schtasks /End`), so wait for the port instead of quitting.
+		log.Info("waiting for the previous SubsRelay to stop", "addr", cfg.Listen)
+		ln, err = setup.ListenWait(ctx, cfg.Listen, 30*time.Second)
+	}
+	if err != nil {
+		return setup.ListenError(ctx, cfg, err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		if cfg.TLSCert != "" {
-			errCh <- hs.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			errCh <- hs.ServeTLS(ln, cfg.TLSCert, cfg.TLSKey)
 		} else {
-			errCh <- hs.ListenAndServe()
+			errCh <- hs.Serve(ln)
 		}
 	}()
 	log.Info("SubsRelay listening", "addr", cfg.Listen, "providers", strings.Join(cfg.EnabledProviders(), ","),
@@ -341,6 +552,17 @@ func doctor(ctx context.Context) error {
 	}
 	ok, bad := "✓", "✗"
 	fmt.Println("SubsRelay", version, "· data folder", config.Home())
+	if update.Release(version) {
+		c, err := update.Refresh(ctx, &http.Client{Timeout: 10 * time.Second}, update.Base(), config.Home())
+		switch v := c.Available(version); {
+		case v != "":
+			fmt.Printf("  ↑ SubsRelay %s is out: run `%s`\n", v, updateCommand())
+		case err != nil:
+			fmt.Println("  " + bad + " couldn't check for a newer SubsRelay: " + err.Error())
+		default:
+			fmt.Println("  " + ok + " the newest release")
+		}
+	}
 	labels := map[string]string{provider.NameClaude: "Claude Code", provider.NameCodex: "Codex", provider.NameAntigravity: "Antigravity",
 		provider.NameOpenRouter: "OpenRouter", provider.NameChatGPT: "ChatGPT"}
 	reg := provider.NewRegistry(cfg, sec)
@@ -396,9 +618,8 @@ func doctor(ctx context.Context) error {
 	if len(cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is enabled")
 	}
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/healthz")
-	if err == nil {
-		resp.Body.Close()
+	// Asked as the menu asks, so a TLS listener with its own certificate counts.
+	if setup.Running(ctx, cfg) {
 		fmt.Println("  " + ok + " server is running")
 	} else {
 		fmt.Println("  " + bad + " server is not running: start it with `agid serve` or `agid service install`")
@@ -579,7 +800,16 @@ func dashboardLink() error {
 	url := strings.TrimSuffix(setup.BaseURL(cfg), "/v1") + "/dashboard/login?token=" + tok
 	fmt.Println("Open this link within 10 minutes to sign in to the dashboard (it works once):")
 	fmt.Println("  " + url)
-	setup.OpenBrowser(url)
+	if setup.OpenBrowser(url) {
+		return nil
+	}
+	if tunnel := setup.SSHTunnel(cfg.Listen); tunnel != "" {
+		fmt.Println()
+		fmt.Println("You're connected over SSH, so open it from your own computer through a tunnel. There, in a new")
+		fmt.Println("terminal, run this and leave it open, then open the link above in your browser:")
+		fmt.Println("  " + tunnel)
+		fmt.Println("(If SubsRelay also runs on your own computer, stop it there first: both use the same port.)")
+	}
 	return nil
 }
 
@@ -803,23 +1033,55 @@ func truncate(s string, n int) string {
 
 func serviceCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agid service install | uninstall | status")
+		return errors.New("usage: agid service install | uninstall | status | restart [--if-running]")
 	}
 	switch args[0] {
 	case "install":
-		if err := service.Install(); err != nil {
+		install := serviceInstaller()
+		if install == nil {
+			return errors.New("in a container SubsRelay runs as the container's main process (`agid serve`), not as a background service")
+		}
+		cfg, err := config.Load()
+		if err != nil {
 			return err
 		}
-		fmt.Println("SubsRelay will now run in the background and start when you log in.")
+		ctx := context.Background()
+		old, up := setup.Instance(ctx, cfg)
+		if err := install(); err != nil {
+			return err
+		}
+		if !setup.WaitRestarted(ctx, cfg, old, up, restartWait) {
+			return fmt.Errorf("SubsRelay hasn't answered at %s since it was started in the background; see `agid service status`", setup.BaseURL(cfg))
+		}
+		fmt.Println("SubsRelay now runs in the background and starts when you log in.")
 	case "uninstall":
 		if err := service.Uninstall(); err != nil {
 			return err
 		}
+		_ = service.RemoveShortcut()
 		fmt.Println("Background service removed.")
 	case "status":
 		out, err := service.Status()
 		fmt.Println(out)
 		return err
+	case "restart":
+		// --if-running: the installers' "after an update" restart, which leaves a stopped SubsRelay stopped.
+		if len(args) > 1 && args[1] == "--if-running" {
+			return restartRunning(context.Background())
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return err
+		}
+		restarted, err := restartAndWait(context.Background(), cfg)
+		if err != nil {
+			return err
+		}
+		if !restarted {
+			fmt.Println("SubsRelay isn't set up to run in the background. Start it with `agid service install`.")
+			return nil
+		}
+		fmt.Println("Restarted SubsRelay in the background.")
 	default:
 		return fmt.Errorf("unknown service command %q", args[0])
 	}

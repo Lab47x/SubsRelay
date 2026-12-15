@@ -14,7 +14,7 @@
 <div id="login" class="login hidden">
   <form id="login-form" class="card login-card">
     <h1 class="brand"><img src="brand/mark.svg" alt="" width="28" height="28">SubsRelay</h1>
-    <p class="muted" id="login-hint">Enter the dashboard password you set during setup.</p>
+    <p class="muted" id="login-hint">Enter your dashboard password.</p>
     <input type="password" id="password" placeholder="Password" autocomplete="current-password">
     <button type="submit">Sign in</button>
     <p class="error" id="login-error"></p>
@@ -22,20 +22,41 @@
   </form>
 </div>
 
+<div id="gone" class="login hidden">
+  <div class="card login-card gone-card" role="status">
+    <h1 class="brand"><img src="brand/mark.svg" alt="" width="28" height="28">SubsRelay</h1>
+    <p><strong>SubsRelay is uninstalled.</strong></p>
+    <ul id="gone-steps" class="un-steps"></ul>
+    <p class="muted" id="gone-text"></p>
+    <p class="muted small">You can close this tab.</p>
+  </div>
+</div>
+
 <div id="app" class="app hidden">
   <nav class="sidebar">
     <div class="brand"><img src="brand/mark.svg" alt="" width="22" height="22">SubsRelay</div>
-    <div class="brand-sub">Local dashboard</div>
+    <div class="brand-sub">Local dashboard<span id="version"></span></div>
+    <a href="#start" data-page="start">Get started</a>
     <a href="#overview" data-page="overview">Overview</a>
     <a href="#usage" data-page="usage">Usage</a>
     <a href="#logs" data-page="logs">Logs</a>
     <a href="#keys" data-page="keys">API keys</a>
     <a href="#providers" data-page="providers">Providers</a>
+    <a href="#settings" data-page="settings">Settings</a>
     <div class="spacer"></div>
     <button id="theme" class="link" type="button">Dark theme</button>
     <button id="logout" class="link">Sign out</button>
   </nav>
   <main>
+    <div id="update" class="card notice update hidden" role="status">
+      <div class="card-head"><h3 id="update-title"></h3><button id="update-later" class="link" type="button">Not now</button></div>
+      <p id="update-how" class="muted">To update, run this in a terminal on this computer. SubsRelay restarts with the new version, and your keys and settings stay as they are.</p>
+      <div id="update-now-row" class="update-now hidden">
+        <button id="update-now" class="primary" type="button">Update now</button>
+        <span id="update-state" class="muted small" aria-live="polite"></span>
+      </div>
+      <pre id="update-command"></pre>
+    </div>
     <header class="topbar">
       <h2 id="page-title">Overview</h2>
       <div class="range" id="range">
@@ -45,6 +66,46 @@
         <button data-days="90">90 days</button>
       </div>
     </header>
+
+    <section id="page-start" class="page hidden">
+      <p class="muted intro">Finish setting up SubsRelay on this computer, in any order.</p>
+      <div class="card step">
+        <div class="card-head"><h3>Your agents</h3><span id="agents-state" class="pill"></span></div>
+        <div id="agents-list" class="step-list"></div>
+        <p class="muted small">Add or change agents with <code>agid setup</code> on this computer.</p>
+      </div>
+      <div id="step-link" class="card step hidden">
+        <div class="card-head"><h3>Link this computer to your account</h3><span id="link-state" class="pill"></span></div>
+        <p id="link-text" class="muted"></p>
+        <div id="link-pending" class="link-pending hidden">
+          <p>Open the portal, sign in (Free is fine), and check that it shows this code:</p>
+          <div class="link-code" id="link-code"></div>
+          <p><a id="link-url" class="button primary" target="_blank" rel="noopener">Open the SubsRelay portal</a></p>
+          <p class="muted small" id="link-wait"></p>
+        </div>
+        <p><button id="link-start" class="primary" type="button">Link this computer</button></p>
+        <p class="error" id="link-error"></p>
+      </div>
+      <div class="card step">
+        <div class="card-head"><h3>Create an API key</h3><span id="key-state" class="pill"></span></div>
+        <p class="muted">Each program that calls SubsRelay needs its own key. Point the program at <code id="base-url"></code> and give it the key.</p>
+        <p><button id="key-go" type="button">Create a key</button></p>
+      </div>
+      <div class="card step">
+        <div class="card-head"><h3>Connect your first app</h3><span id="app-state" class="pill"></span></div>
+        <p class="muted">Any app or library that works with OpenAI&rsquo;s API works with SubsRelay: give it the base URL <code id="app-url"></code>, its API key, and a model. Step-by-step guides:</p>
+        <div class="app-links">
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/n8n">n8n</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/openai-python">OpenAI Python</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/openai-node">OpenAI Node.js</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/langchain-python">LangChain</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/open-webui">Open WebUI</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations/continue">Continue</a>
+          <a class="button" target="_blank" rel="noopener" href="https://docs.subsrelay.com/integrations">All guides</a>
+        </div>
+        <p id="app-text" class="muted small"></p>
+      </div>
+    </section>
 
     <section id="page-overview" class="page">
       <div id="plan-notice" class="card notice hidden"></div>
@@ -84,7 +145,7 @@
 
     <section id="page-keys" class="page hidden">
       <form id="key-form" class="card inline-form">
-        <input id="key-name" placeholder="Name, e.g. n8n" required maxlength="64">
+        <input id="key-name" placeholder="Program name, such as my-app" required maxlength="64">
         <select id="key-profile"></select>
         <select id="key-expiry">
           <option value="0">Never expires</option><option value="30">30 days</option>
@@ -96,9 +157,21 @@
         </select>
         <button type="submit">Create key</button>
       </form>
-      <div id="new-key" class="card notice hidden">
-        <strong>Copy this key now.</strong> It will not be shown again.
-        <pre id="new-key-value"></pre>
+      <div id="new-key" class="card notice new-key hidden" role="status">
+        <div class="card-head"><h3>Copy this key now. It won&rsquo;t be shown again.</h3><button id="new-key-done" class="link" type="button">Done</button></div>
+        <div class="copy-row"><pre id="new-key-value"></pre><button type="button" data-copy="new-key-value">Copy</button></div>
+        <h4>Use it in your program</h4>
+        <dl class="use">
+          <dt>Base URL</dt><dd><div class="copy-row"><pre id="new-key-url"></pre><button type="button" data-copy="new-key-url">Copy</button></div></dd>
+          <dt>API key</dt><dd>the key above</dd>
+          <dt>Models</dt><dd id="new-key-models"></dd>
+        </dl>
+        <p class="muted small">Any program that works with OpenAI&rsquo;s API can use these. There are guides for n8n, the OpenAI SDKs, LangChain and more at <a href="https://docs.subsrelay.com/integrations" target="_blank" rel="noopener">docs.subsrelay.com/integrations</a>, and for programs in Docker at <a href="https://docs.subsrelay.com/network" target="_blank" rel="noopener">docs.subsrelay.com/network</a>.</p>
+        <details class="try">
+          <summary>Try it from a terminal</summary>
+          <div class="tabs" role="tablist"><button type="button" role="tab" data-shell="sh">macOS, Linux</button><button type="button" role="tab" data-shell="ps">Windows PowerShell</button></div>
+          <div class="copy-row top"><pre id="new-key-try"></pre><button type="button" data-copy="new-key-try">Copy</button></div>
+        </details>
       </div>
       <div class="card"><table id="keys-table"></table></div>
     </section>
@@ -106,6 +179,61 @@
     <section id="page-providers" class="page hidden">
       <div id="providers-grid" class="provider-grid"></div>
       <div class="card"><div class="card-head"><h3>Models exposed</h3></div><table id="models"></table></div>
+    </section>
+
+    <section id="page-settings" class="page hidden">
+      <form id="ws-form" class="card step">
+        <div class="card-head"><h3>Working folder</h3></div>
+        <p class="muted">The agents run in this folder, unless a key&rsquo;s profile names other folders. Sessions started in the old folder can&rsquo;t be continued after a change.</p>
+        <div class="field-row">
+          <input id="ws-input" aria-label="Working folder" autocomplete="off" spellcheck="false" required>
+          <button type="submit" id="ws-save">Save</button>
+        </div>
+        <p class="muted small hidden" id="ws-remote">SubsRelay can be reached from other computers, so the working folder is changed only on this computer: set <code>workspace</code> in <code id="ws-config"></code>, then restart SubsRelay.</p>
+        <p class="small" id="ws-result" role="status"></p>
+      </form>
+      <div id="login-start" class="card step hidden">
+        <div class="card-head"><h3>Start at login</h3><span id="login-start-state" class="pill"></span></div>
+        <p class="muted" id="login-start-text"></p>
+        <p><button type="button" id="login-start-toggle"></button></p>
+        <p class="small" id="login-start-result" role="status"></p>
+      </div>
+      <div class="card step">
+        <div class="card-head"><h3>Who can reach the API</h3></div>
+        <p id="reach-text"></p>
+        <p class="muted small">To serve a Docker network or your LAN, set <code>listen</code>, <code>tls_cert</code> and <code>tls_key</code> in <code id="config-file"></code>, then restart SubsRelay.</p>
+      </div>
+      <form id="pw-form" class="card step">
+        <div class="card-head"><h3>Dashboard password</h3><span id="pw-state" class="pill"></span></div>
+        <p class="muted" id="pw-text"></p>
+        <input type="text" autocomplete="username" value="SubsRelay dashboard" hidden>
+        <label class="field" id="pw-current-row">Current password
+          <input type="password" id="pw-current" autocomplete="current-password"></label>
+        <label class="field">New password
+          <input type="password" id="pw-new" autocomplete="new-password" minlength="8" maxlength="72" required></label>
+        <p class="muted small">8 to 72 characters. Saving signs out the dashboard everywhere else.</p>
+        <p class="field-row"><button type="submit" class="primary" id="pw-save">Save password</button>
+          <button type="button" id="pw-remove" class="hidden">Remove password</button></p>
+        <p class="small" id="pw-result" role="status"></p>
+      </form>
+      <div id="uninstall" class="card step uninstall hidden">
+        <div class="card-head"><h3>Uninstall SubsRelay</h3></div>
+        <p class="muted">Remove SubsRelay from this computer. Your programs that use it stop working.</p>
+        <div class="choices" role="radiogroup" aria-label="What to remove">
+          <label class="choice"><input type="radio" name="un-mode" value="everything">
+            <span><strong>Remove everything</strong><span class="muted small">The program and all its files: settings, API keys, usage, sign-ins. This computer leaves your SubsRelay account.</span></span></label>
+          <label class="choice"><input type="radio" name="un-mode" value="program">
+            <span><strong>Remove the program only</strong><span class="muted small">Keep your settings, API keys, sign-ins and usage in their folder, so installing SubsRelay again carries on from there.</span></span></label>
+        </div>
+        <div id="un-plan" class="un-plan hidden">
+          <h4>This removes</h4><ul id="un-removes"></ul>
+          <h4>It keeps</h4><ul id="un-keeps"></ul>
+        </div>
+        <p class="muted small hidden" id="un-remote">This dashboard can be reached from other devices, so SubsRelay is uninstalled only on this computer itself: run <code>agid uninstall</code> there.</p>
+        <p><button type="button" class="danger" id="un-go" disabled>Uninstall</button></p>
+        <ul class="un-steps hidden" id="un-steps"></ul>
+        <p class="small" id="un-result" role="status"></p>
+      </div>
     </section>
   </main>
 </div>

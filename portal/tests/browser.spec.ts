@@ -408,6 +408,9 @@ test('approval, Cloud move and MFA challenge', async ({ page }) => {
   await page.getByText('Simulate a device request').click()
   await page.getByRole('button', { name: 'Link this machine' }).click()
   await page.getByText('View machines').click()
+  // Linking is not a check-in: the new machine waits for SubsRelay to start there.
+  await expect(page.getByText('Waiting for SubsRelay to start')).toHaveCount(1)
+  await expect(page.getByText(/Shows Online once SubsRelay runs there/)).toBeVisible()
   // The machine just linked cannot take the Cloud address for an hour.
   await expect(page.getByText(/Cloud can move here after/)).toHaveCount(1)
   await page.getByText('Move Cloud here').first().click()

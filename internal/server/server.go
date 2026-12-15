@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lab47x/agenticid/internal/account"
@@ -41,6 +42,14 @@ type Server struct {
 	Log       *slog.Logger
 	// Account refuses Runs while the Machine is not linked; nil requires no Account.
 	Account *account.Account
+	// Startup turns starting SubsRelay at login on and off; nil when this
+	// system has no such setting, as in Docker.
+	Startup Startup
+	// Release is the running version and the update notice.
+	Release Release
+	// Uninstall removes SubsRelay from the dashboard; nil where it can't,
+	// as in Docker.
+	Uninstall *Uninstall
 
 	sessions *sessions
 	limits   *limits.Limiter
@@ -48,6 +57,17 @@ type Server struct {
 
 	logins     *loginLimiter // dashboard password attempts
 	loginDelay time.Duration // pause after a wrong password
+	linking    linking       // the dashboard's link to the Account, while it waits for approval
+	settings   settingsLock  // the settings the dashboard changes while the server runs
+
+	// instance tells this process apart from the SubsRelay it replaces in a
+	// restart: /healthz reports it, so a restart can wait for the new one.
+	instance string
+	// updating is set while the dashboard's Update now runs, and for good
+	// once it has restarted SubsRelay.
+	updating atomic.Bool
+	// uninstalling is set once the dashboard's Uninstall has begun.
+	uninstalling atomic.Bool
 }
 
 // Options are what a server is built from.
@@ -59,14 +79,24 @@ type Options struct {
 	Providers *provider.Registry // the providers and their model ids
 	Log       *slog.Logger
 	Account   *account.Account // the Machine's link to its Account; nil for none
+	Startup   Startup          // starting at login; nil where it can't be set
+	Release   Release          // the running version and how to update it
+	Uninstall *Uninstall       // removing SubsRelay from the dashboard; nil where it can't
+}
+
+// Startup turns starting SubsRelay in the background at login on and off.
+// Neither starts nor stops the SubsRelay that is running.
+type Startup interface {
+	StartsAtLogin() (bool, error)
+	SetStartAtLogin(on bool) error
 }
 
 // New builds a server.
 func New(o Options) *Server {
 	return &Server{Cfg: o.Config, Store: o.Store, Keys: keys.NewKeyring(o.Store, o.Secret, o.Config), Policy: o.Policy, Providers: o.Providers, Log: o.Log,
-		Account:  o.Account,
+		Account: o.Account, Startup: o.Startup, Release: o.Release, Uninstall: o.Uninstall,
 		sessions: newSessions(o.Store, o.Policy), limits: limits.New(o.Store.RunStarts), toolRuns: newPausedRuns(),
-		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond}
+		logins: newLoginLimiter(), loginDelay: 700 * time.Millisecond, instance: keys.RandomToken(12)}
 }
 
 // Handler returns the HTTP routes for requests that reach the Machine
@@ -75,7 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"status":"ok"}`)
+		io.WriteString(w, `{"status":"ok","instance":"`+s.instance+`"}`)
 	})
 	s.mountAPI(mux, keys.Direct)
 	if s.Cfg.Dashboard.Enabled {

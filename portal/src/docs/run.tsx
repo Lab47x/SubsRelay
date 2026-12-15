@@ -25,7 +25,9 @@ export function Dashboard() {
       />
       <p>
         If you set a dashboard password in <a href="#settings">Settings</a>, you can also go to{' '}
-        <code>http://127.0.0.1:8787/dashboard/</code> and sign in with it. A sign-in lasts 12 hours.
+        <code>http://127.0.0.1:8787/dashboard/</code> and sign in with it. When only this computer can reach
+        the dashboard, a sign-in lasts 30 days and is renewed as you use it. When other devices can reach it,
+        or it’s behind a proxy, a sign-in lasts 12 hours.
       </p>
       <Callout kind="note" title="Too many wrong passwords">
         <p>
@@ -40,9 +42,9 @@ export function Dashboard() {
           {
             tab: 'Get started',
             name: 'dashboard-get-started',
-            alt: 'The dashboard Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal, and a Create a key button',
+            alt: 'The dashboard Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal, a Create a key button, and guides to connect your first app',
             width: 1440,
-            height: 820,
+            height: 965,
             address: '127.0.0.1:8787/dashboard/#start',
             caption: 'Get started, while this computer waits to be linked.',
           },
@@ -86,11 +88,11 @@ export function Dashboard() {
           {
             tab: 'Settings',
             name: 'dashboard-settings',
-            alt: 'The dashboard Settings page: the working folder with a Save button, Start at login turned on, who can reach the API, and a form to set a dashboard password',
+            alt: 'The dashboard Settings page: the working folder with a Save button, Start at login turned on, who can reach the API, a form to set a dashboard password, and Uninstall SubsRelay',
             width: 1440,
-            height: 820,
+            height: 1108,
             address: '127.0.0.1:8787/dashboard/#settings',
-            caption: 'Settings: the working folder, starting at login and the dashboard password.',
+            caption: 'Settings: the working folder, starting at login, the dashboard password and uninstalling.',
           },
         ]}
       />
@@ -107,8 +109,9 @@ export function Dashboard() {
               <strong>Get started</strong>
             </td>
             <td>
-              What’s left to set up: a test prompt for each agent, linking this computer to your account, and
-              your first API key. The dashboard opens here until all three are done.
+              What’s left to set up: a test prompt for each agent, linking this computer to your account, your
+              first API key, and connecting your first app. The dashboard opens here while this computer isn’t
+              linked, has no API key, or has no agent ready.
             </td>
           </tr>
           <tr>
@@ -154,12 +157,16 @@ export function Dashboard() {
               <strong>Settings</strong>
             </td>
             <td>
-              The working folder, starting at login, and a dashboard password. Also shows who can reach the
-              API.
+              The working folder, starting at login, a dashboard password, and uninstalling SubsRelay. Also
+              shows who can reach the API.
             </td>
           </tr>
         </tbody>
       </table>
+      <p>
+        When a newer SubsRelay is out, a notice at the top of every page offers <strong>Update now</strong>.
+        See <a href="/install#update">Update</a>.
+      </p>
       <p>
         <strong>Estimated cost</strong> is what the same tokens would cost on each provider’s pay-as-you-go
         API. Your plans aren’t billed per token, so it’s a guide to the value you get, not a bill.
@@ -201,6 +208,11 @@ export function Dashboard() {
           <strong>Who can reach the API</strong> is shown here. To change it, edit <code>listen</code>,{' '}
           <code>tls_cert</code> and <code>tls_key</code> in <code>config.toml</code> and restart SubsRelay.
           See <a href="/network#lan">Reach SubsRelay</a>.
+        </li>
+        <li>
+          <strong>Uninstall SubsRelay</strong>: remove everything, or the program only. See{' '}
+          <a href="/install#uninstall">Uninstall</a>. When other devices can reach the dashboard, uninstall
+          on this computer itself with <code>agid uninstall</code>.
         </li>
       </ul>
       <H2 id="cli">Things you do from the terminal</H2>
@@ -255,7 +267,9 @@ export function Service() {
       <p>
         It runs as you, not as an administrator, so it needs no administrator terminal and uses the same
         Claude Code and Codex sign-ins you do. Installing it again restarts the copy that’s running. If{' '}
-        <code>agid serve</code> is running in a terminal, stop it first: both want port 8787.
+        <code>agid serve</code> is running in a terminal, stop it first: both want the same port. That’s
+        8787, unless another program already had it at your first setup: then setup picked the next free
+        port and said so, and <code>listen</code> in <code>config.toml</code> shows it.
       </p>
       <H2 id="how">How it runs on each system</H2>
       <table>
@@ -329,7 +343,10 @@ export function Service() {
         <a href="/dashboard#settings">Settings</a>. To remove it:
       </p>
       <Terminal lines={[{ cmd: 'agid service uninstall' }, { out: 'Background service removed.' }]} />
-      <p>This stops the server and removes what install set up. Your keys and settings stay.</p>
+      <p>
+        This stops the server and removes what install set up. Your keys and settings stay. To remove
+        SubsRelay itself, see <a href="/install#uninstall">Uninstall</a>.
+      </p>
       {dockerImage && (
         <Callout kind="note" title="In Docker">
           <p>
@@ -405,8 +422,22 @@ const commands: { id: string; title: string; rows: Row[] }[] = [
       ['agid serve --json-logs', 'Write the server’s log lines as JSON.'],
       ['agid dashboard', 'Print a one-time sign-in link for the dashboard and open it.'],
       [
-        'agid service install | status | uninstall',
+        'agid service install | status | restart | uninstall',
         'Run the server in the background. See Background service.',
+      ],
+      [
+        'agid update [--version vX.Y.Z]',
+        <>
+          Install the newest release, or the one given, and restart SubsRelay. See{' '}
+          <a href="/install#update">Update</a>.
+        </>,
+      ],
+      [
+        'agid uninstall [--all | --keep-data] [--yes]',
+        <>
+          Remove SubsRelay from this computer: everything, or the program only. See{' '}
+          <a href="/install#uninstall">Uninstall</a>.
+        </>,
       ],
     ],
   },

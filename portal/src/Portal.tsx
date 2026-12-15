@@ -356,6 +356,9 @@ function Machines({ a, refresh }: Props) {
             // A Cloud address only moves to a machine linked at least an hour.
             const settles = Date.parse(m.linkedAt) + 3600000
             const waiting = full && settles > Date.now()
+            // Linking is not a check-in: a machine is online once SubsRelay runs there and checks in,
+            // within a minute of starting.
+            const started = m.online || Date.parse(m.lastSeen) > Date.parse(m.linkedAt)
             return (
               <article className="machine" key={m.id}>
                 <div className="machine-head">
@@ -370,11 +373,18 @@ function Machines({ a, refresh }: Props) {
                 <div className="last">
                   <span className={'status' + (m.online ? '' : ' off')}>
                     <i className="dot" />
-                    {m.online ? 'Online' : 'Offline'}
+                    {m.online ? 'Online' : started ? 'Offline' : 'Waiting for SubsRelay to start'}
                   </span>
-                  <small>
-                    Last check-in <time dateTime={m.lastSeen}>{date(m.lastSeen)}</time>
-                  </small>
+                  {started ? (
+                    <small>
+                      Last check-in <time dateTime={m.lastSeen}>{date(m.lastSeen)}</time>
+                    </small>
+                  ) : (
+                    <small>
+                      Linked <time dateTime={m.linkedAt}>{date(m.linkedAt)}</time>. Shows Online once
+                      SubsRelay runs there.
+                    </small>
+                  )}
                 </div>
                 <div className="machine-actions">
                   {m.cloud ? (

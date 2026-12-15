@@ -536,6 +536,20 @@ func (s *Store) AddAdminSession(token string, ttl time.Duration) error {
 	return err
 }
 
+// RenewAdminSession moves a live dashboard session's end to ttl from now,
+// at most once a day, and reports whether it did.
+func (s *Store) RenewAdminSession(token string, ttl time.Duration) bool {
+	now := time.Now()
+	until := now.Add(ttl).Unix()
+	res, err := s.db.Exec(`UPDATE admin_sessions SET expires_at=? WHERE token=? AND expires_at>=? AND expires_at<?`,
+		until, token, now.Unix(), until-int64((24*time.Hour).Seconds()))
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
+}
+
 func (s *Store) ValidAdminSession(token string) bool {
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM admin_sessions WHERE token=? AND expires_at>=?`, token, nowUnix()).Scan(&n)
@@ -544,6 +558,13 @@ func (s *Store) ValidAdminSession(token string) bool {
 
 func (s *Store) DeleteAdminSession(token string) {
 	_, _ = s.db.Exec(`DELETE FROM admin_sessions WHERE token=?`, token)
+}
+
+// DeleteOtherAdminSessions signs out every dashboard session but keep, as a
+// new dashboard password does.
+func (s *Store) DeleteOtherAdminSessions(keep string) error {
+	_, err := s.db.Exec(`DELETE FROM admin_sessions WHERE token<>?`, keep)
+	return err
 }
 
 // DB exposes the handle for analytics queries.

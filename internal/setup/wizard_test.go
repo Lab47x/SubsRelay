@@ -3,11 +3,15 @@ package setup
 import (
 	"context"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
@@ -232,4 +236,128 @@ func captureStdout(t *testing.T, fn func()) string {
 	w.Close()
 	os.Stdout = old
 	return <-done
+}
+
+// TestChooseProvidersGoesBack checks that a provider's prompts can return to
+// the provider list with the last choice kept, that a provider made ready
+// before going back is not set up again, and that only the final choice is
+// turned on.
+func TestChooseProvidersGoesBack(t *testing.T) {
+	var shown [][]string
+	picks := [][]string{
+		{provider.NameClaude, provider.NameCodex, provider.NameOpenRouter},
+		{provider.NameClaude, provider.NameChatGPT, sourceValue("ollama")},
+	}
+	steps := map[string][]outcome{
+		provider.NameClaude:  {on},
+		provider.NameCodex:   {back},
+		provider.NameChatGPT: {off},
+	}
+	var ran []string
+	w := &Wizard{cfg: config.Default(), sec: &config.Secrets{}}
+	w.cfg.OpenRouter.Enabled = true
+	w.pick = func(chosen *[]string) error {
+		shown = append(shown, append([]string{}, *chosen...))
+		*chosen = picks[len(shown)-1]
+		return nil
+	}
+	w.step = func(name string) outcome {
+		ran = append(ran, name)
+		next := steps[name][0]
+		steps[name] = steps[name][1:]
+		return next
+	}
+	has, err := w.chooseProviders([]string{provider.NameClaude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Codex went back before OpenRouter's turn; the list then showed the
+	// choice made before, and Claude Code was not set up twice.
+	if want := "claude-code,codex,chatgpt"; strings.Join(ran, ",") != want {
+		t.Fatalf("set up %v, want %s", ran, want)
+	}
+	if len(shown) != 2 || strings.Join(shown[1], ",") != strings.Join(picks[0], ",") {
+		t.Fatalf("lists shown %v", shown)
+	}
+	if got := strings.Join(w.cfg.EnabledProviders(), ","); got != provider.NameClaude {
+		t.Fatalf("enabled %q, want only %s", got, provider.NameClaude)
+	}
+	if !has(sourceValue("ollama")) || has(provider.NameCodex) {
+		t.Fatal("has() does not follow the final choice")
+	}
+}
+
+// TestFinishOpensTheDashboard checks the end of setup: SubsRelay is started
+// in the background and, once it answers, the dashboard opens. Without a
+// background service, as in Docker, it only says what to do.
+func TestFinishOpensTheDashboard(t *testing.T) {
+	// The background SubsRelay listens once ServiceInstall has started it.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+	var srv *httptest.Server
+	t.Cleanup(func() {
+		if srv != nil {
+			srv.Close()
+		}
+	})
+	start := func() error {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return err
+		}
+		srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"status":"ok"}`)
+		}))
+		srv.Listener.Close()
+		srv.Listener = ln
+		srv.Start()
+		return nil
+	}
+	cfg := config.Default()
+	cfg.Listen = addr
+
+	opened := 0
+	w := &Wizard{ctx: context.Background(), cfg: cfg, opts: Options{
+		ServiceInstall: start,
+		OpenDashboard:  func() error { opened++; return nil },
+	}}
+	if err := w.finish(); err != nil || opened != 1 {
+		t.Fatalf("finish: %v, dashboard opened %d times", err, opened)
+	}
+
+	w.opts.ServiceInstall = nil
+	if err := w.finish(); err != nil || opened != 1 {
+		t.Fatalf("without a service: %v, dashboard opened %d times", err, opened)
+	}
+
+	// Another program on the port: setup says so instead of starting SubsRelay.
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	w.cfg.Listen = other.Addr().String()
+	installed := false
+	w.opts.ServiceInstall = func() error { installed = true; return nil }
+	if err := w.finish(); err != nil || installed || opened != 1 {
+		t.Fatalf("port taken: %v, installed %v, dashboard opened %d times", err, installed, opened)
+	}
+}
+
+// TestWaitReadyGivesUp checks that setup stops waiting for a SubsRelay that
+// never answers.
+func TestWaitReadyGivesUp(t *testing.T) {
+	cfg := config.Default()
+	cfg.Listen = "127.0.0.1:1" // nothing listens there
+	start := time.Now()
+	if WaitReady(context.Background(), cfg, time.Second) {
+		t.Fatal("ready with nothing listening")
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatal("waited far past the limit")
+	}
 }

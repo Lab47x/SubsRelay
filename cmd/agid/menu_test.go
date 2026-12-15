@@ -39,4 +39,11 @@ func TestMenuOptions(t *testing.T) {
 	if o := menuOptions(false, false, true, "1.0.1")[2]; o.Value != "update" || o.Key != "Update SubsRelay to 1.0.1" {
 		t.Errorf("update option: %+v", o)
 	}
+	// Uninstalling comes last before Quit, and not in Docker, where the container is the install.
+	if got := values(true, false, true); got[len(got)-2] != "uninstall" {
+		t.Errorf("no uninstall before quit: %v", got)
+	}
+	if got := values(false, false, false); slices.Contains(got, "uninstall") {
+		t.Errorf("uninstall offered in Docker: %v", got)
+	}
 }

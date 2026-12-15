@@ -1,16 +1,21 @@
 package setup
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/huh"
@@ -28,6 +33,7 @@ var (
 	title = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#D97757"))
 	okS   = lipgloss.NewStyle().Foreground(lipgloss.Color("#2B8A4B")).Render("✓")
 	badS  = lipgloss.NewStyle().Foreground(lipgloss.Color("#C2362B")).Render("✗")
+	offS  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8A8A85")).Render("○") // not set up yet: nothing wrong
 	dim   = lipgloss.NewStyle().Foreground(lipgloss.Color("#8A8A85"))
 	bold  = lipgloss.NewStyle().Bold(true)
 )
@@ -35,8 +41,19 @@ var (
 // Options control the wizard.
 type Options struct {
 	NonInteractive bool
-	// ServiceInstall installs the background service; nil means "ask".
+	// ServiceInstall starts SubsRelay in the background with the saved
+	// settings, restarting it if it runs, and has it start at login. nil
+	// where there is no background service, as in Docker.
 	ServiceInstall func() error
+	// OpenDashboard prints, and opens in the browser, a one-time sign-in
+	// link to the dashboard.
+	OpenDashboard func() error
+	// ServeHere runs SubsRelay in this terminal until it is stopped, for when
+	// it can't run in the background.
+	ServeHere func() error
+	// FinishHere links this computer and creates a first key in the terminal,
+	// for a computer whose browser is elsewhere, such as over SSH.
+	FinishHere func() error
 }
 
 // Wizard is the first-run (and re-run) setup.
@@ -52,6 +69,39 @@ type Wizard struct {
 	// goos is the operating system; empty means this one. Tests set it.
 	goos  string
 	found []provider.FoundSource // model servers found that are not sources yet
+	// pick asks which providers to use and step sets one up; nil means the
+	// interactive prompts. Tests replace them.
+	pick func(chosen *[]string) error
+	step func(name string) outcome
+	// fresh: this is the first setup, with no config.toml before it.
+	fresh bool
+}
+
+// outcome is how one provider's setup ended.
+type outcome int
+
+const (
+	off  outcome = iota // skipped or failed: the provider stays off
+	on                  // ready to use
+	back                // the Owner wants to choose providers again
+)
+
+// goBack is the choice, offered at each provider's prompts, that returns to
+// the provider list.
+const goBack = "back"
+
+// choose asks title with options plus a way back to the provider list, and
+// returns the value picked: goBack for the way back, and "" when the prompt
+// was cancelled. value is the one highlighted first; "" means the first.
+func choose(title, description, value string, options ...huh.Option[string]) string {
+	if value == "" {
+		value = options[0].Value
+	}
+	options = append(options, huh.NewOption("Back to the provider list", goBack))
+	if err := huh.NewSelect[string]().Title(title).Description(description).Options(options...).Value(&value).Run(); err != nil {
+		return ""
+	}
+	return value
 }
 
 // Run executes the wizard and saves the configuration.
@@ -63,7 +113,7 @@ func Run(ctx context.Context, opts Options) error {
 			return err
 		}
 	} else {
-		w.cfg = config.Default()
+		w.cfg, w.fresh = config.Default(), true
 	}
 	if w.sec, err = config.LoadSecrets(); err != nil {
 		return err
@@ -75,6 +125,19 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 func say(format string, a ...any) { fmt.Printf(format+"\n", a...) }
+
+// freePort moves a first setup to another port when another program holds
+// the default one, so SubsRelay can start. A setup that changes an existing
+// config.toml keeps its address: programs already call it.
+func (w *Wizard) freePort() {
+	if !w.fresh {
+		return
+	}
+	if old := FreePort(w.ctx, w.cfg); old != "" {
+		_, p, _ := net.SplitHostPort(old)
+		say("%s Port %s is in use by another program, so SubsRelay will use %s instead.", okS, p, BaseURL(w.cfg))
+	}
+}
 
 // policy is the run policy for the configuration being edited.
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
@@ -205,11 +268,23 @@ func (w *Wizard) settingsDir(name string) string {
 	return w.cfg.ClaudeSettingsDir()
 }
 
-func line(s provider.Readiness, label string) string {
-	mark := badS
-	if s.Ready {
-		mark = okS
+// mark is ✓ for a provider runs can use, ○ for one simply not set up yet
+// (not installed, not signed in, or not offered here), and ✗ for a problem to
+// fix, such as a version that is too old or a launcher SubsRelay refuses.
+func mark(s provider.Readiness) string {
+	switch {
+	case s.Ready:
+		return okS
+	case s.TooOld:
+		return badS
+	case s.Path == "" && s.Detail != "not installed" && s.Detail != provider.AntigravityOnMac:
+		return badS
 	}
+	return offS
+}
+
+func line(s provider.Readiness, label string) string {
+	mark := mark(s)
 	ver := ""
 	if s.Version != "" {
 		ver = " " + s.Version
@@ -228,12 +303,12 @@ func (w *Wizard) runInteractive() error {
 	say(line(w.claude, "Claude Code"))
 	say(line(w.codex, "Codex"))
 	say(line(w.agy, "Antigravity"))
-	orMark := badS
+	orMark := offS
 	if w.sec.OpenRouterKey != "" {
 		orMark = okS
 	}
 	say("  %s %-12s  %s", orMark, "OpenRouter", dim.Render(map[bool]string{true: "API key saved", false: "not set up"}[w.sec.OpenRouterKey != ""]))
-	gptMark, gptDetail := badS, "not signed in"
+	gptMark, gptDetail := offS, "not signed in"
 	if c := chatgptSaved(config.Home()); c != nil && c.ClientID != "" {
 		gptMark, gptDetail = okS, "signed in as "+c.Email
 	}
@@ -284,58 +359,38 @@ func (w *Wizard) runInteractive() error {
 	if len(chosen) == 0 {
 		chosen = []string{provider.NameClaude}
 	}
-	if err := huh.NewForm(huh.NewGroup(
-		huh.NewMultiSelect[string]().
-			Title("Which providers do you want to use?").
-			Description("Space to toggle, Enter to continue. Pick at least one. Add other model servers later with `agid sources add`.").
-			Options(options...).
-			Validate(func(v []string) error {
-				if len(v) == 0 {
-					return errors.New("pick at least one provider")
-				}
-				return nil
-			}).
-			Value(&chosen),
-	)).Run(); err != nil {
-		return err
-	}
-	has := func(n string) bool {
-		for _, c := range chosen {
-			if c == n {
-				return true
-			}
+	if w.pick == nil {
+		w.pick = func(chosen *[]string) error {
+			return huh.NewForm(huh.NewGroup(
+				huh.NewMultiSelect[string]().
+					Title("Which providers do you want to use?").
+					Description("Space to toggle, Enter to continue. Pick at least one. Each provider's questions can bring you back here. Add other model servers later with `agid sources add`.").
+					Options(options...).
+					Validate(func(v []string) error {
+						if len(v) == 0 {
+							return errors.New("pick at least one provider")
+						}
+						return nil
+					}).
+					Value(chosen),
+			)).Run()
 		}
-		return false
 	}
-
-	w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
-	w.cfg.Antigravity.Enabled = false
-	if has(provider.NameClaude) {
-		w.cfg.Claude.Enabled = w.setupCLI(provider.NameClaude)
-	}
-	if has(provider.NameCodex) {
-		w.cfg.Codex.Enabled = w.setupCLI(provider.NameCodex)
-	}
-	if has(provider.NameAntigravity) {
-		w.cfg.Antigravity.Enabled = w.setupAntigravity()
-	}
-	if has(provider.NameOpenRouter) {
-		w.cfg.OpenRouter.Enabled = w.setupOpenRouter()
-	}
-	if has(provider.NameChatGPT) {
-		w.cfg.ChatGPT.Enabled = w.setupChatGPT()
+	has, err := w.chooseProviders(chosen)
+	if err != nil {
+		return err
 	}
 	w.chooseSources(has)
 	if len(w.cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
 	}
 
-	if err := w.askServer(); err != nil {
-		return err
-	}
+	// The rest is set up in the dashboard. A first setup keeps the defaults: the working folder
+	// in the data folder, this computer only, and sign-in by one-time links.
 	if err := w.policy().CheckConfig(); err != nil {
 		return fmt.Errorf("config.toml: %w", err)
 	}
+	w.freePort()
 	if err := w.cfg.Save(); err != nil {
 		return err
 	}
@@ -347,20 +402,236 @@ func (w *Wizard) runInteractive() error {
 	}
 	fmt.Println()
 	say("%s Saved settings to %s", okS, config.Path("config.toml"))
+	return w.finish()
+}
 
-	runTest := true
-	_ = huh.NewConfirm().Title("Send a short test prompt to each provider?").Value(&runTest).Run()
-	if runTest {
-		w.testProviders()
+// finish starts SubsRelay in the background with the saved settings, set to
+// start at login, and opens the dashboard, where the rest is set up: linking
+// this computer, API keys, test prompts, the working folder and a dashboard
+// password. Where it can't run in the background, it offers to run here.
+func (w *Wizard) finish() error {
+	fmt.Println()
+	if w.opts.ServiceInstall == nil {
+		say("Start SubsRelay with %s (in Docker: %s), then run %s to finish setting up in the dashboard.",
+			bold.Render("agid serve"), bold.Render("docker compose restart agenticid"), bold.Render("agid dashboard"))
+		return nil
 	}
-	if err := w.firstKey(); err != nil {
-		return err
+	if PortTakenByOther(w.ctx, w.cfg) {
+		say("  %s %v.", badS, ListenError(w.ctx, w.cfg, syscall.EADDRINUSE))
+		return nil
 	}
-	return w.askService()
+	say("Starting SubsRelay in the background. It starts again when you log in; turn that off in the dashboard's Settings.")
+	if err := w.opts.ServiceInstall(); err != nil {
+		say("  %s SubsRelay couldn't start in the background: %v", badS, err)
+		if w.opts.ServeHere == nil {
+			say("Start it with %s, then run %s.", bold.Render("agid serve"), bold.Render("agid dashboard"))
+			return nil
+		}
+		here := true
+		if err := huh.NewConfirm().Title("Run SubsRelay in this window instead?").
+			Description("Keep this window open while you use it. Press Ctrl+C or close it to stop SubsRelay.").
+			Affirmative("Run it here").Negative("Not now").Value(&here).Run(); err != nil {
+			return err
+		}
+		if !here {
+			say("Start it later with %s, then run %s.", bold.Render("agid serve"), bold.Render("agid dashboard"))
+			return nil
+		}
+		return w.opts.ServeHere()
+	}
+	if !WaitReady(w.ctx, w.cfg, 30*time.Second) {
+		say("  %s SubsRelay hasn't answered at %s yet. See %s, then run %s.", badS, BaseURL(w.cfg),
+			bold.Render("agid service status"), bold.Render("agid dashboard"))
+		return nil
+	}
+	say("  %s SubsRelay is running at %s", okS, BaseURL(w.cfg))
+	fmt.Println()
+	if Headless() && w.opts.FinishHere != nil {
+		// No browser here: the dashboard is only a tunnel away, but the
+		// terminal can do the two steps that matter now.
+		where := "here"
+		desc := "No browser on this computer. The dashboard can be opened from your own computer through an SSH tunnel."
+		if err := huh.NewSelect[string]().Title("Link this computer and create an API key").Description(desc).
+			Options(huh.NewOption("Here in the terminal", "here"),
+				huh.NewOption("In the dashboard, from my own computer", "dashboard")).
+			Value(&where).Run(); err != nil {
+			return err
+		}
+		if where == "here" {
+			return w.opts.FinishHere()
+		}
+	}
+	say("%s link this computer to your SubsRelay account and create an API key for each program.",
+		bold.Render("Next, in the dashboard:"))
+	if w.opts.OpenDashboard == nil {
+		return nil
+	}
+	return w.opts.OpenDashboard()
+}
+
+// Running reports whether SubsRelay answers at the address in cfg now.
+func Running(ctx context.Context, cfg *config.Config) bool {
+	return WaitReady(ctx, cfg, 0)
+}
+
+// probeClient asks SubsRelay's /healthz. With TLS, SubsRelay's certificate is
+// often self-signed or made for a host name, which the usual check refuses for
+// 127.0.0.1, so it is accepted only when it is the certificate in cfg.TLSCert:
+// the answer still comes from this SubsRelay, and no other certificate passes.
+func probeClient(cfg *config.Config) *http.Client {
+	c := &http.Client{Timeout: 2 * time.Second}
+	if cfg.TLSCert == "" {
+		return c
+	}
+	var leaf []byte // the first certificate in the file is SubsRelay's own
+	if b, err := os.ReadFile(cfg.TLSCert); err == nil {
+		for rest := b; ; {
+			var blk *pem.Block
+			if blk, rest = pem.Decode(rest); blk == nil || blk.Type == "CERTIFICATE" {
+				if blk != nil {
+					leaf = blk.Bytes
+				}
+				break
+			}
+		}
+	}
+	c.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+		InsecureSkipVerify: true, // replaced by VerifyConnection
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if leaf == nil || len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, leaf) {
+				return errors.New("not the certificate in tls_cert")
+			}
+			return nil
+		},
+	}}
+	return c
+}
+
+// WaitReady waits up to d for SubsRelay to answer at the address in cfg.
+func WaitReady(ctx context.Context, cfg *config.Config, d time.Duration) bool {
+	url := strings.TrimSuffix(BaseURL(cfg), "/v1") + "/healthz"
+	client := probeClient(cfg)
+	deadline := time.Now().Add(d)
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		if resp, err := client.Do(req); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// chooseProviders asks which providers to use, starting from chosen, and
+// sets each one up in turn. A provider's prompts can go back to the list,
+// with the last choice kept; a provider made ready in this run is not set up
+// again. It returns a test of whether a value was chosen, for chooseSources.
+func (w *Wizard) chooseProviders(chosen []string) (func(string) bool, error) {
+	if w.step == nil {
+		w.step = w.setupProvider
+	}
+	ready := map[string]bool{}
+	for {
+		if err := w.pick(&chosen); err != nil {
+			return nil, err
+		}
+		w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
+		w.cfg.Antigravity.Enabled = false
+		again := false
+		for _, name := range []string{provider.NameClaude, provider.NameCodex, provider.NameAntigravity, provider.NameOpenRouter, provider.NameChatGPT} {
+			if !slices.Contains(chosen, name) {
+				continue
+			}
+			if !ready[name] {
+				switch w.step(name) {
+				case on:
+					ready[name] = true
+				case back:
+					again = true
+				}
+			}
+			if again {
+				break
+			}
+			w.enable(name, ready[name])
+		}
+		if !again {
+			return func(n string) bool { return slices.Contains(chosen, n) }, nil
+		}
+		fmt.Println()
+	}
+}
+
+// setupProvider sets up one provider interactively.
+func (w *Wizard) setupProvider(name string) outcome {
+	switch name {
+	case provider.NameClaude, provider.NameCodex:
+		return w.setupCLI(name)
+	case provider.NameAntigravity:
+		return w.setupAntigravity()
+	case provider.NameOpenRouter:
+		return w.setupOpenRouter()
+	case provider.NameChatGPT:
+		return w.setupChatGPT()
+	}
+	return off
+}
+
+// enable turns a provider on or off in the configuration being edited.
+func (w *Wizard) enable(name string, on bool) {
+	switch name {
+	case provider.NameClaude:
+		w.cfg.Claude.Enabled = on
+	case provider.NameCodex:
+		w.cfg.Codex.Enabled = on
+	case provider.NameAntigravity:
+		w.cfg.Antigravity.Enabled = on
+	case provider.NameOpenRouter:
+		w.cfg.OpenRouter.Enabled = on
+	case provider.NameChatGPT:
+		w.cfg.ChatGPT.Enabled = on
+	}
+}
+
+// signInChoices is the options of setup's one sign-in question for a CLI, and
+// the one picked first: keep what works now (the current sign-in, or the saved
+// API key, whichever the CLI uses), else an API key if it used one, else the
+// plan sign-in.
+func signInChoices(name, auth string, signedIn, savedKey bool, detail string) ([]huh.Option[string], string) {
+	planLabel := "Sign in with my Claude subscription (recommended)"
+	keyLabel := "Use an Anthropic API key (billed per token)"
+	if name == provider.NameCodex {
+		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
+	}
+	var opts []huh.Option[string]
+	value := "subscription"
+	switch {
+	case auth == "subscription" && signedIn:
+		opts, value = append(opts, huh.NewOption("Keep the current sign-in: "+detail, "keep")), "keep"
+	case auth == "api_key" && savedKey:
+		opts, value = append(opts, huh.NewOption("Keep the saved API key", "keep")), "keep"
+	case auth == "api_key":
+		value = "api_key"
+	}
+	opts = append(opts, huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key"),
+		huh.NewOption("Not now: leave "+managed.Label(name)+" off", "skip"))
+	return opts, value
 }
 
 // setupCLI installs (if needed) and signs in to Claude Code or Codex.
-func (w *Wizard) setupCLI(name string) bool {
+func (w *Wizard) setupCLI(name string) outcome {
 	label := managed.Label(name)
 	dir := w.settingsDir(name)
 	st := w.claude
@@ -378,23 +649,27 @@ func (w *Wizard) setupCLI(name string) bool {
 		if st.Path != "" {
 			title = "Install SubsRelay's own, up-to-date copy of " + label + "?"
 		}
-		doIt := true
-		if err := huh.NewConfirm().Title(title).Description(copyNote(name)).Value(&doIt).Run(); err != nil || !doIt {
-			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", badS, label)
-			return false
+		switch choose(title, copyNote(name), "",
+			huh.NewOption("Install it", "install"), huh.NewOption("Skip "+label+" for now", "skip")) {
+		case goBack:
+			return back
+		case "install":
+		default:
+			say("  %s Skipped. Install or update %s yourself, then run `agid setup` again.", offS, label)
+			return off
 		}
 		if !w.installCopy(name) {
-			return false
+			return off
 		}
 		st = w.check(name)
 		if st.Path == "" {
 			say("  %s %s", badS, st.Detail)
-			return false
+			return off
 		}
 	}
 	if st.TooOld {
 		say("  %s %s", badS, st.Detail)
-		return false
+		return off
 	}
 
 	auth := "subscription"
@@ -403,15 +678,35 @@ func (w *Wizard) setupCLI(name string) bool {
 	} else if name == provider.NameCodex && w.cfg.Codex.Auth != "" {
 		auth = w.cfg.Codex.Auth
 	}
-	planLabel := "Sign in with my Claude subscription (recommended)"
-	keyLabel := "Use an Anthropic API key (billed per token)"
+	savedKey := w.sec.AnthropicAPIKey
 	if name == provider.NameCodex {
-		planLabel, keyLabel = "Sign in with ChatGPT (recommended)", "Use an OpenAI API key (billed per token)"
+		savedKey = w.sec.CodexAPIKey
 	}
-	_ = huh.NewSelect[string]().Title("How should "+label+" sign in?").
-		Options(huh.NewOption(planLabel, "subscription"), huh.NewOption(keyLabel, "api_key")).Value(&auth).Run()
+	headless := Headless()
+	step := LoginClaude(st.Path, dir)
+	if name == provider.NameCodex {
+		step = LoginCodex(st.Path, dir, headless)
+	}
 
-	if auth == "api_key" {
+	// One question: how it signs in. Picking the sign-in starts it.
+	opts, value := signInChoices(name, auth, st.SignedIn, savedKey != "", st.Detail)
+	desc := "SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings, instructions and history stay out of API runs."
+	if !st.SignedIn {
+		if headless {
+			desc += " Signing in runs `" + step.Display + "`: open the link it prints on any device, sign in, and paste the code back if asked."
+		} else {
+			desc += " Signing in runs `" + step.Display + "`, which opens the sign-in page in your browser."
+		}
+	}
+	choice := choose("How should "+label+" sign in for SubsRelay?", desc, value, opts...)
+	switch {
+	case choice == goBack:
+		return back
+	case choice == "keep" && auth == "api_key":
+		w.useCLI(name, st)
+		say("  %s %s will use the saved API key", okS, label)
+		return on
+	case choice == "api_key":
 		key := ""
 		if err := huh.NewInput().Title("Paste the API key").EchoMode(huh.EchoModePassword).Value(&key).
 			Validate(func(s string) error {
@@ -420,7 +715,7 @@ func (w *Wizard) setupCLI(name string) bool {
 				}
 				return nil
 			}).Run(); err != nil {
-			return false
+			return off
 		}
 		if name == provider.NameClaude {
 			w.sec.AnthropicAPIKey, w.cfg.Claude.Auth = strings.TrimSpace(key), "api_key"
@@ -429,7 +724,10 @@ func (w *Wizard) setupCLI(name string) bool {
 		}
 		w.useCLI(name, st)
 		say("  %s %s will use the API key", okS, label)
-		return true
+		return on
+	case choice != "keep" && choice != "subscription":
+		say("  %s %s stays off for now. Turn it on later with `agid setup` or `agid login %s`.", offS, label, name)
+		return off
 	}
 
 	if name == provider.NameClaude {
@@ -438,24 +736,16 @@ func (w *Wizard) setupCLI(name string) bool {
 		w.cfg.Codex.Auth = "subscription"
 	}
 	w.useCLI(name, st)
-	if !st.SignedIn {
-		say(dim.Render("  SubsRelay keeps its own " + label + " sign-in, apart from yours, so your personal settings,"))
-		say(dim.Render("  instructions and history stay out of API runs. It lives in " + dir))
-	}
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
-		headless := Headless()
-		step := LoginClaude(st.Path, dir)
-		if name == provider.NameCodex {
-			step = LoginCodex(st.Path, dir, headless)
-		}
-		hint := "Your browser will open the sign-in page."
-		if headless {
-			hint = "No browser here: open the link it prints on any device, sign in, and paste the code back if asked."
-		}
-		doIt := true
-		if err := huh.NewConfirm().Title("Sign in to " + label + " for SubsRelay now?").
-			Description("Runs `" + step.Display + "` with SubsRelay's settings folder. " + hint).Value(&doIt).Run(); err != nil || !doIt {
-			break
+		if attempt > 0 {
+			v := choose("Sign-in didn't finish. Try again?", "", "",
+				huh.NewOption("Try again", "yes"), huh.NewOption("Not now", "no"))
+			if v == goBack {
+				return back
+			}
+			if v != "yes" {
+				break
+			}
 		}
 		if err := step.Run(); err != nil {
 			say("  %s Sign-in did not finish: %v", badS, err)
@@ -464,7 +754,7 @@ func (w *Wizard) setupCLI(name string) bool {
 	}
 	if !st.SignedIn {
 		say("  %s %s is not signed in for SubsRelay, so it stays off. Run `agid login %s`, then `agid providers`.", badS, label, name)
-		return false
+		return off
 	}
 	say("  %s %s %s", okS, label, st.Detail)
 	if name == provider.NameClaude {
@@ -472,34 +762,37 @@ func (w *Wizard) setupCLI(name string) bool {
 	} else {
 		w.codex = st
 	}
-	return true
+	return on
 }
 
 // setupAntigravity signs Antigravity in for SubsRelay, in its own home
 // folder. SubsRelay does not install agy; agy prints a sign-in address for
 // the Owner to open, and never opens a browser itself.
-func (w *Wizard) setupAntigravity() bool {
+func (w *Wizard) setupAntigravity() outcome {
 	fmt.Println()
 	say(bold.Render("Antigravity"))
 	st := w.agy
 	switch {
 	case st.Path == "":
 		say("  %s %s. Install Antigravity's CLI from %s, then run `agid login antigravity`.", badS, st.Detail, antigravityInstallURL)
-		return false
+		return off
 	case st.TooOld:
 		say("  %s %s", badS, st.Detail)
-		return false
+		return off
 	}
 	w.cfg.Antigravity.Binary = st.Path
 	if !st.SignedIn {
 		dir := w.cfg.AntigravitySettingsDir()
 		say(dim.Render("  SubsRelay keeps its own Antigravity sign-in, in " + dir + ", apart from yours."))
-		doIt := true
-		if err := huh.NewConfirm().Title("Sign in to Antigravity for SubsRelay now?").
-			Description("Runs `agy login --no-browser`. It prints a Google sign-in address: open it in your browser, sign in, and paste the code back here.").
-			Value(&doIt).Run(); err != nil || !doIt {
-			say("  %s Antigravity is not signed in for SubsRelay, so it stays off. Run `agid login antigravity` later.", badS)
-			return false
+		v := choose("Sign in to Antigravity for SubsRelay now?",
+			"Runs `agy login --no-browser`. It prints a Google sign-in address: open it in your browser, sign in, and paste the code back here.", "",
+			huh.NewOption("Sign in now", "yes"), huh.NewOption("Not now", "no"))
+		if v == goBack {
+			return back
+		}
+		if v != "yes" {
+			say("  %s Antigravity stays off for now. Turn it on later with `agid login antigravity`.", offS)
+			return off
 		}
 		step := LoginAntigravity(st.Path, dir)
 		if err := step.Run(); err != nil {
@@ -507,18 +800,18 @@ func (w *Wizard) setupAntigravity() bool {
 		}
 		if st = w.agyCheck(); !st.SignedIn {
 			say("  %s Antigravity is still not signed in for SubsRelay (%s). Run `agid login antigravity` later.", badS, st.Detail)
-			return false
+			return off
 		}
 	}
 	w.agy = st
 	say("  %s Antigravity %s", okS, st.Detail)
-	return true
+	return on
 }
 
 // antigravityInstallURL is where Google explains how to install agy.
 const antigravityInstallURL = "https://antigravity.google/docs/getting-started"
 
-func (w *Wizard) setupOpenRouter() bool {
+func (w *Wizard) setupOpenRouter() outcome {
 	fmt.Println()
 	say(bold.Render("OpenRouter"))
 	method := "oauth"
@@ -532,8 +825,11 @@ func (w *Wizard) setupOpenRouter() bool {
 	if w.sec.OpenRouterKey != "" {
 		opts = append([]huh.Option[string]{huh.NewOption("Keep the saved key", "keep")}, opts...)
 	}
-	if err := huh.NewSelect[string]().Title("How do you want to connect OpenRouter?").Options(opts...).Value(&method).Run(); err != nil {
-		return false
+	switch method = choose("How do you want to connect OpenRouter?", "", method, opts...); method {
+	case goBack:
+		return back
+	case "":
+		return off
 	}
 	key := w.sec.OpenRouterKey
 	switch method {
@@ -546,13 +842,13 @@ func (w *Wizard) setupOpenRouter() bool {
 		})
 		if err != nil {
 			say("  %s %v", badS, err)
-			return false
+			return off
 		}
 		key = k
 	case "paste":
 		if err := huh.NewInput().Title("Paste your OpenRouter API key").Description("Create one at https://openrouter.ai/keys").
 			EchoMode(huh.EchoModePassword).Value(&key).Run(); err != nil {
-			return false
+			return off
 		}
 		key = strings.TrimSpace(key)
 	}
@@ -562,7 +858,7 @@ func (w *Wizard) setupOpenRouter() bool {
 	cancel()
 	if err != nil {
 		say("  %s %v", badS, err)
-		return false
+		return off
 	}
 	w.sec.OpenRouterKey = key
 	say("  %s Key works%s", okS, dim.Render(fmt.Sprintf(" (used $%.2f so far)", info.Usage)))
@@ -572,7 +868,10 @@ func (w *Wizard) setupOpenRouter() bool {
 	cancel()
 	if err != nil || len(models) == 0 {
 		say("  %s Could not load the model list (%v). Add model ids to config.toml under [openrouter] models.", badS, err)
-		return len(w.cfg.OpenRouter.Models) > 0
+		if len(w.cfg.OpenRouter.Models) > 0 {
+			return on
+		}
+		return off
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 	selected := append([]string{}, w.cfg.OpenRouter.Models...)
@@ -596,135 +895,12 @@ func (w *Wizard) setupOpenRouter() bool {
 			return nil
 		}).
 		Value(&selected).Run(); err != nil {
-		return false
+		return off
 	}
 	w.cfg.OpenRouter.Models = selected
 	say("  %s %d OpenRouter models exposed", okS, len(selected))
 	w.orReady = true
-	return true
-}
-
-func (w *Wizard) askServer() error {
-	fmt.Println()
-	say(bold.Render("Server"))
-	ws := w.cfg.Workspace
-	listen := w.cfg.Listen
-	mode := "local"
-	if host, _, _ := net.SplitHostPort(listen); host != "127.0.0.1" && host != "localhost" && host != "::1" {
-		mode = "custom"
-	}
-	pw := ""
-	if err := huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().Title("Working folder for agent runs").
-				Description("Claude Code and Codex run here unless a key's profile names other folders.").Value(&ws).
-				Validate(func(s string) error { return w.policy().CheckFolder(s) }),
-			huh.NewSelect[string]().Title("Who can reach the API?").Options(
-				huh.NewOption("Only this computer (127.0.0.1:8787, recommended)", "local"),
-				huh.NewOption("Another address (for example a Docker network or LAN, needs TLS)", "custom"),
-			).Value(&mode),
-		),
-		huh.NewGroup(
-			huh.NewInput().Title("Listen address").Description("host:port. Addresses other than localhost need tls_cert and tls_key in config.toml, or `agid serve --allow-insecure-remote` inside Docker.").
-				Value(&listen).Validate(func(s string) error { _, _, err := net.SplitHostPort(s); return err }),
-		).WithHideFunc(func() bool { return mode == "local" }),
-		huh.NewGroup(
-			huh.NewInput().Title("Dashboard password (optional)").
-				Description("Leave empty to sign in with one-time links from `agid dashboard` instead.").
-				EchoMode(huh.EchoModePassword).Value(&pw),
-		),
-	).WithShowHelp(true).Run(); err != nil {
-		return err
-	}
-	if abs, err := filepath.Abs(policy.ExpandHome(strings.TrimSpace(ws))); err == nil {
-		w.cfg.Workspace = abs
-	}
-	if mode == "local" {
-		listen = config.DefaultListen
-	}
-	w.cfg.Listen = listen
-	if pw != "" {
-		h, err := dashboard.HashPassword(pw)
-		if err != nil {
-			return err
-		}
-		w.cfg.Dashboard.PasswordHash = h
-	}
-	return nil
-}
-
-func (w *Wizard) testProviders() {
-	reg := provider.NewRegistry(w.cfg, w.sec)
-	grant, err := w.policy().Grant(config.DefaultProfiles()["readonly"], "", "")
-	if err != nil {
-		say("  %s %v", badS, err)
-		return
-	}
-	test := func(label string, a provider.Agent) {
-		if a == nil {
-			return
-		}
-		start := time.Now()
-		ctx, cancel := context.WithTimeout(w.ctx, 3*time.Minute)
-		defer cancel()
-		res, err := a.Run(ctx, provider.Request{Prompt: "Reply with exactly one word: ready", Grant: grant}, func(provider.Event) {})
-		if err != nil {
-			say("  %s %-11s %v", badS, label, err)
-			return
-		}
-		say("  %s %-11s replied %q in %.1fs", okS, label, strings.TrimSpace(res.Text), time.Since(start).Seconds())
-	}
-	test("Claude Code", reg.Agent(provider.NameClaude))
-	test("Codex", reg.Agent(provider.NameCodex))
-	if w.cfg.Antigravity.Enabled {
-		test("Antigravity", reg.Agent(provider.NameAntigravity))
-	}
-	if reg.OpenRouter() != nil && len(w.cfg.OpenRouter.Models) > 0 {
-		say("  %s %-11s key verified", okS, "OpenRouter")
-	}
-	if w.cfg.ChatGPT.Enabled {
-		st := chatgptCheck(w.ctx, w.cfg)
-		say("  %s %-11s %s", map[bool]string{true: okS, false: badS}[st.Ready], "ChatGPT", st.Detail)
-	}
-}
-
-func (w *Wizard) firstKey() error {
-	kr, err := keys.Open(w.cfg)
-	if err != nil {
-		return err
-	}
-	defer kr.Close()
-	existing, _ := kr.List()
-	create := len(existing) == 0
-	if !create {
-		_ = huh.NewConfirm().Title(fmt.Sprintf("You have %d API keys. Create another?", len(existing))).Value(&create).Run()
-	}
-	if !create {
-		return nil
-	}
-	name, profile := "n8n", "readonly"
-	var popts []huh.Option[string]
-	names := make([]string, 0, len(w.cfg.Profiles))
-	for n := range w.cfg.Profiles {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		popts = append(popts, huh.NewOption(n+dim.Render(" - "+w.cfg.Profiles[n].Description), n))
-	}
-	fmt.Println()
-	if err := huh.NewForm(huh.NewGroup(
-		huh.NewInput().Title("Name the program that will use the first API key").Value(&name).Validate(keys.CheckName),
-		huh.NewSelect[string]().Title("What may it do?").Options(popts...).Value(&profile),
-	)).Run(); err != nil {
-		return err
-	}
-	full, k, err := kr.Issue(name, profile, 0, keys.Local)
-	if err != nil {
-		return err
-	}
-	PrintKey(w.cfg, k.Name, full)
-	return nil
+	return on
 }
 
 // PrintKey shows a new key once with connection details.
@@ -736,59 +912,15 @@ func PrintKey(cfg *config.Config, name, full string) {
 	say("  %s", bold.Render(full))
 	fmt.Println()
 	say("  Base URL   %s", base)
-	say("  Models     GET %s/models", base)
+	say("  Models     GET %s/models lists the ones this key can use", base)
 	fmt.Println()
-	say(dim.Render("  n8n: add a \"Custom Model Endpoint\" (or OpenAI) credential with this base URL and key,"))
-	say(dim.Render("  then use the Custom Endpoint Chat Model node. If n8n runs in Docker on this machine,"))
-	say(dim.Render("  use http://host.docker.internal:" + port(cfg.Listen) + "/v1 instead."))
+	say(dim.Render("  Any program that works with OpenAI's API can use these. Guides for n8n, the OpenAI SDKs,"))
+	say(dim.Render("  LangChain and more: https://docs.subsrelay.com/integrations"))
+	say(dim.Render("  For a program in Docker on this computer: https://docs.subsrelay.com/network"))
 }
 
 // BaseURL is the address clients should call.
-func BaseURL(cfg *config.Config) string {
-	host, p, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		return "http://127.0.0.1:8787/v1"
-	}
-	if host == "" || host == "0.0.0.0" || host == "::" {
-		host = "127.0.0.1"
-	}
-	scheme := "http"
-	if cfg.TLSCert != "" {
-		scheme = "https"
-	}
-	return fmt.Sprintf("%s://%s/v1", scheme, net.JoinHostPort(host, p))
-}
-
-func port(listen string) string {
-	_, p, err := net.SplitHostPort(listen)
-	if err != nil {
-		return "8787"
-	}
-	return p
-}
-
-func (w *Wizard) askService() error {
-	if w.opts.ServiceInstall == nil {
-		return nil
-	}
-	fmt.Println()
-	install := true
-	if err := huh.NewConfirm().Title("Run SubsRelay in the background and start it when you log in?").
-		Description("Otherwise start it yourself with `agid serve`.").Value(&install).Run(); err != nil {
-		return err
-	}
-	if !install {
-		say("Start the server with: %s", bold.Render("agid serve"))
-		return nil
-	}
-	if err := w.opts.ServiceInstall(); err != nil {
-		say("  %s Could not install the service: %v", badS, err)
-		say("Start the server with: %s", bold.Render("agid serve"))
-		return nil
-	}
-	say("  %s SubsRelay is running. Open the dashboard with %s", okS, bold.Render("agid dashboard"))
-	return nil
-}
+func BaseURL(cfg *config.Config) string { return cfg.BaseURL() }
 
 // ---- non-interactive (Docker, scripts) ----
 
@@ -894,6 +1026,8 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	if v := env("AGID_LISTEN"); v != "" {
 		w.cfg.Listen = v
+	} else {
+		w.freePort()
 	}
 	if v := env("AGID_DASHBOARD_PASSWORD"); v != "" {
 		h, err := dashboard.HashPassword(v)

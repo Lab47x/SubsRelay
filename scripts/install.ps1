@@ -36,8 +36,20 @@ if ($got -ine $want) {
   throw "Checksum mismatch for $file"
 }
 Expand-Archive -Path "$tmp\agid.zip" -DestinationPath $tmp -Force
-Copy-Item "$tmp\agid.exe" "$dir\agid.exe" -Force
+$target = "$dir\agid.exe"
+$updating = Test-Path $target
+if ($updating) {
+  # A running agid.exe (SubsRelay in the background) can't be overwritten, but it can be renamed.
+  # Move it aside, and remove copies earlier updates moved aside once nothing runs them.
+  Get-ChildItem -Path "$target.old-*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  Move-Item -Path $target -Destination ("$target.old-" + [Guid]::NewGuid().ToString("N").Substring(0, 8)) -Force
+}
+Copy-Item "$tmp\agid.exe" $target -Force
 Remove-Item -Recurse -Force $tmp
+if ($updating) {
+  # Restart SubsRelay if it runs in the background, so it uses the new version. Not fatal.
+  try { & $target service restart --if-running } catch { Write-Host "Restart SubsRelay with: agid service restart" }
+}
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
   [Environment]::SetEnvironmentVariable("Path", (($userPath, $dir) | Where-Object { $_ }) -join ";", "User")

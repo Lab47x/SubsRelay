@@ -21,6 +21,17 @@ SubsRelay (`agid`) is a single Go binary that runs on your machine, server or Do
 
 The install scripts ask `https://subsrelay.com/download/latest` for the latest release, download its archive and check it against that release's `checksums.txt`, so they work once a `v*` tag has been released (see [Releases](#releases)). `AGID_VERSION=v1.2.3` installs a given release. A build from source does not need a SubsRelay account; release builds do.
 
+### Update
+
+```sh
+agid update                    # install the newest release and restart SubsRelay
+agid update --version v1.2.3   # install a given release
+```
+
+`agid update` replaces the program you run with the newest release, after checking the download against that release's `checksums.txt`, and restarts SubsRelay if it runs in the background, so it runs the new version. Running the install command again does the same. On Windows, where a running `agid.exe` can't be overwritten, both move it aside as `agid.exe.old-…` first and remove that copy at the next update. A SubsRelay running in a terminal (`agid serve`) keeps the old version until you start it again.
+
+SubsRelay looks for a new release a minute after the server starts and then once a day (it never installs one by itself). When one is out, the dashboard shows a notice with the command to run, the `agid` menu offers "Update SubsRelay", and `agid doctor` says so. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
+
 **Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). For Claude Code installed with `npm install -g @anthropic-ai/claude-code` and Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `claude.exe` or `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
@@ -31,21 +42,20 @@ Run:
 agid
 ```
 
-The first run opens a guided setup in the terminal:
+The first run opens a short setup in the terminal, then hands over to the dashboard:
 
 1. Detects Claude Code, Codex and Antigravity and whether each is signed in.
-2. Lets you pick providers (at least one).
+2. Lets you pick providers (at least one). Each provider's questions include **Back to the provider list**, which keeps your picks and skips providers already set up.
 3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to SubsRelay's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Signs Antigravity in for SubsRelay, if you picked it (Linux and Windows): `agy login --no-browser` in SubsRelay's own home folder for agy prints a Google sign-in address for you to open and asks for the code. Setup does not install agy; when it is missing, setup links to [Google's install steps](https://antigravity.google/docs/getting-started).
 6. Connects OpenRouter through its browser sign-in (OAuth PKCE) or a pasted key, and lets you pick which models to expose.
 7. Runs Sign in with ChatGPT, if you picked ChatGPT (see [ChatGPT plan](#chatgpt-plan)).
-8. Sends a test prompt to each provider.
-9. Asks for a working folder, who can reach the API, and an optional dashboard password.
-10. Creates your first API key and prints the base URL.
-11. Offers to run SubsRelay in the background at login (systemd user unit, launchd agent, or Windows logon task).
+8. Saves the settings with the defaults (the working folder `workspace` in the data folder, this computer only at `127.0.0.1:8787`, no dashboard password), starts SubsRelay in the background, set to start when you log in (systemd user unit, launchd agent, or Windows logon task), and opens the dashboard with a one-time sign-in link. If it can't run in the background, setup offers to run it in the terminal instead. Over SSH, where no browser opens, setup offers to link the machine and create the first key in the terminal, and `agid dashboard` prints the `ssh -L 8787:127.0.0.1:8787 …` line that opens the dashboard from your own computer.
 
-After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers.
+The dashboard's **Get started** page does the rest: a test prompt for each agent, linking the machine to your SubsRelay account, and your first API key. Its **Settings** page changes the working folder, sets a dashboard password, and turns starting at login off.
+
+After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers; it restarts the background SubsRelay with the new settings.
 
 To sign a CLI in again, or for the first time in a container, run `agid login claude-code`, `agid login codex` or `agid login antigravity`. `agid login chatgpt` does the same for ChatGPT.
 
@@ -208,7 +218,7 @@ agid profiles
 
 Keys are shown once and stored only as an HMAC. A key's name (1 to 64 characters) says which program uses it. Rotating a key, from the CLI or the dashboard's API keys page, issues a new key with the same name, profile, lifetime, scope and on/off state, and revokes the old one in the same step.
 
-- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard. A global key reaches only runs that stay off your disk outside the run folder: chat-only models, requests with client tools (the model then sees only your app's tools), and Claude Code under a profile without a command tool such as `Bash`. Without client tools, Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance. `/v1/models` still lists them, since they work with client tools.
+- **Scope.** Keys are **local** by default: they work only on requests that reach this machine directly (its own address, Docker, or your LAN). A **global** key also works through SubsRelay Cloud, from anywhere, once Cloud is set up; until then it works like a local key. Make a key global only for a program that runs outside your network, and change a key's scope at any time with `agid keys scope` or on the dashboard (which offers global keys once your plan includes Cloud, and can always make a global key local). A global key reaches only runs that stay off your disk outside the run folder: chat-only models, requests with client tools (the model then sees only your app's tools), and Claude Code under a profile without a command tool such as `Bash`. Without client tools, Codex, and Claude Code under a profile with a command tool, answer 403 to a global key, on every entrance. `/v1/models` still lists them, since they work with client tools.
 - **Disable and enable.** A disabled key is refused (401) until you enable it again, for example while you look into unexpected use. Revoking is final; disabling is not.
 
 Each key has a **profile** that limits it:
@@ -225,13 +235,17 @@ Edit or add profiles in `~/.agenticid/config.toml` (`[profiles.<name>]`): allowe
 
 ## Dashboard
 
-Open `http://127.0.0.1:8787/dashboard/`. Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works.
+Open `http://127.0.0.1:8787/dashboard/` (in a browser, `http://127.0.0.1:8787/` and the API address `/v1` lead there too). Sign in with the password from setup, or run `agid dashboard` on the machine for a one-time link. After 5 password attempts in 15 minutes, password sign-in pauses until the 15 minutes have passed; the one-time link still works. When only this computer can reach the dashboard (a `127.0.0.1` or `localhost` address), a sign-in lasts 30 days and renews while you use it; when other computers can reach it, 12 hours. Starting SubsRelay in the background also adds a "SubsRelay dashboard" shortcut to the Windows Start menu, or to the app list of a Linux desktop, which opens this address (`agid service uninstall` removes it).
 
+- **Get started:** what is left to set up on this machine: a test prompt for each agent, linking the machine to your SubsRelay account (the dashboard shows the code to check in the portal, as `agid link` does), and your first API key. The dashboard opens here until all three are done. A last step, "Connect your first app", links to the setup guides for n8n, the OpenAI SDKs, LangChain, Open WebUI and Continue, and is done once an app has sent a request with one of the keys.
 - **Overview:** requests, tokens, estimated cost, error rate and latency, with daily charts per provider
 - **Usage:** per API key and per model
 - **Logs:** recent requests with filters and error details
-- **API keys:** create, revoke
+- **API keys:** create, revoke, rotate, turn off and on, change scope. A new key is shown once, with copy buttons, the base URL, the models its profile allows and a request to try from a terminal.
 - **Providers:** sign-in status, versions, OpenRouter credit, exposed models
+- **Settings:** the working folder (only while SubsRelay listens on this computer alone; otherwise set it in `config.toml`) and the dashboard password, saved to `config.toml` and used at once; starting at login, on or off; who can reach the API (shown; set `listen`, `tls_cert` and `tls_key` in `config.toml` to change it)
+
+The sidebar shows the running version, and a notice at the top says when a newer SubsRelay is out (see [Update](#update)).
 
 Costs for Claude Code are Claude's own API-equivalent estimates (plans are not billed per token); OpenRouter costs are what OpenRouter reports; ChatGPT and local models show $0. Prompts and replies are not stored unless you set `log_content = true`. Rows older than `retention_days` (90) are deleted.
 
@@ -252,14 +266,19 @@ docker compose restart agenticid
 ```sh
 agid service install     # systemd user unit (Linux, with linger), launchd agent (macOS), logon task (Windows)
 agid service status
+agid service restart     # for example after changing config.toml
 agid service uninstall
 ```
 
 The service runs as your user, because the CLIs keep their sign-ins in your profile (on macOS, Claude Code keeps SubsRelay's sign-in in your login keychain).
 
+On Windows, the logon task is for your own sign-in only and runs with your normal rights, so installing it needs no administrator terminal. It runs `agid serve --background`, which opens no console window and logs to `logs\agid.log` in the data folder; it keeps running on battery and has no time limit. A task made by SubsRelay 1.0.0 from an administrator terminal can only be replaced from one: run `schtasks /Delete /TN AgenticID /F` there once.
+
+Turn starting at login off or on in the dashboard (Settings). That leaves SubsRelay running either way.
+
 ## Security
 
-- Listens on `127.0.0.1:8787` by default. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
+- Listens on `127.0.0.1:8787` by default. If another program already uses port 8787, the first setup picks the next free port (8788, and so on, up to ten) and says so; later, `agid serve` and setup explain a taken port instead of starting. Other addresses require TLS (`tls_cert`, `tls_key`) or an explicit `--allow-insecure-remote` (used inside Docker, where the host port stays private).
 - On a loopback address, requests must use `127.0.0.1`, `localhost`, `[::1]` or `host.docker.internal` with the server's port in the `Host` header; anything else gets 421. This stops web pages from reaching the server through DNS rebinding.
 - Claude Code runs in its restricted mode (`--restricted`) with only the profile's tools (`--tools`; a profile with no tools gets none) and no MCP servers from the folder or your user config (`--strict-mcp-config`). Its file tools stay in the run's folder, and the folder's `.claude` settings, hooks and MCP servers are not loaded. Only managed settings apply. A custom profile that adds `Bash` or another command tool gives up the folder limit for that tool; `agid doctor` and `agid serve` warn about such profiles.
 - A run folder that is SubsRelay's data folder or contains it (for example `folders = ["~"]`) is refused, so runs cannot reach the secrets kept there. `agid setup`, `agid doctor` and `agid serve` check the workspace and every profile's folders, and the server will not start while one of them is refused. The default workspace inside the data folder is fine.
@@ -288,7 +307,8 @@ agid sources ...          local model sources: list, find, add, remove
 agid cli ...              SubsRelay's copies of Claude Code and Codex: list, install, update, remove
 agid sessions [end <id>]  list or end agent sessions
 agid logs [--errors]      recent requests
-agid service ...          install, uninstall, status
+agid service ...          install, uninstall, status, restart
+agid update               install the newest release and restart SubsRelay
 ```
 
 ## Releases

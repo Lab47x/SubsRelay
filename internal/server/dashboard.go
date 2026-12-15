@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,14 +15,42 @@ import (
 	"github.com/lab47x/agenticid/brand"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
+	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
 
 const (
 	adminCookie = "agid_admin"
-	adminTTL    = 12 * time.Hour
+	// adminTTL is how long a dashboard sign-in lasts when other computers
+	// can reach the dashboard; localTTL when only this computer can, renewed
+	// as the dashboard is used, so it stays signed in like other apps.
+	adminTTL = 12 * time.Hour
+	localTTL = 30 * 24 * time.Hour
 )
+
+// sessionTTL is how long a dashboard sign-in made or used with r lasts. The
+// long one needs a loopback listen address and a request that came straight
+// from this computer: a proxy or tunnel here can make the dashboard reachable
+// from other devices, and says so in a forwarding header. A header can only
+// make a sign-in shorter.
+func (s *Server) sessionTTL(r *http.Request) time.Duration {
+	if host, _, err := net.SplitHostPort(s.Cfg.Listen); err != nil || !isLoopbackHost(host) {
+		return adminTTL
+	}
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return adminTTL
+		}
+	}
+	return localTTL
+}
+
+func (s *Server) setAdminCookie(w http.ResponseWriter, r *http.Request, tok string) {
+	ttl := s.sessionTTL(r)
+	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: tok, Path: "/dashboard", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: int(ttl.Seconds())})
+}
 
 func (s *Server) mountDashboard(mux *http.ServeMux) {
 	static, _ := fs.Sub(dashboard.Files, "static")
@@ -29,6 +58,18 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/dashboard/", http.StatusFound)
 	})
+	// People paste the address SubsRelay prints, or its root, into a browser:
+	// send them to the dashboard. Programs get a JSON 404 that says where to go.
+	toDashboard := func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/dashboard/", http.StatusFound)
+			return
+		}
+		writeError(w, 404, "not_found", "This is SubsRelay's address for programs: they call /v1/models and /v1/chat/completions here. The dashboard is at /dashboard/.")
+	}
+	mux.HandleFunc("GET /{$}", toDashboard)
+	mux.HandleFunc("GET /v1", toDashboard)
+	mux.HandleFunc("GET /v1/{$}", toDashboard)
 	mux.HandleFunc("GET /dashboard/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
@@ -67,6 +108,15 @@ func (s *Server) mountDashboard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/enable", s.admin(s.apiEnableKey))
 	mux.HandleFunc("POST /dashboard/api/keys/{id}/scope", s.admin(s.apiKeyScope))
 	mux.HandleFunc("GET /dashboard/api/providers", s.admin(s.apiProviders))
+	mux.HandleFunc("POST /dashboard/api/providers/{name}/test", s.admin(s.apiTestAgent))
+	mux.HandleFunc("GET /dashboard/api/start", s.admin(s.apiStart))
+	mux.HandleFunc("GET /dashboard/api/link", s.admin(s.apiLinkState))
+	mux.HandleFunc("POST /dashboard/api/link", s.admin(s.apiLink))
+	mux.HandleFunc("GET /dashboard/api/version", s.admin(s.apiVersion))
+	mux.HandleFunc("GET /dashboard/api/settings", s.admin(s.apiSettings))
+	mux.HandleFunc("POST /dashboard/api/settings/workspace", s.admin(s.apiSetWorkspace))
+	mux.HandleFunc("POST /dashboard/api/settings/password", s.admin(s.apiSetPassword))
+	mux.HandleFunc("POST /dashboard/api/settings/start-at-login", s.admin(s.apiSetStartAtLogin))
 }
 
 // admin requires a dashboard session, and a custom header on writes so a
@@ -75,8 +125,11 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(adminCookie)
 		if err != nil || !s.Store.ValidAdminSession(c.Value) {
-			writeJSON(w, 401, map[string]any{"error": "login required", "password_set": s.Cfg.Dashboard.PasswordHash != ""})
+			writeJSON(w, 401, map[string]any{"error": "login required", "password_set": s.passwordHash() != ""})
 			return
+		}
+		if ttl := s.sessionTTL(r); ttl > adminTTL && s.Store.RenewAdminSession(c.Value, ttl) {
+			s.setAdminCookie(w, r, c.Value)
 		}
 		if r.Method != http.MethodGet && r.Header.Get("X-Agid-Dashboard") != "1" {
 			writeJSON(w, 403, map[string]any{"error": "missing X-Agid-Dashboard header"})
@@ -88,11 +141,10 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) startAdminSession(w http.ResponseWriter, r *http.Request) error {
 	tok := keys.RandomToken(40)
-	if err := s.Store.AddAdminSession(tok, adminTTL); err != nil {
+	if err := s.Store.AddAdminSession(tok, s.sessionTTL(r)); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: tok, Path: "/dashboard", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: int(adminTTL.Seconds())})
+	s.setAdminCookie(w, r, tok)
 	return nil
 }
 
@@ -160,7 +212,7 @@ func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
-	if !dashboard.CheckPassword(s.Cfg.Dashboard.PasswordHash, body.Password) {
+	if !dashboard.CheckPassword(s.passwordHash(), body.Password) {
 		time.Sleep(s.loginDelay)
 		writeJSON(w, 401, map[string]any{"error": "wrong password"})
 		return
@@ -262,7 +314,31 @@ func (s *Server) apiKeys(w http.ResponseWriter, r *http.Request) {
 	for name, p := range s.Cfg.Profiles {
 		profiles = append(profiles, map[string]any{"name": name, "description": p.Description})
 	}
-	writeJSON(w, 200, map[string]any{"keys": out, "profiles": profiles})
+	writeJSON(w, 200, map[string]any{"keys": out, "profiles": profiles, "cloud": s.cloudPlan()})
+}
+
+// cloudPlan reports whether this Machine's Plan includes Cloud, where a
+// global key works. Until then the dashboard leaves global keys out.
+func (s *Server) cloudPlan() bool {
+	if s.Account == nil {
+		return false
+	}
+	p := s.Account.Status().Plan
+	return p == "cloud" || p == "business"
+}
+
+// newKey is what the dashboard shows once for a new key: the key, the address
+// programs call, and the models its profile allows.
+func (s *Server) newKey(full string, k *store.APIKey) map[string]any {
+	models := []string{}
+	if prof, ok := s.Cfg.Profiles[k.Profile]; ok {
+		for _, m := range s.Providers.Models() {
+			if policy.AllowsModel(prof, m.ID) {
+				models = append(models, m.ID)
+			}
+		}
+	}
+	return map[string]any{"id": k.ID, "key": full, "base_url": s.Cfg.BaseURL(), "models": models}
 }
 
 func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +360,7 @@ func (s *Server) apiCreateKey(w http.ResponseWriter, r *http.Request) {
 		keyError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
+	writeJSON(w, 200, s.newKey(full, k))
 }
 
 func (s *Server) apiRevokeKey(w http.ResponseWriter, r *http.Request) {
@@ -329,7 +405,7 @@ func (s *Server) apiRotateKey(w http.ResponseWriter, r *http.Request) {
 		keyError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"id": k.ID, "key": full})
+	writeJSON(w, 200, s.newKey(full, k))
 }
 
 // keyError writes a keyring refusal for the dashboard.
@@ -358,5 +434,5 @@ func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 		models = append(models, map[string]string{"id": m.ID, "provider": m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"providers": list, "openrouter_key": orInfo, "models": models,
-		"listen": s.Cfg.Listen, "workspace": s.Cfg.Workspace})
+		"listen": s.Cfg.Listen, "workspace": s.Policy.Workspace()})
 }

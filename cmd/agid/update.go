@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/server"
 	"github.com/lab47x/agenticid/internal/service"
 	"github.com/lab47x/agenticid/internal/setup"
 	"github.com/lab47x/agenticid/internal/update"
@@ -40,11 +42,8 @@ func updateCmd(ctx context.Context, args []string) error {
 	} else if !strings.HasPrefix(tag, "v") {
 		tag = "v" + tag
 	}
-	exe, err := os.Executable()
+	exe, err := program()
 	if err != nil {
-		return err
-	}
-	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
 	fmt.Printf("Updating SubsRelay %s to %s…\n", version, strings.TrimPrefix(tag, "v"))
@@ -53,6 +52,71 @@ func updateCmd(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("✓ Installed SubsRelay %s at %s\n", strings.TrimPrefix(tag, "v"), exe)
 	return restartRunning(ctx)
+}
+
+// program is this program's file, which an update replaces.
+func program() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+// What the dashboard's Update now uses: the newest release, installing it,
+// and having the background service start SubsRelay again. Tests replace them.
+var (
+	latestRelease  = update.Latest
+	installRelease = update.Install
+	restartSelf    = service.RestartSelf
+)
+
+// dashboardUpdate is the dashboard's Update now for `agid serve`: it installs
+// the newest release over this program and has the background service start
+// SubsRelay again on it once stop has stopped this one. It is nil where
+// SubsRelay can't update itself: in Docker, where the image is updated, and
+// in a development build.
+func dashboardUpdate(cfg *config.Config, background bool, stop func()) func(context.Context) (server.Updated, error) {
+	if serviceInstaller() == nil || !update.Release(version) {
+		return nil
+	}
+	return func(ctx context.Context) (server.Updated, error) { return updateNow(ctx, cfg, background, stop) }
+}
+
+// updateNow is dashboardUpdate's work.
+func updateNow(ctx context.Context, cfg *config.Config, background bool, stop func()) (server.Updated, error) {
+	client := &http.Client{Timeout: 5 * time.Minute}
+	base := update.Base()
+	tag, err := latestRelease(ctx, client, base)
+	if err != nil {
+		return server.Updated{}, err
+	}
+	// What the dashboard, the menu and doctor show from now on.
+	_ = update.SaveCheck(config.Home(), update.Check{Latest: tag, Checked: time.Now().UTC()})
+	if !update.Newer(tag, version) {
+		return server.Updated{}, fmt.Errorf("SubsRelay %s is the newest release", version)
+	}
+	exe, err := program()
+	if err != nil {
+		return server.Updated{}, err
+	}
+	v := strings.TrimPrefix(tag, "v")
+	if err := installRelease(ctx, client, base, tag, runtime.GOOS, runtime.GOARCH, exe); err != nil {
+		return server.Updated{}, err
+	}
+	// Where the new SubsRelay will answer, as host:port.
+	u, err := url.Parse(cfg.BaseURL())
+	if err != nil {
+		return server.Updated{}, err
+	}
+	restarting, err := restartSelf(background, u.Host)
+	if err != nil {
+		return server.Updated{}, fmt.Errorf("SubsRelay %s is installed, but couldn't restart on it: %w. Run `agid service restart`", v, err)
+	}
+	if !restarting {
+		return server.Updated{Version: v}, nil
+	}
+	return server.Updated{Version: v, Restart: stop}, nil
 }
 
 // restartRunning restarts the background SubsRelay, if one is running, so it

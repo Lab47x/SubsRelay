@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lab47x/agenticid/internal/account"
@@ -59,6 +60,9 @@ type Server struct {
 	// instance tells this process apart from the SubsRelay it replaces in a
 	// restart: /healthz reports it, so a restart can wait for the new one.
 	instance string
+	// updating is set while the dashboard's Update now runs, and for good
+	// once it has restarted SubsRelay.
+	updating atomic.Bool
 }
 
 // Options are what a server is built from.

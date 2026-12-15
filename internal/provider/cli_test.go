@@ -34,6 +34,42 @@ func TestNpmNativeCodex(t *testing.T) {
 	}
 }
 
+// TestNpmNativeClaude checks that the native claude.exe of a global npm
+// install is found: bin/claude.exe once the postinstall has copied it there,
+// else the platform package's own copy, and never the text placeholder.
+func TestNpmNativeClaude(t *testing.T) {
+	write := func(p, body string) {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o755)
+	}
+	for _, tc := range []struct{ goarch, pkg string }{
+		{"amd64", "claude-code-win32-x64"},
+		{"arm64", "claude-code-win32-arm64"},
+	} {
+		npm := t.TempDir()
+		modules := filepath.Join(npm, "node_modules", "@anthropic-ai")
+		placeholder := filepath.Join(modules, "claude-code", "bin", "claude.exe")
+		write(placeholder, "echo Run the postinstall") // install scripts skipped
+		if got := npmNativeClaude(npm, tc.goarch); got != "" {
+			t.Fatalf("%s: placeholder only: %q", tc.goarch, got)
+		}
+		nested := filepath.Join(modules, "claude-code", "node_modules", "@anthropic-ai", tc.pkg, "claude.exe")
+		write(nested, "MZ nested")
+		if got := npmNativeClaude(npm, tc.goarch); got != nested {
+			t.Fatalf("%s: got %q, want the nested platform copy %q", tc.goarch, got, nested)
+		}
+		beside := filepath.Join(modules, tc.pkg, "claude.exe")
+		write(beside, "MZ beside")
+		if got := npmNativeClaude(npm, tc.goarch); got != beside {
+			t.Fatalf("%s: got %q, want the platform package beside it %q", tc.goarch, got, beside)
+		}
+		write(placeholder, "MZ copied by postinstall")
+		if got := npmNativeClaude(npm, tc.goarch); got != placeholder {
+			t.Fatalf("%s: got %q, want bin/claude.exe after postinstall", tc.goarch, got)
+		}
+	}
+}
+
 // fakeCLI writes a shell script that answers --version, and runs body for
 // any other command.
 func fakeCLI(t *testing.T, name, version, body string) string {
@@ -166,5 +202,17 @@ func TestManagedCopy(t *testing.T) {
 	r = (&Codex{Managed: root}).Check(ctx)
 	if !r.TooOld || !strings.Contains(r.Detail, "agid cli update codex") {
 		t.Fatalf("old copy: %+v", r)
+	}
+}
+
+// TestPathDirs keeps only absolute folders: an empty or relative PATH entry,
+// or an APPDATA that isn't set, would make the npm search look in the
+// current folder.
+func TestPathDirs(t *testing.T) {
+	abs := t.TempDir()
+	sep := string(os.PathListSeparator)
+	t.Setenv("PATH", sep+"."+sep+abs+sep+filepath.Join("rel", "bin")+sep)
+	if got := pathDirs(filepath.Join(os.Getenv("NO_SUCH_VAR"), "npm"), filepath.Join(abs, "npm")); !slices.Equal(got, []string{abs, filepath.Join(abs, "npm")}) {
+		t.Fatalf("pathDirs = %q", got)
 	}
 }

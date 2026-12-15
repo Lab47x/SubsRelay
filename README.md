@@ -32,7 +32,7 @@ agid update --version v1.2.3   # install a given release
 
 SubsRelay looks for a new release a minute after the server starts and then once a day (it never installs one by itself). When one is out, the dashboard shows a notice with the command to run, the `agid` menu offers "Update SubsRelay", and `agid doctor` says so. The last check is kept in `update.json` in the data folder. Builds from source (version `dev`) don't look.
 
-**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). Install Claude Code with its native installer. For Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
+**Requirements:** Claude Code v2.1.259 or later, and Codex 0.133.0 or later. If you have neither, or yours is too old, setup installs SubsRelay's own copy (see [CLI installs](#cli-installs)). On Windows, SubsRelay runs only native `.exe` files, never npm's `.cmd` or `.bat` launchers (Windows runs those through `cmd.exe`, which could turn request text into commands). For Claude Code installed with `npm install -g @anthropic-ai/claude-code` and Codex installed with `npm install -g @openai/codex`, SubsRelay finds the native `claude.exe` or `codex.exe` inside the npm package. Otherwise, set `binary` under `[claude]` or `[codex]` in `config.toml` to a `.exe`.
 
 ## Set up
 

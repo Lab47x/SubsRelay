@@ -197,9 +197,10 @@ func updateCommand() string {
 	return "agid update"
 }
 
-// watchForUpdates looks for a newer SubsRelay release a minute after the
-// server starts and then daily, saving what it finds for the dashboard, the
-// menu and `agid doctor`, and logs a newer one. It never installs one.
+// watchForUpdates looks for a newer SubsRelay release once a day: a minute
+// after the server starts if the last look is a day old, then whenever it is
+// again. It saves what it finds for the dashboard, the menu and `agid
+// doctor`, and logs a newer one. It never installs one.
 func watchForUpdates(ctx context.Context, log *slog.Logger) {
 	if !update.Release(version) {
 		return

@@ -512,9 +512,11 @@ export function Install() {
       )}
       <H2 id="update">Update</H2>
       <p>
-        SubsRelay looks for a new release a minute after it starts and then once a day. It never installs one
-        by itself. When one is out, the <a href="/dashboard">dashboard</a> shows a notice at the top, the{' '}
-        <code>agid</code> menu offers to update, and <code>agid doctor</code> says so.
+        SubsRelay looks for a new release once a day: a minute after it starts if it hasn’t looked in the last
+        24 hours, then every 24 hours. It never installs one by itself. When one is out, the{' '}
+        <a href="/dashboard">dashboard</a> shows a notice at the top, the <code>agid</code> menu offers to
+        update, and <code>agid doctor</code> says so. To look right away, run <code>agid update</code>, which
+        always asks for the newest release.
       </p>
       <p>
         Choose <strong>Update now</strong> in the dashboard’s notice. SubsRelay downloads the release, checks

@@ -1,0 +1,152 @@
+package setup
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"slices"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/huh"
+
+	"github.com/lab47x/agenticid/internal/config"
+	"github.com/lab47x/agenticid/internal/provider"
+)
+
+// Prompt keeps macOS menus on a separate screen. Repainting from the
+// origin avoids accumulating rows when Terminal wraps an inline frame.
+// Restore the previous output before handing control to a provider CLI.
+func Prompt(fields ...huh.Field) error {
+	form := huh.NewForm(huh.NewGroup(fields...))
+	if runtime.GOOS == "darwin" && os.Getenv("TERM") != "dumb" {
+		form.WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithAltScreen())
+	}
+	return form.Run()
+}
+
+func (w *Wizard) prompt(field huh.Field) error {
+	w.promptErr = Prompt(field)
+	return w.promptErr
+}
+
+const saveProviders = "save"
+
+func (w *Wizard) providerOptions() []huh.Option[string] {
+	var opts []huh.Option[string]
+	enabled := w.cfg.EnabledProviders()
+	add := func(name, label, detail string) {
+		if slices.Contains(enabled, name) {
+			detail = "on"
+		}
+		if detail != "" {
+			label += " (" + detail + ")"
+		}
+		opts = append(opts, huh.NewOption(label, name))
+	}
+	cli := func(name, label string, s provider.Readiness) {
+		detail := "not installed"
+		if s.Path != "" {
+			detail = "installed"
+		}
+		if s.SignedIn {
+			detail = "signed in"
+		}
+		if s.TooOld {
+			detail = "update required"
+		}
+		add(name, label, detail)
+	}
+	cli(provider.NameClaude, "Claude Code", w.claude)
+	cli(provider.NameCodex, "Codex", w.codex)
+	if w.agyOffered() {
+		cli(provider.NameAntigravity, "Antigravity", w.agy)
+	}
+	add(provider.NameOpenRouter, "OpenRouter", "")
+	add(provider.NameChatGPT, "ChatGPT", "")
+	for _, s := range w.cfg.Local {
+		add(sourceValue(s.Name), s.Name, "on")
+	}
+	for _, s := range w.found {
+		add(sourceValue(s.Name), s.Kind, "detected")
+	}
+	if len(enabled) > 0 {
+		add(saveProviders, "Save and continue", "")
+	}
+	return opts
+}
+
+// Each Enter acts on a single row. Existing providers stay on unless
+// explicitly disabled. No changes are saved until Save and continue.
+func (w *Wizard) chooseProviders() error {
+	if w.pick == nil {
+		w.pick = func(options []huh.Option[string], initial string) (string, error) {
+			if initial == "" {
+				initial = options[0].Value
+			}
+			field := huh.NewSelect[string]().Title("Providers").Description("Enter to configure a provider. Choose Save and continue when done.").Options(options...).Value(&initial)
+			err := Prompt(field)
+			return initial, err
+		}
+	}
+	if w.step == nil {
+		w.step = w.setupProvider
+	}
+	initial := ""
+	for {
+		name, err := w.pick(w.providerOptions(), initial)
+		if err != nil {
+			return err
+		}
+		if name == saveProviders {
+			return nil
+		}
+		initial = name
+		if src, ok := strings.CutPrefix(name, "source:"); ok {
+			if w.cfg.Source(src) != nil {
+				if w.choose("Remove "+src+" and its saved key?", "", "", huh.NewOption("Keep it", "keep"), huh.NewOption("Remove", "remove")) == "remove" {
+					w.cfg.Local = slices.DeleteFunc(w.cfg.Local, func(s config.LocalSource) bool { return s.Name == src })
+					delete(w.sec.SourceKeys, src)
+					initial = ""
+				}
+				if w.promptErr != nil {
+					return w.promptErr
+				}
+			} else {
+				for i, f := range w.found {
+					if f.Name == src {
+						w.cfg.Local = append(w.cfg.Local, config.LocalSource{Name: src, BaseURL: f.BaseURL})
+						w.found = slices.Delete(w.found, i, i+1)
+						initial = saveProviders
+						break
+					}
+				}
+			}
+			continue
+		}
+		if slices.Contains(w.cfg.EnabledProviders(), name) {
+			action := w.choose(fmt.Sprintf("%s is on", name), "", "", huh.NewOption("Configure", "configure"), huh.NewOption("Turn off", "disable"))
+			if w.promptErr != nil {
+				return w.promptErr
+			}
+			if action == "disable" {
+				w.enable(name, false)
+				continue
+			}
+			if action == goBack {
+				continue
+			}
+		}
+		result := w.step(name)
+		if w.promptErr != nil {
+			return w.promptErr
+		}
+		switch result {
+		case on:
+			w.enable(name, true)
+			initial = saveProviders
+		case off:
+			w.enable(name, false)
+		}
+	}
+}

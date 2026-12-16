@@ -234,8 +234,8 @@ func home(ctx context.Context) error {
 			status += "\nSubsRelay " + newer + " is out (you have " + version + ")."
 		}
 		choice := ""
-		err = huh.NewSelect[string]().Title("SubsRelay").Description(status).
-			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice).Run()
+		err = setup.Prompt(huh.NewSelect[string]().Title("SubsRelay").Description(status).
+			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice))
 		if err != nil {
 			return err
 		}
@@ -943,10 +943,10 @@ func interactiveKey() error {
 	for _, n := range names {
 		opts = append(opts, huh.NewOption(n+" - "+cfg.Profiles[n].Description, n))
 	}
-	if err := huh.NewForm(huh.NewGroup(
+	if err := setup.Prompt(
 		huh.NewInput().Title("Which program is this key for?").Value(&name).Validate(keys.CheckName),
 		huh.NewSelect[string]().Title("What may it do?").Options(opts...).Value(&profile),
-	)).Run(); err != nil {
+	); err != nil {
 		return err
 	}
 	return keysCmd([]string{"create", "--name", strings.TrimSpace(name), "--profile", profile})

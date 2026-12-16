@@ -15,6 +15,7 @@ import (
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/setup"
 )
 
 const restartNote = "Restart the server (`agid serve`, or the service) for the change to take effect."
@@ -175,7 +176,7 @@ func findSources(ctx context.Context, cfg *config.Config, sec *config.Secrets, y
 		add := yes
 		if !yes {
 			add = true
-			if err := huh.NewConfirm().Title(fmt.Sprintf("Offer its models as %s/<model>?", f.Name)).Value(&add).Run(); err != nil {
+			if err := setup.Prompt(huh.NewConfirm().Title(fmt.Sprintf("Offer its models as %s/<model>?", f.Name)).Value(&add)); err != nil {
 				return err
 			}
 		}

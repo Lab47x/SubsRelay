@@ -25,7 +25,9 @@ func TestWaitReadyTLS(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/healthz" {
 			http.NotFound(w, r)
+			return
 		}
+		w.Write([]byte(`{"status":"ok"}`))
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -61,5 +63,18 @@ func TestWaitReadyTLS(t *testing.T) {
 		if got := Running(ctx, cfg); got != c.want {
 			t.Errorf("%s: Running %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+func TestRunningRejectsUnrelatedHTTPServer(t *testing.T) {
+	for _, response := range []string{"", "<html>hello</html>", `{"status":"down"}`, "{}"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(response))
+		}))
+		cfg := &config.Config{Listen: srv.Listener.Addr().String()}
+		if Running(context.Background(), cfg) {
+			t.Errorf("mistook %q for a running SubsRelay", response)
+		}
+		srv.Close()
 	}
 }

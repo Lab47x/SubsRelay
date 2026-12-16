@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -820,13 +821,18 @@ func parseDuration(s string) (time.Duration, error) {
 		return 0, nil
 	}
 	if d, ok := strings.CutSuffix(s, "d"); ok {
-		var n int
-		if _, err := fmt.Sscanf(d, "%d", &n); err != nil {
+		n, err := strconv.ParseUint(d, 10, 64)
+		const day = 24 * time.Hour
+		if err != nil || n == 0 || n > uint64((1<<63-1)/day) {
 			return 0, fmt.Errorf("bad duration %q", s)
 		}
-		return time.Duration(n) * 24 * time.Hour, nil
+		return time.Duration(n) * day, nil
 	}
-	return time.ParseDuration(s)
+	ttl, err := time.ParseDuration(s)
+	if err != nil || ttl <= 0 {
+		return 0, fmt.Errorf("use a positive duration or never, got %q", s)
+	}
+	return ttl, nil
 }
 
 func keysCmd(args []string) error {
@@ -851,6 +857,9 @@ func keysCmd(args []string) error {
 		expires := fs.String("expires", "", "lifetime such as 90d or 720h; empty = never")
 		global := fs.Bool("global", false, "also accept the key through Cloud (keys are local by default)")
 		fs.Parse(args)
+		if fs.NArg() != 0 {
+			return fmt.Errorf("unexpected argument %q to keys create", fs.Arg(0))
+		}
 		d, err := parseDuration(*expires)
 		if err != nil {
 			return err
@@ -975,12 +984,16 @@ func profilesCmd() error {
 }
 
 func sessionsCmd(args []string) error {
+	if len(args) != 0 && !(len(args) == 1 && args[0] == "list") &&
+		!(len(args) == 2 && args[0] == "end" && args[1] != "") {
+		return errors.New("usage: agid sessions [list | end <id>]")
+	}
 	_, st, _, err := openStore()
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	if len(args) >= 2 && args[0] == "end" {
+	if len(args) == 2 {
 		if err := st.DeleteSession(args[1]); err != nil {
 			return err
 		}

@@ -582,9 +582,12 @@ func healthz(ctx context.Context, client *http.Client, url string) (string, bool
 		return "", false
 	}
 	var body struct {
+		Status   string `json:"status"`
 		Instance string `json:"instance"`
 	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&body)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<10)).Decode(&body); err != nil || body.Status != "ok" {
+		return "", false
+	}
 	return body.Instance, true
 }
 

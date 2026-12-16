@@ -254,6 +254,11 @@ func TestWindowsLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(f.bin, 0o700)
+	// Windows ignores a folder's read-only mode, so there the files are held
+	// open instead, as a running program and its log are.
+	for _, p := range []string{f.prog, f.prog + ".old-1234abcd", filepath.Join(locked, "agid.log")} {
+		hold(t, p)
+	}
 	r := u.RemoveFiles(Everything, 42)
 	if r.Failed() {
 		t.Fatalf("failed: %+v", r.Steps)

@@ -34,6 +34,7 @@ func TestRemoveLinux(t *testing.T) {
 	goos = "linux"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	ran := fakeCommands(t)
 	if err := Remove(true); err != nil || len(*ran) != 0 || Installed() {
 		t.Fatalf("nothing installed: %v %v", err, *ran)
@@ -99,6 +100,7 @@ func TestRemoveMac(t *testing.T) {
 	goos = "darwin"
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	p := filepath.Join(home, "Library", "LaunchAgents", "dev.agenticid.plist")
 	os.MkdirAll(filepath.Dir(p), 0o755)
 	os.WriteFile(p, []byte("<plist/>"), 0o644)

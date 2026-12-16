@@ -175,6 +175,9 @@ func TestAntigravityRunNeedsVersion(t *testing.T) {
 			if !ok || pe.Type != "not_installed" || !strings.Contains(pe.Message, MinAntigravityVersion) {
 				t.Fatalf("err %v", err)
 			}
+			if st := a.Check(context.Background()); st.Ready || st.SignedIn || !st.TooOld || st.Detail != pe.Message {
+				t.Fatalf("readiness %+v disagrees with run error %v", st, err)
+			}
 			if b, err := os.ReadFile(ran); err == nil {
 				t.Fatalf("agy ran with %q", b)
 			}

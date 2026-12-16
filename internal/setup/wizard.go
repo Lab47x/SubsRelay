@@ -980,6 +980,18 @@ func BaseURL(cfg *config.Config) string { return cfg.BaseURL() }
 
 func (w *Wizard) runNonInteractive() error {
 	env := func(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+	firstKey, profile := env("AGID_FIRST_KEY_NAME"), env("AGID_FIRST_KEY_PROFILE")
+	if firstKey != "" {
+		if profile == "" {
+			profile = "readonly"
+		}
+		if err := keys.CheckName(firstKey); err != nil {
+			return fmt.Errorf("AGID_FIRST_KEY_NAME: %w", err)
+		}
+		if err := keys.CheckProfile(w.cfg, profile); err != nil {
+			return fmt.Errorf("AGID_FIRST_KEY_PROFILE: %w", err)
+		}
+	}
 	want := map[string]bool{}
 	for _, p := range strings.Split(env("AGID_PROVIDERS"), ",") {
 		if p = strings.TrimSpace(p); p != "" {
@@ -1069,7 +1081,11 @@ func (w *Wizard) runNonInteractive() error {
 		if !ok {
 			return fmt.Errorf("AGID_SOURCES: %q is not name=url", entry)
 		}
-		if w.cfg.Source(src.Name) != nil {
+		if existing := w.cfg.Source(src.Name); existing != nil {
+			// A stored source key belongs to the original endpoint.
+			if strings.TrimRight(existing.BaseURL, "/") != src.BaseURL {
+				return fmt.Errorf("AGID_SOURCES: source %q already uses a different URL. Choose a new name or explicitly remove the old source first", src.Name)
+			}
 			continue
 		}
 		w.cfg.Local = append(w.cfg.Local, src)
@@ -1101,19 +1117,15 @@ func (w *Wizard) runNonInteractive() error {
 		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login antigravity`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
 	}
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
-	if name := env("AGID_FIRST_KEY_NAME"); name != "" {
+	if firstKey != "" {
 		kr, err := keys.Open(w.cfg)
 		if err != nil {
-			return err
+			return fmt.Errorf("configuration saved but could not open the key database: %w", err)
 		}
 		defer kr.Close()
-		profile := env("AGID_FIRST_KEY_PROFILE")
-		if profile == "" {
-			profile = "readonly"
-		}
-		full, k, err := kr.Issue(name, profile, 0, keys.Local)
+		full, k, err := kr.Issue(firstKey, profile, 0, keys.Local)
 		if err != nil {
-			return fmt.Errorf("AGID_FIRST_KEY_NAME, AGID_FIRST_KEY_PROFILE: %w", err)
+			return fmt.Errorf("configuration saved but could not issue the first API key: %w", err)
 		}
 		PrintKey(w.cfg, k.Name, full)
 	}

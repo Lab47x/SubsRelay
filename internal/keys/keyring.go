@@ -117,7 +117,7 @@ func (k *Keyring) Issue(name, profile string, lifetime time.Duration, scope Scop
 	if err := CheckName(name); err != nil {
 		return "", nil, err
 	}
-	if err := k.checkProfile(profile); err != nil {
+	if err := CheckProfile(k.cfg, profile); err != nil {
 		return "", nil, err
 	}
 	if lifetime < 0 {
@@ -179,7 +179,7 @@ func (k *Keyring) Rotate(id string) (full string, key *store.APIKey, err error) 
 	if old.RevokedAt != nil {
 		return "", nil, invalid("key %s was revoked; create a new key instead", id)
 	}
-	if err := k.checkProfile(old.Profile); err != nil {
+	if err := CheckProfile(k.cfg, old.Profile); err != nil {
 		return "", nil, err
 	}
 	var lifetime time.Duration
@@ -260,12 +260,13 @@ func CheckName(name string) error {
 	return nil
 }
 
-func (k *Keyring) checkProfile(name string) error {
-	if _, ok := k.cfg.Profiles[name]; ok {
+// CheckProfile validates a key profile without opening the key database.
+func CheckProfile(cfg *config.Config, name string) error {
+	if _, ok := cfg.Profiles[name]; ok {
 		return nil
 	}
-	known := make([]string, 0, len(k.cfg.Profiles))
-	for n := range k.cfg.Profiles {
+	known := make([]string, 0, len(cfg.Profiles))
+	for n := range cfg.Profiles {
 		known = append(known, n)
 	}
 	sort.Strings(known)

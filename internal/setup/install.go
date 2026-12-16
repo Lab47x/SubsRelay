@@ -111,3 +111,13 @@ func settingsEnv(variable, dir string) map[string]string {
 	_ = os.MkdirAll(dir, 0o700)
 	return map[string]string{variable: dir, "ANTHROPIC_API_KEY": "", "OPENAI_API_KEY": "", "CODEX_API_KEY": ""}
 }
+
+// InitialConfig recognizes copies installed by agid cli install before
+// first setup. An existing configuration always takes precedence.
+func InitialConfig() *config.Config {
+	cfg := config.Default()
+	copies := managed.Copies{Root: config.CLIRoot(config.Home())}
+	cfg.Claude.Managed = copies.Program(managed.Claude) != ""
+	cfg.Codex.Managed = copies.Program(managed.Codex) != ""
+	return cfg
+}

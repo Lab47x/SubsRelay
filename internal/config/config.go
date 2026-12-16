@@ -59,6 +59,8 @@ type Config struct {
 type ClaudeConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Binary  string `toml:"binary,omitempty"`
+	// DetectedBinary records an automatic choice. A hand-edited binary stays pinned.
+	DetectedBinary string `toml:"detected_binary,omitempty"`
 	// Managed runs SubsRelay's own copy of Claude Code, which it installs
 	// and keeps up to date in cli/ of the data folder, instead of Binary or
 	// the user's own install.
@@ -79,6 +81,8 @@ type ClaudeConfig struct {
 type CodexConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Binary  string `toml:"binary,omitempty"`
+	// DetectedBinary records an automatic choice. A hand-edited binary stays pinned.
+	DetectedBinary string `toml:"detected_binary,omitempty"`
 	// Managed runs SubsRelay's own copy of Codex, as for Claude Code.
 	Managed   bool     `toml:"managed,omitempty"`
 	Auth      string   `toml:"auth"`
@@ -96,6 +100,8 @@ type CodexConfig struct {
 type AntigravityConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Binary  string `toml:"binary,omitempty"`
+	// DetectedBinary records an automatic choice. A hand-edited binary stays pinned.
+	DetectedBinary string `toml:"detected_binary,omitempty"`
 	// Models are the model names exposed as antigravity/<name>; other
 	// names are passed to the CLI too.
 	Models []string `toml:"models,omitempty"`
@@ -396,6 +402,16 @@ func Load() (*Config, error) {
 	c.Profiles = nil
 	if _, err := toml.Decode(string(b), c); err != nil {
 		return nil, fmt.Errorf("config.toml: %w", err)
+	}
+	// A package manager may have moved a previously detected executable.
+	for _, p := range []struct{ bin, detected *string }{{&c.Claude.Binary, &c.Claude.DetectedBinary}, {&c.Codex.Binary, &c.Codex.DetectedBinary}, {&c.Antigravity.Binary, &c.Antigravity.DetectedBinary}} {
+		if *p.bin != *p.detected {
+			*p.detected = ""
+		} else if *p.bin != "" {
+			if _, err := os.Stat(*p.bin); errors.Is(err, os.ErrNotExist) {
+				*p.bin, *p.detected = "", ""
+			}
+		}
 	}
 	if c.Profiles == nil {
 		c.Profiles = DefaultProfiles()

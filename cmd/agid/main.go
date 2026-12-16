@@ -46,7 +46,7 @@ const usage = `SubsRelay: one API for your Claude Code, Codex, Antigravity, Chat
 Usage:
   agid                         Setup on first run; afterwards a menu
   agid setup [--yes]           Run the setup wizard (--yes: no prompts, reads AGID_* env vars)
-  agid providers               Add, sign in to, or remove providers (same as setup)
+  agid providers [--rediscover] Add, sign in to, or remove providers (same as setup)
   agid login <claude-code|codex>  Sign a CLI in for SubsRelay (its own settings folder)
   agid login antigravity       Sign Antigravity in for SubsRelay and turn it on (Linux, Windows)
   agid login chatgpt           Sign in with ChatGPT: your ChatGPT plan as chatgpt/<model>
@@ -91,8 +91,11 @@ func main() {
 	case "setup", "providers", "init":
 		fs := flag.NewFlagSet("setup", flag.ExitOnError)
 		yes := fs.Bool("yes", false, "run without prompts, using AGID_* environment variables")
+		rediscover := fs.Bool("rediscover", false, "forget saved binary paths and detect installed CLIs again")
 		fs.Parse(args)
-		err = setup.Run(ctx, setupOptions(ctx, *yes))
+		opts := setupOptions(ctx, *yes)
+		opts.Rediscover = *rediscover
+		err = setup.Run(ctx, opts)
 		if err == nil && *yes {
 			err = linkHint()
 		}
@@ -640,7 +643,7 @@ func loginCmd(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: agid login claude-code | codex | antigravity | chatgpt")
 	}
-	cfg := config.Default()
+	cfg := setup.InitialConfig()
 	if config.Exists() {
 		var err error
 		if cfg, err = config.Load(); err != nil {

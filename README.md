@@ -72,6 +72,8 @@ The first run opens a short setup in the terminal, then hands over to the dashbo
 
 The dashboard's **Get started** page does the rest: a test prompt for each agent, linking the machine to your SubsRelay account, and your first API key. Its **Settings** page changes the working folder, sets a dashboard password, and turns starting at login off.
 
+If a package manager moves a CLI, SubsRelay searches again when the previously detected path disappears. For paths saved by older versions, `agid providers --rediscover` clears saved binary overrides for all providers and searches again. Managed copies and separate sign-ins are kept.
+
 After that, `agid` opens a small menu. Re-run `agid setup` (or `agid providers`) at any time to change providers; it restarts the background SubsRelay with the new settings.
 
 To sign a CLI in again, or for the first time in a container, run `agid login claude-code`, `agid login codex` or `agid login antigravity`. `agid login chatgpt` does the same for ChatGPT.

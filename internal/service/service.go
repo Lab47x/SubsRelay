@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/lab47x/agenticid/internal/config"
@@ -104,20 +105,25 @@ func writeUnit(bin string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	data, err := filepath.Abs(config.Home())
+	if err != nil {
+		return err
+	}
+	quote := func(s string) string { return strconv.Quote(strings.ReplaceAll(s, "%", "%%")) }
 	unit := fmt.Sprintf(`[Unit]
 Description=SubsRelay API gateway for Claude Code, Codex, Antigravity, ChatGPT, local models and OpenRouter
 After=network-online.target
 
 [Service]
 ExecStart=%s serve
-Environment=AGID_HOME=%s
-Environment=PATH=%s
+Environment=%s
+Environment=%s
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=default.target
-`, bin, config.Home(), servicePath(home))
+`, quote(strings.ReplaceAll(bin, "$", "$$")), quote("AGID_HOME="+data), quote("PATH="+servicePath(home)))
 	return os.WriteFile(filepath.Join(dir, name+".service"), []byte(unit), 0o644)
 }
 
@@ -139,8 +145,12 @@ func writePlist(bin string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	agidHome := config.Home()
+	agidHome, err := filepath.Abs(config.Home())
+	if err != nil {
+		return err
+	}
 	logDir := filepath.Join(agidHome, "logs")
+	logPath := xmlText(filepath.Join(logDir, "agid.log"))
 	_ = os.MkdirAll(logDir, 0o700)
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -158,7 +168,7 @@ func writePlist(bin string) error {
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, label, bin, agidHome, servicePath(home), filepath.Join(logDir, "agid.log"), filepath.Join(logDir, "agid.log"))
+`, label, xmlText(bin), xmlText(agidHome), xmlText(servicePath(home)), logPath, logPath)
 	return os.WriteFile(p, []byte(plist), 0o644)
 }
 

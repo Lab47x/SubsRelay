@@ -41,7 +41,7 @@ func TestTaskXML(t *testing.T) {
 		Command   string `xml:"Actions>Exec>Command"`
 		Arguments string `xml:"Actions>Exec>Arguments"`
 	}
-	d := xml.NewDecoder(strings.NewReader(taskXML(testSID, bin)))
+	d := xml.NewDecoder(strings.NewReader(taskXML(testSID, bin, `D:\A & B\data`)))
 	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	if err := d.Decode(&task); err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestTaskXML(t *testing.T) {
 	if s.NoBattery || s.StopOnBattery || s.Limit != "PT0S" || !s.Enabled || s.Multiple != "IgnoreNew" || s.RestartOnError.Count == 0 {
 		t.Fatalf("settings %+v", s)
 	}
-	if task.Command != bin || task.Arguments != "serve --background" {
+	if task.Command != bin || task.Arguments != `serve --background --data-dir "D:\A & B\data"` {
 		t.Fatalf("action %q %q", task.Command, task.Arguments)
 	}
 }
@@ -78,7 +78,7 @@ func TestUTF16File(t *testing.T) {
 // TestTaskXMLEnabled reads whether the task is on from schtasks' XML, in
 // UTF-16 or plain text, looking at the task's setting, not the trigger's.
 func TestTaskXMLEnabled(t *testing.T) {
-	on := taskXML(testSID, `C:\agid.exe`)
+	on := taskXML(testSID, `C:\agid.exe`, `C:\data`)
 	off := strings.Replace(on, "<AllowStartOnDemand>true</AllowStartOnDemand>\n    <Enabled>true</Enabled>",
 		"<AllowStartOnDemand>true</AllowStartOnDemand>\n    <Enabled>false</Enabled>", 1)
 	if off == on {

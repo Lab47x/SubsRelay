@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/proc"
 )
 
@@ -23,13 +24,21 @@ import (
 // task is registered from XML, for the current user's own logon only, as that
 // user with no extra rights.
 
+func xmlText(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
 // taskXML is the task definition for the user with SID sid, running bin.
-func taskXML(sid, bin string) string {
-	esc := func(s string) string {
-		var b strings.Builder
-		_ = xml.EscapeText(&b, []byte(s))
-		return b.String()
+func taskXML(sid, bin, home string) string {
+	// Windows paths cannot contain double quotes. Escape the trailing
+	// backslash of a drive root so it cannot quote the closing delimiter.
+	args := `serve --background --data-dir "` + home
+	if strings.HasSuffix(home, `\`) {
+		args += `\`
 	}
+	args += `"`
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -38,12 +47,12 @@ func taskXML(sid, bin string) string {
   <Triggers>
     <LogonTrigger>
       <Enabled>true</Enabled>
-      <UserId>` + esc(sid) + `</UserId>
+      <UserId>` + xmlText(sid) + `</UserId>
     </LogonTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
-      <UserId>` + esc(sid) + `</UserId>
+      <UserId>` + xmlText(sid) + `</UserId>
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>LeastPrivilege</RunLevel>
     </Principal>
@@ -73,8 +82,8 @@ func taskXML(sid, bin string) string {
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>` + esc(bin) + `</Command>
-      <Arguments>serve --background</Arguments>
+      <Command>` + xmlText(bin) + `</Command>
+      <Arguments>` + xmlText(args) + `</Arguments>
     </Exec>
   </Actions>
 </Task>
@@ -94,6 +103,13 @@ func utf16File(s string) []byte {
 // registerTask creates or replaces the logon task for the current user,
 // without starting it.
 func registerTask(bin string) error {
+	home, err := filepath.Abs(config.Home())
+	if err != nil {
+		return err
+	}
+	if strings.Contains(home, `"`) {
+		return errors.New("invalid data folder")
+	}
 	u, err := user.Current()
 	if err != nil {
 		return err
@@ -103,7 +119,7 @@ func registerTask(bin string) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(utf16File(taskXML(u.Uid, bin)))
+	_, err = f.Write(utf16File(taskXML(u.Uid, bin, home)))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

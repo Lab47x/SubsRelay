@@ -15,7 +15,6 @@ import (
 	"github.com/lab47x/agenticid/brand"
 	"github.com/lab47x/agenticid/internal/dashboard"
 	"github.com/lab47x/agenticid/internal/keys"
-	"github.com/lab47x/agenticid/internal/policy"
 	"github.com/lab47x/agenticid/internal/provider"
 	"github.com/lab47x/agenticid/internal/store"
 )
@@ -342,10 +341,8 @@ func (s *Server) cloudPlan() bool {
 func (s *Server) newKey(full string, k *store.APIKey) map[string]any {
 	models := []string{}
 	if prof, ok := s.Cfg.Profiles[k.Profile]; ok {
-		for _, m := range s.Providers.Models() {
-			if policy.AllowsModel(prof, m.ID) {
-				models = append(models, m.ID)
-			}
+		for _, m := range s.pickerModels(&prof) {
+			models = append(models, m.ID)
 		}
 	}
 	return map[string]any{"id": k.ID, "key": full, "base_url": s.Cfg.BaseURL(), "models": models}
@@ -440,7 +437,7 @@ func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 		orInfo, _ = or.CheckKey(ctx)
 	}
 	models := []map[string]string{}
-	for _, m := range s.Providers.Models() {
+	for _, m := range s.pickerModels(nil) {
 		models = append(models, map[string]string{"id": m.ID, "provider": m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"providers": list, "openrouter_key": orInfo, "models": models,

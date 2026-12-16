@@ -281,6 +281,49 @@ func TestDashboardKeys(t *testing.T) {
 	}
 }
 
+func TestPickerPrefersNamedModels(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		allowed, codex []string
+		want           string
+	}{
+		{"all providers", []string{"*"}, []string{"one", "two"}, "claude-code/sonnet,codex/one,codex/two,antigravity/example,openrouter/google/gemini-2.5-pro"},
+		{"one named model", []string{"codex", "codex/two"}, []string{"one", "two"}, "codex/two"},
+		{"legacy key", []string{"codex", "claude-code/*"}, []string{"one"}, "claude-code/sonnet,codex"},
+		{"empty catalog", []string{"codex", "codex/*"}, nil, "codex"},
+		{"no permitted fallback", []string{"codex/*"}, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, func(c *config.Config) {
+				c.Claude.Models = []string{"sonnet"}
+				c.Codex.Enabled, c.Codex.Models = true, tc.codex
+				c.Antigravity.Enabled, c.Antigravity.Models = true, []string{"example"}
+				p := c.Profiles["readonly"]
+				p.Models = tc.allowed
+				c.Profiles["readonly"] = p
+			})
+			codex := &fakeAgent{}
+			e.srv.Providers.Use(provider.NameCodex, codex)
+			e.srv.Providers.Use(provider.NameAntigravity, &fakeAgent{})
+			res := decode(t, e.do("GET", "/v1/models", e.key, nil, nil))
+			var ids []string
+			for _, d := range res["data"].([]any) {
+				ids = append(ids, d.(map[string]any)["id"].(string))
+			}
+			if got := strings.Join(ids, ","); got != tc.want {
+				t.Fatalf("picker = %q, want %q", got, tc.want)
+			}
+			if tc.name == "all providers" {
+				r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "codex", "messages": msgs("user", "hi")}, nil)
+				defer r.Body.Close()
+				if r.StatusCode != 200 || codex.last().Model != "" {
+					t.Fatal("direct codex requests must still select the CLI default")
+				}
+			}
+		})
+	}
+}
+
 func TestModelsFilteredByProfile(t *testing.T) {
 	e := newEnv(t, func(c *config.Config) {
 		p := c.Profiles["readonly"]

@@ -137,9 +137,19 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 `GET /v1/models` lists models allowed by the calling key. For an OpenAI-compatible
 Chat Completions client, enter the server's base URL ending in `/v1` and refresh
 its model list. Select the full ID, including the provider prefix, or paste it
-into clients with a manual model field. The bare `codex` ID still selects the
-CLI default. To restrict a profile to Codex, use `models = ["codex", "codex/*"]`
+into clients with a manual model field. A bare provider ID such as `codex`
+still selects the CLI default in direct requests. The picker lists that
+shortcut only when the key can use it and has no named models for that provider.
+To restrict a profile to Codex, use `models = ["codex", "codex/*"]`
 in that profile. One key can also cover several providers.
+
+In DeepSeek Harness, choose **Settings → Models → Add model provider → Custom
+model API**. Use a provider ID such as `subsrelay`, the OpenAI Chat Completions
+protocol, the base URL ending in `/v1` and a SubsRelay key. Choose **Fetch
+available models**, check the models you want, then **Update list → Create
+provider**. For an existing custom provider, choose **Edit**, fetch again,
+select the new models explicitly and choose **Update list → Apply**. Open
+the model picker in a new session to check the saved list.
 
 SubsRelay asks Codex's app-server, Claude Code's SDK and, on supported systems,
 `agy models` for picker entries. It refreshes successful results after five

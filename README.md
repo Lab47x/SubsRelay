@@ -147,9 +147,14 @@ In DeepSeek Harness, choose **Settings → Models → Add model provider → Cus
 model API**. Use a provider ID such as `subsrelay`, the OpenAI Chat Completions
 protocol, the base URL ending in `/v1` and a SubsRelay key. Choose **Fetch
 available models**, check the models you want, then **Update list → Create
-provider**. For an existing custom provider, choose **Edit**, fetch again,
-select the new models explicitly and choose **Update list → Apply**. Open
-the model picker in a new session to check the saved list.
+provider**.
+
+For an existing custom provider, choose **Edit → Fetch available models**.
+Select the named models you want and choose **Update list**. Harness can
+retain previously saved rows, even when the server has stopped advertising
+them. If the list still includes a standalone `codex` or `claude-code` row
+and you want only named models, remove just that row before choosing
+**Apply**. Check the model picker in a new session.
 
 SubsRelay asks Codex's app-server, Claude Code's SDK and, on supported systems,
 `agy models` for picker entries. It refreshes successful results after five

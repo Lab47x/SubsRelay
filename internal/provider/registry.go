@@ -31,12 +31,13 @@ type Model struct {
 // and knows which model ids they expose. The server and setup reach every
 // provider through it, so neither needs to know how a provider is wired.
 type Registry struct {
-	cfg    *config.Config
-	agents map[string]Agent // CLI adapters, built whether or not they are enabled
-	or     *OpenRouter      // nil unless enabled with a key
-	orKey  bool             // an OpenRouter key is saved
-	locals []*Local         // the Local model sources, in config order
-	gpt    *ChatGPT         // nil unless enabled
+	claudeModels, codexModels, agyModels catalog
+	cfg                                  *config.Config
+	agents                               map[string]Agent // CLI adapters, built whether or not they are enabled
+	or                                   *OpenRouter      // nil unless enabled with a key
+	orKey                                bool             // an OpenRouter key is saved
+	locals                               []*Local         // the Local model sources, in config order
+	gpt                                  *ChatGPT         // nil unless enabled
 }
 
 // NewRegistry builds the adapters for cfg. The registry reads cfg's enabled
@@ -201,7 +202,8 @@ func (r *Registry) enabled(name string) bool {
 // source without a model list in the config is asked for its own, which
 // is reused for a short while.
 func (r *Registry) Models() []Model {
-	out := append(r.fixedModels(), r.chatgptModels()...)
+	out := append(r.cliModels(), r.openRouterModels()...)
+	out = append(out, r.chatgptModels()...)
 	for _, l := range r.locals {
 		for _, m := range l.Offered(context.Background()) {
 			out = append(out, Model{l.Name + "/" + m, l.Name, m})
@@ -210,22 +212,8 @@ func (r *Registry) Models() []Model {
 	return out
 }
 
-// fixedModels are the models of the CLIs and OpenRouter, which need no
-// network to list.
-func (r *Registry) fixedModels() []Model {
+func (r *Registry) openRouterModels() []Model {
 	var out []Model
-	for _, p := range []struct {
-		name   string
-		models []string
-	}{{NameClaude, r.cfg.Claude.Models}, {NameCodex, r.cfg.Codex.Models}, {NameAntigravity, r.cfg.Antigravity.Models}} {
-		if r.Agent(p.name) == nil {
-			continue
-		}
-		out = append(out, Model{p.name, p.name, ""})
-		for _, m := range p.models {
-			out = append(out, Model{p.name + "/" + m, p.name, m})
-		}
-	}
 	if r.or != nil {
 		for _, m := range r.cfg.OpenRouter.Models {
 			out = append(out, Model{NameOpenRouter + "/" + m, NameOpenRouter, m})
@@ -268,12 +256,15 @@ func (r *Registry) Resolve(id string) (Model, bool) {
 			return Model{id, l.Name, sub}, true
 		}
 	}
-	for _, m := range r.fixedModels() {
+	for _, m := range r.openRouterModels() {
 		if m.ID == id {
 			return m, true
 		}
 	}
 	for _, name := range []string{NameClaude, NameCodex, NameAntigravity} {
+		if id == name && r.Agent(name) != nil {
+			return Model{id, name, ""}, true
+		}
 		if sub, ok := strings.CutPrefix(id, name+"/"); ok && sub != "" && r.Agent(name) != nil {
 			return Model{id, name, sub}, true
 		}

@@ -259,7 +259,9 @@ export function Codex() {
       <H2 id="models">Models</H2>
       <p>
         <code>codex</code> uses Codex’s default model. <code>codex/&lt;model&gt;</code> passes any model name
-        to Codex. To list some under <code>/v1/models</code>, name them in <code>config.toml</code>:
+        to Codex. SubsRelay asks the Codex CLI for models to list under <code>/v1/models</code>.
+        Your plan determines which models work. To choose the names shown in model pickers yourself,
+        set <code>models</code> in <code>config.toml</code> and restart SubsRelay.
       </p>
       <Code
         lang="toml"
@@ -398,7 +400,8 @@ export function Antigravity() {
       <H2 id="models">Models</H2>
       <p>
         <code>antigravity</code> uses agy’s default model; <code>antigravity/&lt;model&gt;</code> takes a name
-        from <code>agy models</code>.
+        from <code>agy models</code>. SubsRelay uses that list for model pickers when you leave
+        <code> models</code> empty.
       </p>
       <H2 id="runs">What a run can do</H2>
       <ul>

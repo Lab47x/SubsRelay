@@ -134,7 +134,20 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 | `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
 
-`GET /v1/models` lists what the calling key may use.
+`GET /v1/models` lists models allowed by the calling key. For an OpenAI-compatible
+Chat Completions client, enter the server's base URL ending in `/v1` and refresh
+its model list. Select the full ID, including the provider prefix, or paste it
+into clients with a manual model field. The bare `codex` ID still selects the
+CLI default. To restrict a profile to Codex, use `models = ["codex", "codex/*"]`
+in that profile. One key can also cover several providers.
+
+SubsRelay asks Codex's app-server, Claude Code's SDK and, on supported systems,
+`agy models` for picker entries. It refreshes successful results after five
+minutes and keeps the last list if a refresh fails. A CLI may return a bundled
+catalog. Your account and plan determine which requests succeed. To choose
+the advertised names yourself, set `models` in the provider's section and
+restart. An empty list enables discovery, as does Claude's original default
+list of `opus`, `sonnet` and `haiku`. Use key profiles to enforce access.
 
 ### Local models
 

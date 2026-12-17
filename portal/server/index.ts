@@ -102,11 +102,13 @@ app.use('*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store')
 })
 app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }))
-app.all('/api/*', async (c) => {
+app.all('/api/*', async (c, next) => {
   const env = c.env,
     req = c.req.raw,
     path = c.req.path.slice(4),
     origin = new URL(req.url).origin
+  // On the docs host, /api is the API reference page; the API itself answers only below /api/.
+  if (origin === env.DOCS_ORIGIN && (path === '' || path === '/')) return next()
   const post = req.method === 'POST',
     stripe = path === '/stripe/webhook'
   if (origin !== env.PORTAL_ORIGIN && path !== '/waitlist') reject('Portal host required.', 403)

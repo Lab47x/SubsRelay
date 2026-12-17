@@ -40,7 +40,7 @@ In scope:
 Out of scope:
 
 - bugs in Claude Code, Codex, Antigravity or the model providers themselves: report those to Anthropic, OpenAI or Google;
-- what a run can do once you give its profile more power yourself, such as a `Bash` tool, extra folders or Codex's `danger-full-access` (`agid doctor` warns about these);
+- what a run can do once you give its profile more power yourself, such as a `Bash` tool, extra folders or Codex's `danger-full-access` (`agid doctor` warns about the first and the last);
 - attacks that need an attacker who already controls your user account on the computer running `agid`;
 - prompt injection that only does what the key's profile already allows (see [Security](README.md#security) in the README for what each profile limits);
 - denial of service by sheer volume, spam, social engineering, and missing hardening headers with no attack behind them.

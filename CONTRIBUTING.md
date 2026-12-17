@@ -19,7 +19,7 @@ For a bigger change, such as a new provider or a change to the API, open an issu
 
 ## Names
 
-SubsRelay is the product. The repository, the Go module and the code still use the earlier name, AgenticID: the `agid` command, `~/.agenticid`, `AGID_*` settings and `X-Agid-*` headers. Use "SubsRelay" in anything people read, and leave internal names as they are so existing setups keep working. [GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use, such as key, profile, run, session and turn.
+SubsRelay is the product. The Go module and the code still use the earlier name, AgenticID: the `agid` command, `~/.agenticid`, `AGID_*` settings and `X-Agid-*` headers. Use "SubsRelay" in anything people read, and leave internal names as they are so existing setups keep working. [GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use, such as key, profile, run, session and turn.
 
 ## Set up
 

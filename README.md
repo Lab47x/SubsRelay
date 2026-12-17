@@ -62,7 +62,7 @@ agid
 The first run opens a short setup in the terminal, then hands over to the dashboard:
 
 1. Detects Claude Code, Codex and Antigravity and whether each is signed in.
-2. Lets you pick providers (at least one). Each provider's questions include **Back to the provider list**, which keeps your picks and skips providers already set up.
+2. Use the arrow keys and Enter to configure one provider at a time. Choose an enabled provider to change it or turn it off. Once at least one provider is on, choose **Save and continue**.
 3. Offers to install a CLI that is missing or too old: SubsRelay's **own copy** of the official build, kept apart from yours (see [CLI installs](#cli-installs)).
 4. Hands the terminal to each CLI's **own sign-in** (`claude auth login`, `codex login`), which goes to SubsRelay's settings folder for that CLI, not your own. You sign in once more even if you already use the CLI yourself. On a server with no browser it uses the copy-the-link and device-code flows.
 5. Signs Antigravity in for SubsRelay, if you picked it (Linux and Windows): `agy login --no-browser` in SubsRelay's own home folder for agy prints a Google sign-in address for you to open and asks for the code. Setup does not install agy; when it is missing, setup links to [Google's install steps](https://antigravity.google/docs/getting-started).

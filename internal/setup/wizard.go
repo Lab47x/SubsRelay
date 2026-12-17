@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"slices"
+
 	"sort"
 	"strconv"
 	"strings"
@@ -73,8 +73,13 @@ type Wizard struct {
 	found []provider.FoundSource // model servers found that are not sources yet
 	// pick asks which providers to use and step sets one up; nil means the
 	// interactive prompts. Tests replace them.
-	pick func(chosen *[]string) error
-	step func(name string) outcome
+	pick      func([]huh.Option[string], string) (string, error)
+	promptErr error
+	step      func(name string) outcome
+	// ask, if set, answers choose's questions instead of a prompt, and pause
+	// replaces Pause. Tests set them.
+	ask   func(title string, options []huh.Option[string]) (string, error)
+	pause func(context.Context) error
 	// fresh: this is the first setup, with no config.toml before it.
 	fresh bool
 }
@@ -95,15 +100,34 @@ const goBack = "back"
 // choose asks title with options plus a way back to the provider list, and
 // returns the value picked: goBack for the way back, and "" when the prompt
 // was cancelled. value is the one highlighted first; "" means the first.
-func choose(title, description, value string, options ...huh.Option[string]) string {
+func (w *Wizard) choose(title, description, value string, options ...huh.Option[string]) string {
 	if value == "" {
 		value = options[0].Value
 	}
 	options = append(options, huh.NewOption("Back to the provider list", goBack))
-	if err := huh.NewSelect[string]().Title(title).Description(description).Options(options...).Value(&value).Run(); err != nil {
+	if w.ask != nil {
+		value, w.promptErr = w.ask(title, options)
+		if w.promptErr != nil {
+			return ""
+		}
+		return value
+	}
+	if err := w.prompt(huh.NewSelect[string]().Title(title).Description(description).Options(options...).Value(&value)); err != nil {
 		return ""
 	}
 	return value
+}
+
+// openRouterCode prints the link to OpenRouter's sign-in page and asks for
+// the code it shows. The prompt is drawn inline, also on macOS, so the whole
+// link stays on screen above it, where it can be copied or clicked: in a
+// prompt's description it would be wrapped behind the prompt's border.
+func (w *Wizard) openRouterCode(url string) (string, error) {
+	say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
+	code := ""
+	w.promptErr = promptInline(huh.NewInput().Title("Paste the code").
+		Description("Open the link above, approve access, then paste the code.").Value(&code))
+	return strings.TrimSpace(code), w.promptErr
 }
 
 // Run executes the wizard and saves the configuration.
@@ -151,6 +175,10 @@ func (w *Wizard) detect() {
 	w.found = nil
 	for _, f := range findSources(w.ctx) {
 		if !w.hasSourceAt(f.BaseURL) {
+			base := f.Name
+			for i := 2; w.cfg.Source(f.Name) != nil; i++ {
+				f.Name = fmt.Sprintf("%s%d", base, i)
+			}
 			w.found = append(w.found, f)
 		}
 	}
@@ -323,66 +351,9 @@ func (w *Wizard) runInteractive() error {
 	}
 	fmt.Println()
 
-	chosen := []string{}
-	if w.cfg.Claude.Enabled || w.claude.Path != "" {
-		chosen = append(chosen, provider.NameClaude)
-	}
-	if w.cfg.Codex.Enabled || w.codex.Path != "" {
-		chosen = append(chosen, provider.NameCodex)
-	}
-	if w.agyOffered() && (w.cfg.Antigravity.Enabled || w.agy.Path != "") {
-		chosen = append(chosen, provider.NameAntigravity)
-	}
-	if w.cfg.OpenRouter.Enabled {
-		chosen = append(chosen, provider.NameOpenRouter)
-	}
-	if w.cfg.ChatGPT.Enabled {
-		chosen = append(chosen, provider.NameChatGPT)
-	}
-	options := []huh.Option[string]{
-		huh.NewOption("Claude Code (your Claude subscription)", provider.NameClaude),
-		huh.NewOption("Codex (your ChatGPT subscription)", provider.NameCodex),
-	}
-	if w.agyOffered() {
-		options = append(options, huh.NewOption("Antigravity (Google's agy CLI, with your Google account)", provider.NameAntigravity))
-	}
-	options = append(options,
-		huh.NewOption("OpenRouter (API key, for other models)", provider.NameOpenRouter),
-		huh.NewOption("ChatGPT (Sign in with ChatGPT: your plan as a plain model, with your program's tools)", provider.NameChatGPT),
-	)
-	for _, src := range w.cfg.Local {
-		options = append(options, huh.NewOption(fmt.Sprintf("%s (local models, as %s/<model>)", src.Name, src.Name), sourceValue(src.Name)))
-		chosen = append(chosen, sourceValue(src.Name))
-	}
-	for _, f := range w.found {
-		options = append(options, huh.NewOption(fmt.Sprintf("%s (your local models, as %s/<model>)", f.Kind, f.Name), sourceValue(f.Name)))
-		chosen = append(chosen, sourceValue(f.Name))
-	}
-	if len(chosen) == 0 {
-		chosen = []string{provider.NameClaude}
-	}
-	if w.pick == nil {
-		w.pick = func(chosen *[]string) error {
-			return huh.NewForm(huh.NewGroup(
-				huh.NewMultiSelect[string]().
-					Title("Which providers do you want to use?").
-					Description("Space to toggle, Enter to continue. Pick at least one. Each provider's questions can bring you back here. Add other model servers later with `agid sources add`.").
-					Options(options...).
-					Validate(func(v []string) error {
-						if len(v) == 0 {
-							return errors.New("pick at least one provider")
-						}
-						return nil
-					}).
-					Value(chosen),
-			)).Run()
-		}
-	}
-	has, err := w.chooseProviders(chosen)
-	if err != nil {
+	if err := w.chooseProviders(); err != nil {
 		return err
 	}
-	w.chooseSources(has)
 	if len(w.cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is ready yet. Fix the step that failed above, then run `agid setup` again")
 	}
@@ -433,9 +404,9 @@ func (w *Wizard) finish() error {
 			return nil
 		}
 		here := true
-		if err := huh.NewConfirm().Title("Run SubsRelay in this window instead?").
+		if err := w.prompt(huh.NewConfirm().Title("Run SubsRelay in this window instead?").
 			Description("Keep this window open while you use it. Press Ctrl+C or close it to stop SubsRelay.").
-			Affirmative("Run it here").Negative("Not now").Value(&here).Run(); err != nil {
+			Affirmative("Run it here").Negative("Not now").Value(&here)); err != nil {
 			return err
 		}
 		if !here {
@@ -456,10 +427,10 @@ func (w *Wizard) finish() error {
 		// terminal can do the two steps that matter now.
 		where := "here"
 		desc := "No browser on this computer. The dashboard can be opened from your own computer through an SSH tunnel."
-		if err := huh.NewSelect[string]().Title("Link this computer and create an API key").Description(desc).
+		if err := w.prompt(huh.NewSelect[string]().Title("Link this computer and create an API key").Description(desc).
 			Options(huh.NewOption("Here in the terminal", "here"),
 				huh.NewOption("In the dashboard, from my own computer", "dashboard")).
-			Value(&where).Run(); err != nil {
+			Value(&where)); err != nil {
 			return err
 		}
 		if where == "here" {
@@ -588,46 +559,6 @@ func healthz(ctx context.Context, client *http.Client, url string) (string, bool
 	return body.Instance, true
 }
 
-// chooseProviders asks which providers to use, starting from chosen, and
-// sets each one up in turn. A provider's prompts can go back to the list,
-// with the last choice kept; a provider made ready in this run is not set up
-// again. It returns a test of whether a value was chosen, for chooseSources.
-func (w *Wizard) chooseProviders(chosen []string) (func(string) bool, error) {
-	if w.step == nil {
-		w.step = w.setupProvider
-	}
-	ready := map[string]bool{}
-	for {
-		if err := w.pick(&chosen); err != nil {
-			return nil, err
-		}
-		w.cfg.Claude.Enabled, w.cfg.Codex.Enabled, w.cfg.OpenRouter.Enabled, w.cfg.ChatGPT.Enabled = false, false, false, false
-		w.cfg.Antigravity.Enabled = false
-		again := false
-		for _, name := range []string{provider.NameClaude, provider.NameCodex, provider.NameAntigravity, provider.NameOpenRouter, provider.NameChatGPT} {
-			if !slices.Contains(chosen, name) {
-				continue
-			}
-			if !ready[name] {
-				switch w.step(name) {
-				case on:
-					ready[name] = true
-				case back:
-					again = true
-				}
-			}
-			if again {
-				break
-			}
-			w.enable(name, ready[name])
-		}
-		if !again {
-			return func(n string) bool { return slices.Contains(chosen, n) }, nil
-		}
-		fmt.Println()
-	}
-}
-
 // setupProvider sets up one provider interactively.
 func (w *Wizard) setupProvider(name string) outcome {
 	switch name {
@@ -703,7 +634,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 		if st.Path != "" {
 			title = "Install SubsRelay's own, up-to-date copy of " + label + "?"
 		}
-		switch choose(title, copyNote(name), "",
+		switch w.choose(title, copyNote(name), "",
 			huh.NewOption("Install it", "install"), huh.NewOption("Skip "+label+" for now", "skip")) {
 		case goBack:
 			return back
@@ -752,7 +683,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 			desc += " Signing in runs `" + step.Display + "`, which opens the sign-in page in your browser."
 		}
 	}
-	choice := choose("How should "+label+" sign in for SubsRelay?", desc, value, opts...)
+	choice := w.choose("How should "+label+" sign in for SubsRelay?", desc, value, opts...)
 	switch {
 	case choice == goBack:
 		return back
@@ -762,13 +693,13 @@ func (w *Wizard) setupCLI(name string) outcome {
 		return on
 	case choice == "api_key":
 		key := ""
-		if err := huh.NewInput().Title("Paste the API key").EchoMode(huh.EchoModePassword).Value(&key).
+		if err := w.prompt(huh.NewInput().Title("Paste the API key").EchoMode(huh.EchoModePassword).Value(&key).
 			Validate(func(s string) error {
 				if strings.TrimSpace(s) == "" {
 					return errors.New("required")
 				}
 				return nil
-			}).Run(); err != nil {
+			})); err != nil {
 			return off
 		}
 		if name == provider.NameClaude {
@@ -792,7 +723,7 @@ func (w *Wizard) setupCLI(name string) outcome {
 	w.useCLI(name, st)
 	for attempt := 0; !st.SignedIn && attempt < 3; attempt++ {
 		if attempt > 0 {
-			v := choose("Sign-in didn't finish. Try again?", "", "",
+			v := w.choose("Sign-in didn't finish. Try again?", "", "",
 				huh.NewOption("Try again", "yes"), huh.NewOption("Not now", "no"))
 			if v == goBack {
 				return back
@@ -838,7 +769,7 @@ func (w *Wizard) setupAntigravity() outcome {
 	if !st.SignedIn {
 		dir := w.cfg.AntigravitySettingsDir()
 		say(dim.Render("  SubsRelay keeps its own Antigravity sign-in, in " + dir + ", apart from yours."))
-		v := choose("Sign in to Antigravity for SubsRelay now?",
+		v := w.choose("Sign in to Antigravity for SubsRelay now?",
 			"Runs `agy login --no-browser`. It prints a Google sign-in address: open it in your browser, sign in, and paste the code back here.", "",
 			huh.NewOption("Sign in now", "yes"), huh.NewOption("Not now", "no"))
 		if v == goBack {
@@ -879,7 +810,7 @@ func (w *Wizard) setupOpenRouter() outcome {
 	if w.sec.OpenRouterKey != "" {
 		opts = append([]huh.Option[string]{huh.NewOption("Keep the saved key", "keep")}, opts...)
 	}
-	switch method = choose("How do you want to connect OpenRouter?", "", method, opts...); method {
+	switch method = w.choose("How do you want to connect OpenRouter?", "", method, opts...); method {
 	case goBack:
 		return back
 	case "":
@@ -888,20 +819,15 @@ func (w *Wizard) setupOpenRouter() outcome {
 	key := w.sec.OpenRouterKey
 	switch method {
 	case "oauth":
-		k, err := OpenRouterOAuth(w.ctx, Headless(), func(url string) (string, error) {
-			say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
-			code := ""
-			err := huh.NewInput().Title("Paste the code").Value(&code).Run()
-			return strings.TrimSpace(code), err
-		})
+		k, err := OpenRouterOAuth(w.ctx, Headless(), w.openRouterCode)
 		if err != nil {
 			say("  %s %v", badS, err)
 			return off
 		}
 		key = k
 	case "paste":
-		if err := huh.NewInput().Title("Paste your OpenRouter API key").Description("Create one at https://openrouter.ai/keys").
-			EchoMode(huh.EchoModePassword).Value(&key).Run(); err != nil {
+		if err := w.prompt(huh.NewInput().Title("Paste your OpenRouter API key").Description("Create one at https://openrouter.ai/keys").
+			EchoMode(huh.EchoModePassword).Value(&key)); err != nil {
 			return off
 		}
 		key = strings.TrimSpace(key)
@@ -938,7 +864,7 @@ func (w *Wizard) setupOpenRouter() outcome {
 		}
 		options = append(options, huh.NewOption(label, m.ID))
 	}
-	if err := huh.NewMultiSelect[string]().
+	if err := w.prompt(huh.NewMultiSelect[string]().
 		Title("Which OpenRouter models should your programs see?").
 		Description("Type / to search, Space to toggle, Enter when done.").
 		Options(options...).Filterable(true).Height(16).
@@ -948,7 +874,7 @@ func (w *Wizard) setupOpenRouter() outcome {
 			}
 			return nil
 		}).
-		Value(&selected).Run(); err != nil {
+		Value(&selected)); err != nil {
 		return off
 	}
 	w.cfg.OpenRouter.Models = selected

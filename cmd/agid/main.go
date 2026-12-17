@@ -234,8 +234,8 @@ func home(ctx context.Context) error {
 			status += "\nSubsRelay " + newer + " is out (you have " + version + ")."
 		}
 		choice := ""
-		err = huh.NewSelect[string]().Title("SubsRelay").Description(status).
-			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice).Run()
+		err = setup.Prompt(huh.NewSelect[string]().Title("SubsRelay").Description(status).
+			Options(menuOptions(running, unlinked, serviceInstaller() != nil, newer)...).Value(&choice))
 		if err != nil {
 			return err
 		}
@@ -271,8 +271,13 @@ func home(ctx context.Context) error {
 		case "quit":
 			return nil
 		}
-		if err != nil {
+		if err != nil && ctx.Err() == nil { // after Ctrl+C, main says Cancelled.
 			fmt.Fprintln(os.Stderr, "error:", err)
+		}
+		// On macOS the menu takes over the window: keep the output (a new
+		// key, doctor's report, an error) on screen until Enter.
+		if err := setup.Pause(ctx); err != nil {
+			return err
 		}
 		fmt.Println()
 	}
@@ -947,10 +952,10 @@ func interactiveKey() error {
 	for _, n := range names {
 		opts = append(opts, huh.NewOption(n+" - "+cfg.Profiles[n].Description, n))
 	}
-	if err := huh.NewForm(huh.NewGroup(
+	if err := setup.Prompt(
 		huh.NewInput().Title("Which program is this key for?").Value(&name).Validate(keys.CheckName),
 		huh.NewSelect[string]().Title("What may it do?").Options(opts...).Value(&profile),
-	)).Run(); err != nil {
+	); err != nil {
 		return err
 	}
 	return keysCmd([]string{"create", "--name", strings.TrimSpace(name), "--profile", profile})

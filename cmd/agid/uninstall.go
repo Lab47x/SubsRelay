@@ -101,13 +101,13 @@ func runUninstall(ctx context.Context, args []string) (bool, error) {
 		return false, errors.New("say what to remove: `agid uninstall --all` for everything, or `agid uninstall --keep-data` for the program only")
 	default:
 		choice := ""
-		err := huh.NewSelect[string]().Title("Uninstall SubsRelay").
+		err := setup.Prompt(huh.NewSelect[string]().Title("Uninstall SubsRelay").
 			Description("Remove all of SubsRelay, or only the program, keeping your settings, keys and data for a later install.").
 			Options(
 				huh.NewOption("Remove everything", string(uninstall.Everything)),
 				huh.NewOption("Remove the program only, keep my settings, keys and data", string(uninstall.ProgramOnly)),
 				huh.NewOption("Cancel", ""),
-			).Value(&choice).Run()
+			).Value(&choice))
 		if err != nil {
 			return false, err
 		}
@@ -123,7 +123,7 @@ func runUninstall(ctx context.Context, args []string) (bool, error) {
 		ok := false
 		title := map[uninstall.Mode]string{uninstall.Everything: "Remove everything? This can't be undone.",
 			uninstall.ProgramOnly: "Remove the program?"}[mode]
-		if err := huh.NewConfirm().Title(title).Affirmative("Remove").Negative("Cancel").Value(&ok).Run(); err != nil {
+		if err := setup.Prompt(huh.NewConfirm().Title(title).Affirmative("Remove").Negative("Cancel").Value(&ok)); err != nil {
 			return false, err
 		}
 		if !ok {
@@ -218,13 +218,13 @@ func waitStopped(ctx context.Context, wait time.Duration, yes bool) (bool, error
 	}
 	for {
 		choice := ""
-		err := huh.NewSelect[string]().Title(msg).
+		err := setup.Prompt(huh.NewSelect[string]().Title(msg).
 			Description("Stop it there (press Ctrl+C in that window), then carry on here.").
 			Options(
 				huh.NewOption("I've stopped it: carry on", "check"),
 				huh.NewOption("Carry on anyway", "go"),
 				huh.NewOption("Stop here", "stop"),
-			).Value(&choice).Run()
+			).Value(&choice))
 		if err != nil {
 			return false, err
 		}

@@ -43,7 +43,7 @@ func (w *Wizard) setupChatGPT() outcome {
 	if Headless() {
 		hint = "No browser here: open the address it prints on any device, sign in, and paste back the address your browser ends on."
 	}
-	switch choose("Sign in with ChatGPT for SubsRelay now?", hint, "",
+	switch w.choose("Sign in with ChatGPT for SubsRelay now?", hint, "",
 		huh.NewOption("Sign in now", "yes"), huh.NewOption("Not now", "no")) {
 	case goBack:
 		return back

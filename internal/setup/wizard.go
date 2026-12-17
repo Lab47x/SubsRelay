@@ -925,6 +925,18 @@ func BaseURL(cfg *config.Config) string { return cfg.BaseURL() }
 
 func (w *Wizard) runNonInteractive() error {
 	env := func(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+	firstKey, profile := env("AGID_FIRST_KEY_NAME"), env("AGID_FIRST_KEY_PROFILE")
+	if firstKey != "" {
+		if profile == "" {
+			profile = "readonly"
+		}
+		if err := keys.CheckName(firstKey); err != nil {
+			return fmt.Errorf("AGID_FIRST_KEY_NAME: %w", err)
+		}
+		if err := keys.CheckProfile(w.cfg, profile); err != nil {
+			return fmt.Errorf("AGID_FIRST_KEY_PROFILE: %w", err)
+		}
+	}
 	want := map[string]bool{}
 	for _, p := range strings.Split(env("AGID_PROVIDERS"), ",") {
 		if p = strings.TrimSpace(p); p != "" {
@@ -1019,6 +1031,10 @@ func (w *Wizard) runNonInteractive() error {
 	} else {
 		w.cfg.ChatGPT.Enabled = false
 	}
+	saved := map[string]bool{} // sources in config.toml before this run
+	for _, s := range w.cfg.Local {
+		saved[s.Name] = true
+	}
 	w.chooseSources(func(v string) bool {
 		name := strings.TrimPrefix(v, "source:")
 		return want[name] || w.cfg.Source(name) != nil
@@ -1034,7 +1050,21 @@ func (w *Wizard) runNonInteractive() error {
 		if !ok {
 			return fmt.Errorf("AGID_SOURCES: %q is not name=url", entry)
 		}
-		if w.cfg.Source(src.Name) != nil {
+		if existing := w.cfg.Source(src.Name); existing != nil {
+			if strings.TrimRight(existing.BaseURL, "/") == src.BaseURL {
+				continue
+			}
+			// A stored source key belongs to the original endpoint.
+			if saved[src.Name] {
+				return fmt.Errorf("AGID_SOURCES: source %q already uses a different URL. Choose a new name or explicitly remove the old source first", src.Name)
+			}
+			// Found on this machine during this run, with no key: the URL
+			// given here wins.
+			if err := w.cfg.CheckSource(src); err != nil {
+				return fmt.Errorf("AGID_SOURCES: %w", err)
+			}
+			existing.BaseURL = src.BaseURL
+			say("  %s %s (%s)", okS, src.Name, src.BaseURL)
 			continue
 		}
 		w.cfg.Local = append(w.cfg.Local, src)
@@ -1072,19 +1102,15 @@ func (w *Wizard) runNonInteractive() error {
 	}
 
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
-	if name := env("AGID_FIRST_KEY_NAME"); name != "" {
+	if firstKey != "" {
 		kr, err := keys.Open(w.cfg)
 		if err != nil {
-			return err
+			return fmt.Errorf("configuration saved but could not open the key database: %w", err)
 		}
 		defer kr.Close()
-		profile := env("AGID_FIRST_KEY_PROFILE")
-		if profile == "" {
-			profile = "readonly"
-		}
-		full, k, err := kr.Issue(name, profile, 0, keys.Local)
+		full, k, err := kr.Issue(firstKey, profile, 0, keys.Local)
 		if err != nil {
-			return fmt.Errorf("AGID_FIRST_KEY_NAME, AGID_FIRST_KEY_PROFILE: %w", err)
+			return fmt.Errorf("configuration saved but could not issue the first API key: %w", err)
 		}
 		PrintKey(w.cfg, k.Name, full)
 	}

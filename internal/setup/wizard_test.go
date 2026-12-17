@@ -80,6 +80,89 @@ func TestNonInteractiveSources(t *testing.T) {
 	}
 }
 
+func TestNonInteractiveConflictingSource(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(home, "data"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(home, "work"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("AGID_PROVIDERS", "lab")
+	t.Setenv("AGID_FIRST_KEY_NAME", "")
+	t.Setenv("AGID_SOURCES", "lab=http://other.example/v1")
+	old := findSources
+	findSources = func(context.Context) []provider.FoundSource { return nil }
+	t.Cleanup(func() { findSources = old })
+	cfg := config.Default()
+	cfg.Local = []config.LocalSource{{Name: "lab", BaseURL: "http://original.example/v1"}}
+	sec := &config.Secrets{SourceKeys: map[string]string{"lab": "original-key"}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := sec.Save(); err != nil {
+		t.Fatal(err)
+	}
+	w := &Wizard{ctx: context.Background(), cfg: cfg, sec: sec}
+	if err := w.runNonInteractive(); err == nil || !strings.Contains(err.Error(), "different URL") {
+		t.Fatalf("expected a source conflict, got %v", err)
+	}
+	saved, err := config.Load()
+	if err != nil || saved.Source("lab") == nil || saved.Source("lab").BaseURL != "http://original.example/v1" {
+		t.Fatalf("original source changed: %v", err)
+	}
+	if saved, err := config.LoadSecrets(); err != nil || saved.SourceKeys["lab"] != "original-key" {
+		t.Fatalf("original source key changed: %v", err)
+	}
+}
+
+// TestNonInteractiveSourceBeatsDiscovered: AGID_SOURCES names a source that
+// setup also found on this machine in the same run. The URL given wins.
+func TestNonInteractiveSourceBeatsDiscovered(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(home, "data"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(home, "work"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("AGID_PROVIDERS", "ollama")
+	t.Setenv("AGID_FIRST_KEY_NAME", "")
+	t.Setenv("AGID_SOURCES", "ollama=http://gpu-box.example:11434/v1/")
+	old := findSources
+	findSources = func(context.Context) []provider.FoundSource {
+		return []provider.FoundSource{{Kind: "Ollama", Name: "ollama", BaseURL: "http://127.0.0.1:11434/v1"}}
+	}
+	t.Cleanup(func() { findSources = old })
+	w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}}
+	if err := w.runNonInteractive(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.Load()
+	if err != nil || len(saved.Local) != 1 || saved.Local[0].Name != "ollama" || saved.Local[0].BaseURL != "http://gpu-box.example:11434/v1" {
+		t.Fatalf("sources %+v, %v", saved.Local, err)
+	}
+}
+
+func TestNonInteractiveChecksFirstKeyBeforeSaving(t *testing.T) {
+	for _, tc := range []struct{ name, profile, want string }{
+		{"starter", "missing", "AGID_FIRST_KEY_PROFILE"},
+		{strings.Repeat("x", 65), "readonly", "AGID_FIRST_KEY_NAME"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("AGID_HOME", filepath.Join(home, "data"))
+			t.Setenv("AGID_WORKSPACE", filepath.Join(home, "work"))
+			t.Setenv("AGID_PROVIDERS", "lab")
+			t.Setenv("AGID_SOURCES", "lab=http://example.test/v1")
+			t.Setenv("AGID_INSTALL", "")
+			t.Setenv("AGID_FIRST_KEY_NAME", tc.name)
+			t.Setenv("AGID_FIRST_KEY_PROFILE", tc.profile)
+			w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}}
+			if err := w.runNonInteractive(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected a key validation error, got %v", err)
+			}
+			if config.Exists() {
+				t.Fatal("saved a configuration despite invalid key settings")
+			}
+		})
+	}
+}
+
 func TestChooseSourcesNames(t *testing.T) {
 	w := &Wizard{cfg: config.Default(), sec: &config.Secrets{SourceKeys: map[string]string{"old": "k"}}}
 	w.cfg.Local = []config.LocalSource{{Name: "old", BaseURL: "http://a/v1"}, {Name: "ollama", BaseURL: "http://b/v1"}}

@@ -198,14 +198,20 @@ func antigravityVersionOK(ctx context.Context, bin string, env []string) error {
 	if _, ok := antigravityChecked.Load(bin); ok {
 		return nil
 	}
-	v := cliVersion(ctx, bin, env)
+	if err := checkAntigravityVersion(bin, cliVersion(ctx, bin, env)); err != nil {
+		return err
+	}
+	antigravityChecked.Store(bin, true)
+	return nil
+}
+
+func checkAntigravityVersion(bin, v string) *Error {
 	switch {
 	case v == "":
 		return &Error{Type: "not_installed", Message: fmt.Sprintf("cannot read the version of %s; SubsRelay needs Antigravity %s or later", bin, MinAntigravityVersion)}
 	case versionLess(v, MinAntigravityVersion):
 		return &Error{Type: "not_installed", Message: fmt.Sprintf("Antigravity %s is too old: SubsRelay needs %s or later; update Antigravity", v, MinAntigravityVersion)}
 	}
-	antigravityChecked.Store(bin, true)
 	return nil
 }
 
@@ -226,9 +232,9 @@ func (a *Antigravity) Check(ctx context.Context) Readiness {
 		return r
 	}
 	r.Version = cliVersion(ctx, r.Path, env)
-	if r.Version != "" && versionLess(r.Version, MinAntigravityVersion) {
+	if err := checkAntigravityVersion(r.Path, r.Version); err != nil {
 		r.TooOld = true
-		r.Detail = fmt.Sprintf("Antigravity %s is too old: SubsRelay needs %s or later; update Antigravity", r.Version, MinAntigravityVersion)
+		r.Detail = err.Message
 		return r
 	}
 	r.SignedIn, r.Detail = antigravitySignedIn(ctx, r.Path, env)

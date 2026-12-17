@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"fmt"
 	"os"
 	"runtime"
 	"slices"
@@ -32,6 +31,22 @@ func (w *Wizard) prompt(field huh.Field) error {
 
 const saveProviders = "save"
 
+// providerLabels are the names the picker shows for providers.
+var providerLabels = map[string]string{
+	provider.NameClaude:      "Claude Code",
+	provider.NameCodex:       "Codex",
+	provider.NameAntigravity: "Antigravity",
+	provider.NameOpenRouter:  "OpenRouter",
+	provider.NameChatGPT:     "ChatGPT",
+}
+
+func providerLabel(name string) string {
+	if l, ok := providerLabels[name]; ok {
+		return l
+	}
+	return name
+}
+
 func (w *Wizard) providerOptions() []huh.Option[string] {
 	var opts []huh.Option[string]
 	enabled := w.cfg.EnabledProviders()
@@ -57,13 +72,13 @@ func (w *Wizard) providerOptions() []huh.Option[string] {
 		}
 		add(name, label, detail)
 	}
-	cli(provider.NameClaude, "Claude Code", w.claude)
-	cli(provider.NameCodex, "Codex", w.codex)
+	cli(provider.NameClaude, providerLabel(provider.NameClaude), w.claude)
+	cli(provider.NameCodex, providerLabel(provider.NameCodex), w.codex)
 	if w.agyOffered() {
-		cli(provider.NameAntigravity, "Antigravity", w.agy)
+		cli(provider.NameAntigravity, providerLabel(provider.NameAntigravity), w.agy)
 	}
-	add(provider.NameOpenRouter, "OpenRouter", "")
-	add(provider.NameChatGPT, "ChatGPT", "")
+	add(provider.NameOpenRouter, providerLabel(provider.NameOpenRouter), "")
+	add(provider.NameChatGPT, providerLabel(provider.NameChatGPT), "")
 	for _, s := range w.cfg.Local {
 		add(sourceValue(s.Name), s.Name, "on")
 	}
@@ -125,7 +140,7 @@ func (w *Wizard) chooseProviders() error {
 			continue
 		}
 		if slices.Contains(w.cfg.EnabledProviders(), name) {
-			action := w.choose(fmt.Sprintf("%s is on", name), "", "", huh.NewOption("Configure", "configure"), huh.NewOption("Turn off", "disable"))
+			action := w.choose(providerLabel(name)+" is on", "", "", huh.NewOption("Configure", "configure"), huh.NewOption("Turn off", "disable"))
 			if w.promptErr != nil {
 				return w.promptErr
 			}

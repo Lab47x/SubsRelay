@@ -45,11 +45,15 @@ func TestLocalOfferedIsCached(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("listed %d times, want once", calls.Load())
 	}
-	fixed := &Local{Name: "lab", BaseURL: "http://127.0.0.1:1/v1", Models: []string{"x"}}
+	// A service may actually be listening on loopback, even on port 1.
+	unreachable := &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, net.ErrClosed },
+	}}
+	fixed := &Local{Name: "lab", BaseURL: s.URL + "/v1", Client: unreachable, Models: []string{"x"}}
 	if got := fixed.Offered(context.Background()); len(got) != 1 || got[0] != "x" {
 		t.Fatalf("configured list: %v", got)
 	}
-	down := &Local{Name: "down", BaseURL: "http://127.0.0.1:1/v1"}
+	down := &Local{Name: "down", BaseURL: s.URL + "/v1", Client: unreachable}
 	if got := down.Offered(context.Background()); len(got) != 0 {
 		t.Fatalf("a server that is down offers %v", got)
 	}

@@ -128,7 +128,15 @@ func TestNonInteractiveInstallsCopies(t *testing.T) {
 		installed = append(installed, name)
 		dir := filepath.Join(config.CLIRoot(config.Home()), name, "0.180.0", "bin")
 		os.MkdirAll(dir, 0o755)
-		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 0.180.0'; exit 0; fi\necho 'Logged in using ChatGPT'\n"
+		script := `#!/bin/sh
+if [ "$1" = --version ]; then echo 'codex-cli 0.180.0'; exit 0; fi
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r account
+echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r done
+`
 		os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755)
 		os.WriteFile(filepath.Join(config.CLIRoot(config.Home()), name, "current"), []byte("0.180.0\n"), 0o644)
 		return "0.180.0", nil

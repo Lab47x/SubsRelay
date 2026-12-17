@@ -31,13 +31,13 @@ type Model struct {
 // and knows which model ids they expose. The server and setup reach every
 // provider through it, so neither needs to know how a provider is wired.
 type Registry struct {
-	claudeModels, codexModels, agyModels catalog
-	cfg                                  *config.Config
-	agents                               map[string]Agent // CLI adapters, built whether or not they are enabled
-	or                                   *OpenRouter      // nil unless enabled with a key
-	orKey                                bool             // an OpenRouter key is saved
-	locals                               []*Local         // the Local model sources, in config order
-	gpt                                  *ChatGPT         // nil unless enabled
+	claudeModels, agyModels catalog
+	cfg                     *config.Config
+	agents                  map[string]Agent // CLI adapters, built whether or not they are enabled
+	or                      *OpenRouter      // nil unless enabled with a key
+	orKey                   bool             // an OpenRouter key is saved
+	locals                  []*Local         // the Local model sources, in config order
+	gpt                     *ChatGPT         // nil unless enabled
 }
 
 // NewRegistry builds the adapters for cfg. The registry reads cfg's enabled
@@ -202,14 +202,22 @@ func (r *Registry) enabled(name string) bool {
 // source without a model list in the config is asked for its own, which
 // is reused for a short while.
 func (r *Registry) Models() []Model {
-	out := append(r.cliModels(), r.openRouterModels()...)
+	models, _ := r.Catalog(context.Background())
+	return models
+}
+
+// Catalog also reports Codex discovery failures, keeping the other providers
+// usable when the owner needs to renew the Codex sign-in.
+func (r *Registry) Catalog(ctx context.Context) ([]Model, error) {
+	out, err := r.cliModels(ctx)
+	out = append(out, r.openRouterModels()...)
 	out = append(out, r.chatgptModels()...)
 	for _, l := range r.locals {
-		for _, m := range l.Offered(context.Background()) {
+		for _, m := range l.Offered(ctx) {
 			out = append(out, Model{l.Name + "/" + m, l.Name, m})
 		}
 	}
-	return out
+	return out, err
 }
 
 func (r *Registry) openRouterModels() []Model {

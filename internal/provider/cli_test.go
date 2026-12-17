@@ -83,6 +83,17 @@ func fakeCLI(t *testing.T, name, version, body string) string {
 	return bin
 }
 
+// Answer the app-server handshake and account/read, then wait for shutdown.
+func fakeCodexAccount(account string) string {
+	return `[ "$1" = app-server ] || exit 1
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r account
+echo '{"id":2,"result":{"account":` + account + `}}'
+read -r done`
+}
+
 // TestCheck checks what each CLI adapter reports as ready, for setup,
 // doctor, the dashboard and runs alike.
 func TestCheck(t *testing.T) {
@@ -91,8 +102,8 @@ func TestCheck(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "leak")
 	signedIn := `if [ -n "$OPENAI_API_KEY" ]; then echo leaked; exit 3; fi; echo '{"loggedIn":true,"authMethod":"claude.ai"}'`
 	loggedOut := `echo '{"loggedIn":false}'`
-	codexIn := `if [ -n "$OPENAI_API_KEY" ]; then echo leaked; exit 3; fi; echo 'Logged in using ChatGPT'`
-	codexOut := `echo 'Not logged in'; exit 1`
+	codexIn := `if [ -n "$OPENAI_API_KEY" ]; then echo leaked; exit 3; fi; ` + fakeCodexAccount(`{"type":"chatgpt"}`)
+	codexOut := fakeCodexAccount("null")
 	ctx := context.Background()
 	cases := []struct {
 		name string
@@ -110,7 +121,7 @@ func TestCheck(t *testing.T) {
 		{"codex ready", (&Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.175.0", codexIn)}).Check(ctx),
 			Readiness{Version: "0.175.0", SignedIn: true, Ready: true, Detail: "Logged in using ChatGPT"}},
 		{"codex signed out", (&Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.175.0", codexOut)}).Check(ctx),
-			Readiness{Version: "0.175.0", Detail: "Not logged in"}},
+			Readiness{Version: "0.175.0", Detail: ErrCodexSignIn.Error()}},
 		{"codex too old", (&Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.120.0", codexIn)}).Check(ctx),
 			Readiness{Version: "0.120.0", TooOld: true}},
 		{"missing", (&Codex{Binary: filepath.Join(t.TempDir(), "codex")}).Check(ctx), Readiness{}},

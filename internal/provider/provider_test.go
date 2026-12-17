@@ -331,7 +331,7 @@ func TestSettingsFolder(t *testing.T) {
 	if b, _ := os.ReadFile(out); strings.TrimSpace(string(b)) != claudeDir+"|" {
 		t.Fatalf("claude saw %q", b)
 	}
-	codex := &Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.175.0", report+`echo 'Logged in using ChatGPT'`), SettingsDir: codexDir}
+	codex := &Codex{Binary: fakeCLI(t, "codex", "codex-cli 0.175.0", report+fakeCodexAccount(`{"type":"chatgpt"}`)), SettingsDir: codexDir}
 	if r := codex.Check(context.Background()); !r.Ready || r.Settings != codexDir {
 		t.Fatalf("codex check: %+v", r)
 	}

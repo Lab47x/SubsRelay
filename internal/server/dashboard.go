@@ -341,7 +341,7 @@ func (s *Server) cloudPlan() bool {
 func (s *Server) newKey(full string, k *store.APIKey) map[string]any {
 	models := []string{}
 	if prof, ok := s.Cfg.Profiles[k.Profile]; ok {
-		for _, m := range s.pickerModels(&prof) {
+		for _, m := range pickerModels(s.Providers.Models(), &prof) {
 			models = append(models, m.ID)
 		}
 	}
@@ -436,8 +436,20 @@ func (s *Server) apiProviders(w http.ResponseWriter, r *http.Request) {
 	if or := s.Providers.OpenRouter(); or != nil {
 		orInfo, _ = or.CheckKey(ctx)
 	}
+	catalog, err := s.Providers.Catalog(r.Context())
+	if err != nil {
+		for i, p := range list {
+			if p.Name == provider.NameCodex && p.Ready {
+				list[i].Detail = err.Error()
+				if err != provider.ErrCodexCatalog {
+					list[i].SignedIn, list[i].Ready = false, false
+					list[i].CheckFailed = err != provider.ErrCodexSignIn
+				}
+			}
+		}
+	}
 	models := []map[string]string{}
-	for _, m := range s.pickerModels(nil) {
+	for _, m := range pickerModels(catalog, nil) {
 		models = append(models, map[string]string{"id": m.ID, "provider": m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"providers": list, "openrouter_key": orInfo, "models": models,

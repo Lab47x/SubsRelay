@@ -156,13 +156,33 @@ them. If the list still includes a standalone `codex` or `claude-code` row
 and you want only named models, remove just that row before choosing
 **Apply**. Check the model picker in a new session.
 
-SubsRelay asks Codex's app-server, Claude Code's SDK and, on supported systems,
-`agy models` for picker entries. It refreshes successful results after five
-minutes and keeps the last list if a refresh fails. A CLI may return a bundled
-catalog. Your account and plan determine which requests succeed. To choose
-the advertised names yourself, set `models` in the provider's section and
-restart. An empty list enables discovery, as does Claude's original default
-list of `opus`, `sonnet` and `haiku`. Use key profiles to enforce access.
+**Codex subscription.** SubsRelay checks the sign-in in the settings folder it
+uses for runs. That folder is separate from the one used by the Codex desktop
+app by default. Run `agid doctor` to check the folder and sign-in. If the
+session has expired, run `agid login codex` on the server, then fetch the
+models again in your client.
+
+For automatic discovery, SubsRelay asks the same Codex app-server for the
+account and its visible models. It checks the result against the CLI's recent
+model cache (under five minutes old) and compares it to the bundled list.
+If the lists are indistinguishable or the checks fail, SubsRelay omits Codex
+from the picker, including its shortcut. It never reuses an earlier sign-in's
+list. A key with access to Codex receives a warning in
+`X-SubsRelay-Codex-Warning` if other models remain available, or HTTP 503
+with recovery instructions if none do.
+
+If your Codex CLI lacks these checks, update it or set `models` under
+`[codex]` in `config.toml` and restart. Configured names still require a
+valid subscription sign-in. With API-key authentication, configure names
+yourself or use the default shortcut. Your plan determines which requests
+succeed. Use key profiles to enforce access.
+
+For Claude Code and Antigravity, SubsRelay asks Claude Code's SDK and, on
+supported systems, `agy models`. It refreshes successful results after five
+minutes and keeps the last list if a refresh fails. Set `models` in the
+provider's section and restart to choose names yourself. An empty list
+enables discovery, as does Claude's default list of `opus`, `sonnet` and
+`haiku`.
 
 ### Local models
 

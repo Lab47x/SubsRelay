@@ -26,6 +26,8 @@ type Codex struct {
 
 	mu        sync.Mutex
 	versionOK bool
+	probeOnce sync.Once
+	probeSlot chan struct{} // bound concurrent app-servers for this profile
 }
 
 // Args builds the command line. schemaFile is a path or "".

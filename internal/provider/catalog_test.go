@@ -26,18 +26,18 @@ func (a *catalogAgent) listModels(context.Context) []string {
 
 func TestPickerCatalog(t *testing.T) {
 	cfg := config.Default()
-	cfg.Codex.Enabled = true
+	cfg.Antigravity.Enabled = true
 	cfg.Claude.Enabled = true
 	cfg.Claude.Models = []string{"manual"}
 	r := NewRegistry(cfg, nil)
 	a, b := &catalogAgent{}, &catalogAgent{}
-	r.Use(NameCodex, a)
+	r.Use(NameAntigravity, a)
 	r.Use(NameClaude, b)
-	if m, ok := r.Resolve("codex/alpha"); !ok || m.Sub != "alpha" || a.calls.Load() != 0 {
+	if m, ok := r.Resolve("antigravity/alpha"); !ok || m.Sub != "alpha" || a.calls.Load() != 0 {
 		t.Fatal("routing should not start discovery")
 	}
 	check := func() {
-		if got := ids(r.Models()); got != "claude-code,claude-code/manual,codex,codex/alpha,codex/beta" {
+		if got := ids(r.Models()); got != "claude-code,claude-code/manual,antigravity,antigravity/alpha,antigravity/beta" {
 			t.Errorf("models = %q", got)
 		}
 	}
@@ -49,7 +49,7 @@ func TestPickerCatalog(t *testing.T) {
 	if a.calls.Load() != 1 || b.calls.Load() != 0 {
 		t.Fatal("duplicate refresh or explicit list ignored")
 	}
-	r.codexModels.next = time.Time{}
+	r.agyModels.next = time.Time{}
 	check() // retain the previous list after a failed refresh
 	if a.calls.Load() != 2 {
 		t.Fatal("did not refresh")
@@ -58,7 +58,7 @@ func TestPickerCatalog(t *testing.T) {
 
 func TestCodexPickerPages(t *testing.T) {
 	n := 0
-	got := codexCatalog(context.Background(), func(_ context.Context, method string, args any) (json.RawMessage, error) {
+	got, err := codexCatalog(context.Background(), func(_ context.Context, method string, args any) (json.RawMessage, error) {
 		n++
 		p := args.(map[string]any)
 		if method != "model/list" || p["includeHidden"] != false {
@@ -72,8 +72,8 @@ func TestCodexPickerPages(t *testing.T) {
 		}
 		return json.RawMessage(`{"data":[{"id":"two"}],"nextCursor":null}`), nil
 	})
-	if !slices.Equal(got, []string{"usable", "two"}) {
-		t.Fatalf("got %v", got)
+	if err != nil || !slices.Equal(got, []string{"usable", "two"}) {
+		t.Fatalf("got %v, err %v", got, err)
 	}
 }
 

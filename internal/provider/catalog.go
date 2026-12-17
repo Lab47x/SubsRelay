@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -46,17 +45,18 @@ func (c *catalog) get(l modelLister) []string {
 
 // Query independent CLIs in parallel. An explicit list replaces discovery.
 // Existing Claude configs contain the three built-in aliases by default.
-func (r *Registry) cliModels() []Model {
+func (r *Registry) cliModels(ctx context.Context) ([]Model, error) {
 	providers := []struct {
 		name       string
 		configured []string
 		cache      *catalog
 	}{
 		{NameClaude, r.cfg.Claude.Models, &r.claudeModels},
-		{NameCodex, r.cfg.Codex.Models, &r.codexModels},
+		{NameCodex, r.cfg.Codex.Models, nil},
 		{NameAntigravity, r.cfg.Antigravity.Models, &r.agyModels},
 	}
 	lists := make([][]Model, len(providers))
+	var codexErr error
 	var wg sync.WaitGroup
 	for i, p := range providers {
 		agent := r.Agent(p.name)
@@ -65,8 +65,15 @@ func (r *Registry) cliModels() []Model {
 		}
 		wg.Go(func() {
 			ids := slices.Clone(p.configured)
-			if len(ids) == 0 || (p.name == NameClaude && slices.Equal(ids, []string{"opus", "sonnet", "haiku"})) {
-				if l, ok := agent.(modelLister); ok {
+			// A Codex login can change between requests. Never resurrect a
+			// previous account's models or its default shortcut after an error.
+			if c, ok := agent.(*Codex); p.name == NameCodex && ok {
+				ids, codexErr = c.picker(ctx, ids)
+				if codexErr != nil {
+					return
+				}
+			} else if len(ids) == 0 || (p.name == NameClaude && slices.Equal(ids, []string{"opus", "sonnet", "haiku"})) {
+				if l, ok := agent.(modelLister); ok && p.cache != nil {
 					ids = append(ids, p.cache.get(l)...)
 				}
 			}
@@ -83,43 +90,10 @@ func (r *Registry) cliModels() []Model {
 		})
 	}
 	wg.Wait()
-	return slices.Concat(lists...)
+	return slices.Concat(lists...), codexErr
 }
 
-func (c *Codex) listModels(ctx context.Context) []string {
-	bin, _ := c.program()
-	if bin == "" {
-		return nil
-	}
-	env, err := c.env()
-	if err != nil {
-		return nil
-	}
-	cmd := proc.Prepare(exec.CommandContext(ctx, bin, "app-server"))
-	cmd.Env, cmd.Dir = env, c.SettingsDir
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil
-	}
-	if cmd.Start() != nil {
-		return nil
-	}
-	defer func() { in.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	rpc := newAppServer(in, out, func(string, json.RawMessage) {}, func(string, json.RawMessage) (any, error) {
-		return nil, errors.New("model discovery cannot approve requests")
-	})
-	if _, err := rpc.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "agid", "version": "1"}}); err != nil {
-		return nil
-	}
-	rpc.notify("initialized", nil)
-	return codexCatalog(ctx, rpc.call)
-}
-
-func codexCatalog(ctx context.Context, call func(context.Context, string, any) (json.RawMessage, error)) []string {
+func codexCatalog(ctx context.Context, call codexRPC) ([]string, error) {
 	params := map[string]any{"limit": 100, "includeHidden": false}
 	seen := map[string]bool{}
 	var ids []string
@@ -132,8 +106,11 @@ func codexCatalog(ctx context.Context, call func(context.Context, string, any) (
 			}
 			NextCursor string
 		}
-		if err != nil || json.Unmarshal(raw, &page) != nil {
-			return nil
+		if err != nil {
+			return nil, codexFailure(err, ErrCodexCatalog)
+		}
+		if json.Unmarshal(raw, &page) != nil {
+			return nil, ErrCodexCatalog
 		}
 		for _, m := range page.Data {
 			if m.Hidden {
@@ -147,13 +124,16 @@ func codexCatalog(ctx context.Context, call func(context.Context, string, any) (
 				ids = append(ids, id)
 			}
 		}
-		if page.NextCursor == "" || seen[page.NextCursor] {
-			break
+		if page.NextCursor == "" {
+			return ids, nil
+		}
+		if seen[page.NextCursor] {
+			return nil, ErrCodexCatalog
 		}
 		seen[page.NextCursor] = true
 		params["cursor"] = page.NextCursor
 	}
-	return ids
+	return nil, ErrCodexCatalog
 }
 
 // Claude Code reports the model picker in its SDK initialization reply.

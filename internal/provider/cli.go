@@ -35,6 +35,9 @@ type Readiness struct {
 	Version  string `json:"version,omitempty"`
 	TooOld   bool   `json:"too_old,omitempty"`
 	SignedIn bool   `json:"signed_in"` // the CLI's own sign-in, or an API key AgenticID passes it
+	// CheckFailed means sign-in could not be checked. A retry or a setup
+	// change may be needed, so don't prompt the owner to sign in again.
+	CheckFailed bool `json:"check_failed,omitempty"`
 	// Settings is the settings folder the CLI runs with, which holds its
 	// sign-in for AgenticID.
 	Settings string `json:"settings,omitempty"`
@@ -110,14 +113,22 @@ func (c *Codex) Check(ctx context.Context) Readiness {
 	if !gate(ctx, &r, env, "Codex", MinCodexVersion, updateHint(c.Managed, "codex update", managed.Codex)) {
 		return r
 	}
-	if c.ExtraEnv["CODEX_API_KEY"] != "" {
+	if key, ok := c.ExtraEnv["CODEX_API_KEY"]; ok {
+		if strings.TrimSpace(key) == "" {
+			r.CheckFailed, r.Detail = true, ErrCodexKey.Error()
+			return r
+		}
 		r.SignedIn, r.Detail = true, "uses an OpenAI API key"
 	} else {
-		out, code := runCLI(ctx, r.Path, env, "login", "status")
-		r.SignedIn = code == 0
-		r.Detail = firstLine(out)
-		if r.Detail == "" {
-			r.Detail = map[bool]string{true: "signed in", false: "not signed in"}[r.SignedIn]
+		account, _, err := c.probe(ctx, r.Path, env, false)
+		if err != nil {
+			r.CheckFailed = err != ErrCodexSignIn
+			r.Detail = err.Error()
+			return r
+		}
+		r.SignedIn, r.Detail = true, "Logged in using ChatGPT"
+		if account == "apiKey" {
+			r.Detail = "uses an OpenAI API key"
 		}
 	}
 	r.Ready = r.SignedIn
@@ -206,6 +217,13 @@ func cliVersion(ctx context.Context, path string, env []string) string {
 // "0.175.0" from "codex-cli 0.175.0" or "2.1.300" from "2.1.300 (Claude
 // Code)".
 func parseVersion(out string) string {
+	// Codex can print a PATH warning before the actual version line.
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "codex-cli ") {
+			out = line
+			break
+		}
+	}
 	for _, f := range strings.Fields(firstLine(out)) {
 		if f[0] >= '0' && f[0] <= '9' && strings.Contains(f, ".") {
 			return f

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/provider"
@@ -167,5 +169,53 @@ func TestOpenRouterCodeInline(t *testing.T) {
 	}
 	if len(asked) != 2 || asked[0] || !asked[1] {
 		t.Fatalf("alternate screen asked for: %v, want [false true]", asked)
+	}
+}
+
+func fitTestForm(value *string) *huh.Form {
+	return huh.NewForm(huh.NewGroup(huh.NewSelect[string]().Title("Providers").
+		Description("Enter to configure a provider. Choose Save and continue when done.").
+		Options(huh.NewOption("Claude Code (signed in)", "claude"), huh.NewOption("Codex (installed)", "codex"),
+			huh.NewOption("OpenRouter", "openrouter")).Value(value)))
+}
+
+// TestFitFormWidth: huh pads each line of a form to the width it is given.
+// Laid out through fitForm, no line reaches the terminal's last column, where
+// macOS Terminal redraws the next frame one row low (a copy of a row is left
+// behind as the owner moves through the menu).
+func TestFitFormWidth(t *testing.T) {
+	size := tea.WindowSizeMsg{Width: 120, Height: 40}
+	widths := func(m tea.Model) (most int) {
+		m, _ = m.Update(size)
+		for _, l := range strings.Split(m.View(), "\n") {
+			most = max(most, ansi.StringWidth(l))
+		}
+		return most
+	}
+	var v string
+	if got := widths(fitTestForm(&v)); got != size.Width {
+		t.Fatalf("plain huh form: widest line %d, want %d (the padding fitForm works around)", got, size.Width)
+	}
+	if got := widths(fitForm{fitTestForm(&v)}); got != size.Width-1 {
+		t.Fatalf("fitted form: widest line %d, want %d", got, size.Width-1)
+	}
+	if got := fitSize(tea.WindowSizeMsg{Width: 1, Height: 1}); got.Width != 1 {
+		t.Fatalf("a one-column terminal became %d columns", got.Width)
+	}
+}
+
+// TestRunFitted: a form run through fitForm still moves, selects and cancels
+// as huh's own Run does.
+func TestRunFitted(t *testing.T) {
+	run := func(keys string) (string, error) {
+		v := ""
+		err := runFitted(fitTestForm(&v), tea.WithInput(strings.NewReader(keys)), tea.WithOutput(io.Discard), tea.WithoutSignalHandler())
+		return v, err
+	}
+	if v, err := run("\x1b[B\x1b[B\x1b[A\r"); err != nil || v != "codex" {
+		t.Fatalf("down, down, up, enter: %q, %v; want codex", v, err)
+	}
+	if _, err := run("\x1b[B\x03"); !errors.Is(err, huh.ErrUserAborted) {
+		t.Fatalf("Ctrl+C: %v, want huh.ErrUserAborted", err)
 	}
 }

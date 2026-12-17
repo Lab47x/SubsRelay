@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,10 +24,58 @@ var altScreen = func() bool { return runtime.GOOS == "darwin" && os.Getenv("TERM
 // runForm shows form, on the alternate screen when alt is set. Tests
 // replace it.
 var runForm = func(form *huh.Form, alt bool) error {
+	opts := []tea.ProgramOption{tea.WithOutput(os.Stderr), tea.WithReportFocus()}
 	if alt {
-		form.WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithAltScreen())
+		opts = append(opts, tea.WithAltScreen())
 	}
-	return form.Run()
+	return runFitted(form, opts...)
+}
+
+// fitForm lays form out one column narrower than the terminal. huh pads
+// every line of a form to the full width it is given, so each line would end
+// in the terminal's last column. There the cursor waits to wrap, and macOS
+// Terminal then puts the next redraw one row too low: moving through a menu
+// leaves a copy of a row behind (the first option, the help line). A line
+// that stops short of the last column is also cleared to its end, so nothing
+// of an earlier frame survives.
+type fitForm struct{ form *huh.Form }
+
+func (m fitForm) Init() tea.Cmd { return m.form.Init() }
+
+func (m fitForm) View() string { return m.form.View() }
+
+func (m fitForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		msg = fitSize(size)
+	}
+	model, cmd := m.form.Update(msg)
+	if f, ok := model.(*huh.Form); ok {
+		m.form = f
+	}
+	return m, cmd
+}
+
+// fitSize is the size a form is laid out for: one column short of the
+// terminal, as fitForm explains.
+func fitSize(size tea.WindowSizeMsg) tea.WindowSizeMsg {
+	if size.Width > 1 {
+		size.Width--
+	}
+	return size
+}
+
+// runFitted runs form as huh's Form.Run does, but through fitForm.
+func runFitted(form *huh.Form, opts ...tea.ProgramOption) error {
+	form.SubmitCmd = tea.Quit
+	form.CancelCmd = tea.Interrupt
+	_, err := tea.NewProgram(fitForm{form}, opts...).Run()
+	if form.State == huh.StateAborted || errors.Is(err, tea.ErrInterrupted) {
+		return huh.ErrUserAborted
+	}
+	if err != nil {
+		return fmt.Errorf("huh: %w", err)
+	}
+	return nil
 }
 
 // Prompt keeps macOS menus on a separate screen. Repainting from the
@@ -40,8 +89,8 @@ func Prompt(fields ...huh.Field) error {
 
 // promptInline draws fields below the output on every system, for a prompt
 // that must leave what was printed before it on screen, such as a link to
-// copy. Keep its lines short: an inline frame that wraps leaves rows behind
-// in Terminal.
+// copy. Like every prompt it is laid out by fitForm, so it redraws in place
+// in macOS Terminal too.
 func promptInline(fields ...huh.Field) error {
 	return runForm(huh.NewForm(huh.NewGroup(fields...)), false)
 }

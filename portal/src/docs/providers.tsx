@@ -259,7 +259,17 @@ export function Codex() {
       <H2 id="models">Models</H2>
       <p>
         <code>codex</code> uses Codex’s default model. <code>codex/&lt;model&gt;</code> passes any model name
-        to Codex. To list some under <code>/v1/models</code>, name them in <code>config.toml</code>:
+        to Codex. For subscriptions, SubsRelay checks the Codex sign-in used for runs before
+        listing models under <code>/v1/models</code>. Run <code>agid doctor</code> to check that
+        sign-in. If it has expired, run <code>agid login codex</code> on the server and refresh
+        your client’s model list.
+      </p>
+      <p>
+        Automatic discovery requires a recent Codex model cache that agrees with the CLI and
+        differs from its bundled list. If SubsRelay cannot confirm the list, it offers only{' '}
+        <code>codex</code>: update Codex or configure the names yourself. With an API key, use the default shortcut or configure
+        names. Your plan determines which models work. To choose the names shown in pickers,
+        set <code>models</code> in <code>config.toml</code> and restart SubsRelay.
       </p>
       <Code
         lang="toml"
@@ -398,7 +408,8 @@ export function Antigravity() {
       <H2 id="models">Models</H2>
       <p>
         <code>antigravity</code> uses agy’s default model; <code>antigravity/&lt;model&gt;</code> takes a name
-        from <code>agy models</code>.
+        from <code>agy models</code>. SubsRelay uses that list for model pickers when you leave
+        <code> models</code> empty.
       </p>
       <H2 id="runs">What a run can do</H2>
       <ul>

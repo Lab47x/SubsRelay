@@ -528,6 +528,8 @@ func warnNotReady(ctx context.Context, log *slog.Logger, reg *provider.Registry)
 		}
 		hint := "run `agid setup`"
 		switch {
+		case s.CheckFailed:
+			hint = "see detail"
 		case s.Name == provider.NameChatGPT && s.SignedIn:
 			hint = "see detail"
 		case s.Name == provider.NameChatGPT, s.Path != "" && !s.TooOld:
@@ -587,6 +589,8 @@ func doctor(ctx context.Context) error {
 		}
 		switch {
 		case !s.Enabled || s.Ready || s.Name == provider.NameOpenRouter || s.Name == provider.NameChatGPT:
+		case s.Name == provider.NameCodex && s.Path != "" && !s.TooOld:
+			// The account probe already reported the appropriate recovery step.
 		case reg.Local(s.Name) != nil:
 			fmt.Println("      start the model server, or fix its URL with `agid sources`")
 		case s.Name == provider.NameAntigravity && runtime.GOOS == "darwin":

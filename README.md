@@ -134,7 +134,57 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 | `openrouter/<vendor>/<model>` | OpenRouter, plain chat with function calling |
 | `<source>/<model>`, such as `ollama/qwen3:8b` | A local model source: Ollama, LM Studio or any OpenAI-compatible server, plain chat with function calling |
 
-`GET /v1/models` lists what the calling key may use.
+`GET /v1/models` lists models allowed by the calling key. For an OpenAI-compatible
+Chat Completions client, enter the server's base URL ending in `/v1` and refresh
+its model list. Select the full ID, including the provider prefix, or paste it
+into clients with a manual model field. A bare provider ID such as `codex`
+still selects the CLI default in direct requests. The picker lists that
+shortcut only when the key can use it and has no named models for that provider.
+To restrict a profile to Codex, use `models = ["codex", "codex/*"]`
+in that profile. One key can also cover several providers.
+
+In DeepSeek Harness, choose **Settings → Models → Add model provider → Custom
+model API**. Use a provider ID such as `subsrelay`, the OpenAI Chat Completions
+protocol, the base URL ending in `/v1` and a SubsRelay key. Choose **Fetch
+available models**, check the models you want, then **Update list → Create
+provider**.
+
+For an existing custom provider, choose **Edit → Fetch available models**.
+Select the named models you want and choose **Update list**. Harness can
+retain previously saved rows, even when the server has stopped advertising
+them. If the list still includes a standalone `codex` or `claude-code` row
+and you want only named models, remove just that row before choosing
+**Apply**. Check the model picker in a new session.
+
+**Codex subscription.** SubsRelay checks the sign-in in the settings folder it
+uses for runs. That folder is separate from the one used by the Codex desktop
+app by default. Run `agid doctor` to check the folder and sign-in. If the
+session has expired, run `agid login codex` on the server, then fetch the
+models again in your client.
+
+For automatic discovery, SubsRelay asks the same Codex app-server for the
+account and its visible models. It checks the result against the CLI's recent
+model cache (under five minutes old) and compares it to the bundled list.
+If the lists are indistinguishable or these checks fail, SubsRelay lists only
+the `codex` shortcut. If the sign-in check itself fails, it omits Codex from the
+picker, including its shortcut. It reuses an answer for up to a minute, and
+asks again at once after a new sign-in or a Codex update. It never reuses an
+earlier sign-in's list. A key with access to Codex receives a warning in
+`X-SubsRelay-Codex-Warning` if other models remain available, or HTTP 503
+with recovery instructions if none do.
+
+If your Codex CLI lacks these checks, update it or set `models` under
+`[codex]` in `config.toml` and restart. Configured names still require a
+valid subscription sign-in. With API-key authentication, configure names
+yourself or use the default shortcut. Your plan determines which requests
+succeed. Use key profiles to enforce access.
+
+For Claude Code and Antigravity, SubsRelay asks Claude Code's SDK and, on
+supported systems, `agy models`. It refreshes successful results after five
+minutes and keeps the last list if a refresh fails. Set `models` in the
+provider's section and restart to choose names yourself. An empty list
+enables discovery, as does Claude's default list of `opus`, `sonnet` and
+`haiku`.
 
 ### Local models
 

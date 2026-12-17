@@ -528,7 +528,7 @@
     $("providers-grid").innerHTML = `<div class="card muted">Checking providers…</div>`;
     const d = await api("providers");
     const cards = d.providers.map((p) => `<div class="card"><h3><span class="dot" style="background:${COLORS[p.name] || COLORS.unknown}"></span>${esc(LABELS[p.name] || p.name)}</h3>
-      <div><span class="pill ${!p.enabled ? "" : p.ready ? "ok" : "err"}">${!p.enabled ? "not set up" : p.ready ? "ready" : p.too_old ? "needs an update" : p.signed_in ? "not ready" : "needs sign-in"}</span></div>
+      <div><span class="pill ${!p.enabled ? "" : p.ready ? "ok" : "err"}">${!p.enabled ? "not set up" : p.ready ? "ready" : p.too_old ? "needs an update" : p.signed_in || p.check_failed ? "not ready" : "needs sign-in"}</span></div>
       ${p.version ? `<div class="muted small">Version ${esc(p.version)}</div>` : ""}${p.detail ? `<div class="muted small">${esc(p.detail)}</div>` : ""}</div>`);
     if (d.openrouter_key) {
       const k = d.openrouter_key;
@@ -601,6 +601,8 @@
     let page = location.hash.slice(1);
     if (!page) {
       const d = await api("start").catch(() => null);
+      // A slow CLI check can finish after the user has opened Providers.
+      if (location.hash) return;
       page = d && ((d.account && !d.account.linked) || !d.keys || !d.agents.some((a) => a.ready)) ? "start" : "overview";
     }
     go(page);

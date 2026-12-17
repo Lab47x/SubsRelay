@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -219,6 +220,40 @@ func (s *Server) withKey(via keys.Entrance, h keyHandler) http.HandlerFunc {
 
 // ---- models ----
 
+// pickerModels prefers named models over the CLI's default shortcut. Filter
+// first so a key restricted to the shortcut can still discover it. The owner
+// dashboard passes nil to see all providers. Resolve still accepts shortcuts.
+func pickerModels(models []provider.Model, profile *config.Profile) []provider.Model {
+	allowed := models[:0]
+	named := make(map[string]bool)
+	for _, m := range models {
+		if profile != nil && !policy.AllowsModel(*profile, m.ID) {
+			continue
+		}
+		allowed = append(allowed, m)
+		if m.Sub != "" {
+			named[m.Provider] = true
+		}
+	}
+	return slices.DeleteFunc(allowed, func(m provider.Model) bool {
+		return m.Sub == "" && named[m.Provider]
+	})
+}
+
+// A model-list failure must not reveal configured providers to a key that
+// cannot select them. Allow both exact names and the usual prefix patterns.
+func mayUseCodex(profile config.Profile) bool {
+	if policy.AllowsModel(profile, provider.NameCodex) {
+		return true
+	}
+	for _, id := range profile.Models {
+		if strings.HasPrefix(id, provider.NameCodex+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed) {
 	type entry struct {
 		ID      string `json:"id"`
@@ -226,13 +261,21 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request, a *authed)
 		Created int64  `json:"created"`
 		OwnedBy string `json:"owned_by"`
 	}
-	data := []entry{}
-	for _, m := range s.Providers.Models() {
-		// globalRefusal is not checked here: every model the profile allows
-		// can take client tools, so a global key can use each of them.
-		if policy.AllowsModel(a.Profile, m.ID) {
-			data = append(data, entry{m.ID, "model", 0, m.Provider})
+	models, err := s.Providers.Catalog(r.Context())
+	models = pickerModels(models, &a.Profile)
+	if err != nil && mayUseCodex(a.Profile) {
+		// This is an upstream issue, not a bad SubsRelay key. Keep healthy
+		// providers selectable and surface the recovery step to the caller.
+		if len(models) == 0 {
+			writeError(w, http.StatusServiceUnavailable, "provider_unavailable", err.Error())
+			return
 		}
+		w.Header().Set("X-SubsRelay-Codex-Warning", err.Error())
+	}
+	data := []entry{}
+	// Global keys can use each of the listed models with client tools.
+	for _, m := range models {
+		data = append(data, entry{m.ID, "model", 0, m.Provider})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": data})
 }

@@ -282,19 +282,38 @@ func FindBinary(name string) string {
 		}
 	default:
 		dirs = []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
-			filepath.Join(home, ".codex", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
+			filepath.Join(home, ".codex", "bin"),
+			filepath.Join(home, ".npm-global", "bin"),
+			filepath.Join(home, ".bun", "bin"),
+			filepath.Join(home, ".volta", "bin"),
+			filepath.Join(home, ".local", "share", "pnpm"),
+			filepath.Join(home, "Library", "pnpm"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
+	}
+	if prefix := os.Getenv("NPM_CONFIG_PREFIX"); filepath.IsAbs(prefix) {
+		if runtime.GOOS == "windows" {
+			dirs = append(dirs, prefix)
+		} else {
+			dirs = append(dirs, filepath.Join(prefix, "bin"))
+		}
+	}
+	for _, key := range []string{"PNPM_HOME", "NVM_BIN"} {
+		if dir := os.Getenv(key); filepath.IsAbs(dir) {
+			dirs = append(dirs, dir)
+		}
 	}
 	ext := ""
 	if runtime.GOOS == "windows" {
+		dirs = pathDirs(append(dirs, filepath.Join(home, ".bun", "bin"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Volta", "bin"))...)
 		ext = ".exe"
 	}
 	for _, d := range dirs {
-		if p := filepath.Join(d, name+ext); isFile(p) {
+		if !filepath.IsAbs(d) {
+			continue
+		}
+		if p, err := exec.LookPath(filepath.Join(d, name+ext)); err == nil && CheckLauncher(p, runtime.GOOS) == nil {
 			return p
 		}
-	}
-	if native := npmNative[name]; runtime.GOOS == "windows" && native != nil {
-		for _, d := range pathDirs(filepath.Join(os.Getenv("APPDATA"), "npm")) {
+		if native := npmNative[name]; runtime.GOOS == "windows" && native != nil {
 			if p := native(d, runtime.GOARCH); p != "" {
 				return p
 			}

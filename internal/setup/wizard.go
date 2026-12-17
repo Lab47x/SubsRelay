@@ -43,6 +43,7 @@ var (
 // Options control the wizard.
 type Options struct {
 	NonInteractive bool
+	Rediscover     bool
 	// ServiceInstall starts SubsRelay in the background with the saved
 	// settings, restarting it if it runs, and has it start at login. nil
 	// where there is no background service, as in Docker.
@@ -139,7 +140,10 @@ func Run(ctx context.Context, opts Options) error {
 			return err
 		}
 	} else {
-		w.cfg, w.fresh = config.Default(), true
+		w.cfg, w.fresh = InitialConfig(), true
+	}
+	if opts.Rediscover {
+		w.cfg.Claude.Binary, w.cfg.Codex.Binary, w.cfg.Antigravity.Binary = "", "", ""
 	}
 	if w.sec, err = config.LoadSecrets(); err != nil {
 		return err
@@ -169,8 +173,14 @@ func (w *Wizard) freePort() {
 func (w *Wizard) policy() *policy.Policy { return policy.New(w.cfg, config.Home()) }
 
 func (w *Wizard) detect() {
-	w.claude = w.check(provider.NameClaude)
-	w.codex = w.check(provider.NameCodex)
+	if w.opts.NonInteractive {
+		reg := provider.NewRegistry(w.cfg, w.sec)
+		w.claude = reg.Check(w.ctx, provider.NameClaude)
+		w.codex = reg.Check(w.ctx, provider.NameCodex)
+	} else {
+		w.claude = w.check(provider.NameClaude)
+		w.codex = w.check(provider.NameCodex)
+	}
 	w.agy = w.agyCheck()
 	w.found = nil
 	for _, f := range findSources(w.ctx) {
@@ -283,9 +293,13 @@ func (w *Wizard) useCLI(name string, st provider.Readiness) {
 		return
 	}
 	if name == provider.NameCodex {
-		w.cfg.Codex.Binary = st.Path
+		if w.cfg.Codex.Binary == "" {
+			w.cfg.Codex.Binary = st.Path
+		}
 	} else {
-		w.cfg.Claude.Binary = st.Path
+		if w.cfg.Claude.Binary == "" {
+			w.cfg.Claude.Binary = st.Path
+		}
 	}
 }
 
@@ -765,7 +779,9 @@ func (w *Wizard) setupAntigravity() outcome {
 		say("  %s %s", badS, st.Detail)
 		return off
 	}
-	w.cfg.Antigravity.Binary = st.Path
+	if w.cfg.Antigravity.Binary == "" {
+		w.cfg.Antigravity.Binary = st.Path
+	}
 	if !st.SignedIn {
 		dir := w.cfg.AntigravitySettingsDir()
 		say(dim.Render("  SubsRelay keeps its own Antigravity sign-in, in " + dir + ", apart from yours."))
@@ -917,6 +933,23 @@ func (w *Wizard) runNonInteractive() error {
 		saved := chatgptSaved(config.Home())
 		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != "",
 			provider.NameChatGPT: saved != nil && saved.ClientID != ""}
+	} else {
+		// Check names before installing or signing anything in, so a typo
+		// is reported as one.
+		sources := map[string]bool{}
+		for _, entry := range splitList(env("AGID_SOURCES")) {
+			name, _, _ := strings.Cut(entry, "=")
+			sources[strings.TrimSpace(name)] = true
+		}
+		for name := range want {
+			switch name {
+			case provider.NameClaude, provider.NameCodex, provider.NameAntigravity, provider.NameOpenRouter, provider.NameChatGPT, "ollama", "lmstudio":
+			default:
+				if !sources[name] && w.cfg.Source(name) == nil {
+					return fmt.Errorf("AGID_PROVIDERS: unknown provider %q. Use claude-code, codex, antigravity, openrouter, chatgpt, ollama, lmstudio or a source name", name)
+				}
+			}
+		}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
 		w.cfg.Workspace = policy.ExpandHome(v)
@@ -929,7 +962,7 @@ func (w *Wizard) runNonInteractive() error {
 	setupOne := func(name string, st *provider.Readiness) bool {
 		if install && (st.Path == "" || (st.TooOld && !st.Managed)) {
 			if w.installCopy(name) {
-				*st = w.check(name)
+				*st = provider.NewRegistry(w.cfg, w.sec).Check(w.ctx, name)
 			}
 		}
 		say(line(*st, name))
@@ -957,11 +990,14 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		w.cfg.Antigravity.Enabled = st.Ready
 		if st.Ready {
-			w.cfg.Antigravity.Binary = st.Path
+			if w.cfg.Antigravity.Binary == "" {
+				w.cfg.Antigravity.Binary = st.Path
+			}
 		}
 	} else {
 		w.cfg.Antigravity.Enabled = false
 	}
+	w.cfg.OpenRouter.Enabled = false
 	if want[provider.NameOpenRouter] {
 		if k := env("AGID_OPENROUTER_KEY"); k != "" {
 			w.sec.OpenRouterKey = k
@@ -1016,16 +1052,22 @@ func (w *Wizard) runNonInteractive() error {
 		}
 		w.cfg.Dashboard.PasswordHash = h
 	}
+	if len(w.cfg.EnabledProviders()) == 0 {
+		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login antigravity`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
+	}
+	if _, _, err := net.SplitHostPort(w.cfg.Listen); err != nil {
+		return fmt.Errorf("listen address %q: %w", w.cfg.Listen, err)
+	}
+	if err := os.MkdirAll(w.cfg.Workspace, 0700); err != nil {
+		return err
+	}
 	if err := w.cfg.Save(); err != nil {
 		return err
 	}
 	if err := w.sec.Save(); err != nil {
 		return err
 	}
-	_ = os.MkdirAll(w.cfg.Workspace, 0o700)
-	if len(w.cfg.EnabledProviders()) == 0 {
-		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login antigravity`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
-	}
+
 	say("%s Saved %s with providers: %s", okS, config.Path("config.toml"), strings.Join(w.cfg.EnabledProviders(), ", "))
 	if name := env("AGID_FIRST_KEY_NAME"); name != "" {
 		kr, err := keys.Open(w.cfg)

@@ -397,6 +397,17 @@ func Load() (*Config, error) {
 	if _, err := toml.Decode(string(b), c); err != nil {
 		return nil, fmt.Errorf("config.toml: %w", err)
 	}
+	// A package manager may have moved an executable. A saved path that no
+	// longer exists cannot run, so search again, whether setup detected it,
+	// an older version saved it or it was typed in. A bare name such as
+	// "codex" is left to the PATH lookup.
+	for _, bin := range []*string{&c.Claude.Binary, &c.Codex.Binary, &c.Antigravity.Binary} {
+		if filepath.IsAbs(*bin) {
+			if _, err := os.Stat(*bin); errors.Is(err, os.ErrNotExist) {
+				*bin = ""
+			}
+		}
+	}
 	if c.Profiles == nil {
 		c.Profiles = DefaultProfiles()
 	}

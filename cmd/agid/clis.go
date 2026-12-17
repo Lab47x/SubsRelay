@@ -13,6 +13,7 @@ import (
 	"github.com/lab47x/agenticid/internal/config"
 	"github.com/lab47x/agenticid/internal/managed"
 	"github.com/lab47x/agenticid/internal/provider"
+	"github.com/lab47x/agenticid/internal/setup"
 )
 
 // cliCmd manages SubsRelay's own copies of Claude Code and Codex, which it
@@ -22,7 +23,7 @@ func cliCmd(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
 	}
-	cfg := config.Default()
+	cfg := setup.InitialConfig()
 	if config.Exists() {
 		var err error
 		if cfg, err = config.Load(); err != nil {

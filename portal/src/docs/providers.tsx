@@ -266,8 +266,8 @@ export function Codex() {
       </p>
       <p>
         Automatic discovery requires a recent Codex model cache that agrees with the CLI and
-        differs from its bundled list. If SubsRelay cannot confirm the list, update Codex or
-        configure the names yourself. With an API key, use the default shortcut or configure
+        differs from its bundled list. If SubsRelay cannot confirm the list, it offers only{' '}
+        <code>codex</code>: update Codex or configure the names yourself. With an API key, use the default shortcut or configure
         names. Your plan determines which models work. To choose the names shown in pickers,
         set <code>models</code> in <code>config.toml</code> and restart SubsRelay.
       </p>

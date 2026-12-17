@@ -39,15 +39,17 @@ export function Models() {
         code={`{
   "object": "list",
   "data": [
-    { "id": "claude-code", "object": "model", "created": 0, "owned_by": "claude-code" },
+    { "id": "claude-code/opus", "object": "model", "created": 0, "owned_by": "claude-code" },
     { "id": "claude-code/sonnet", "object": "model", "created": 0, "owned_by": "claude-code" },
     { "id": "ollama/qwen3:8b", "object": "model", "created": 0, "owned_by": "ollama" }
   ]
 }`}
       />
       <p>
-        The list holds only the models the key’s profile allows. Claude Code, Codex, Antigravity and local
-        sources also accept model names that aren’t listed, and pass them on.
+        The list holds only the models the key’s profile allows. A bare provider name such as{' '}
+        <code>claude-code</code> is listed only when the provider has no named models, but it still works
+        in requests. Claude Code, Codex, Antigravity and local sources also accept model names that aren’t
+        listed, and pass them on.
       </p>
       <H2 id="kinds">Agents and chat models</H2>
       <table>

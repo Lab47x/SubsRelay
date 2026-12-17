@@ -165,9 +165,11 @@ models again in your client.
 For automatic discovery, SubsRelay asks the same Codex app-server for the
 account and its visible models. It checks the result against the CLI's recent
 model cache (under five minutes old) and compares it to the bundled list.
-If the lists are indistinguishable or the checks fail, SubsRelay omits Codex
-from the picker, including its shortcut. It never reuses an earlier sign-in's
-list. A key with access to Codex receives a warning in
+If the lists are indistinguishable or these checks fail, SubsRelay lists only
+the `codex` shortcut. If the sign-in check itself fails, it omits Codex from the
+picker, including its shortcut. It reuses an answer for up to a minute, and
+asks again at once after a new sign-in or a Codex update. It never reuses an
+earlier sign-in's list. A key with access to Codex receives a warning in
 `X-SubsRelay-Codex-Warning` if other models remain available, or HTTP 503
 with recovery instructions if none do.
 

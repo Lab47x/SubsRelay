@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,9 +94,70 @@ func (c *Codex) picker(ctx context.Context, configured []string) ([]string, erro
 	return ids, nil
 }
 
-// Read account and model data from a single CLI process in the same settings
-// folder used for execution. Never start a turn or grant a server request.
+// How long a probe's answer is reused. Pickers ask /v1/models often, and
+// each probe starts an app-server and two more Codex commands. A new
+// sign-in, a sign-out or a changed CLI starts a fresh probe at once.
+const (
+	codexProbeTTL       = time.Minute
+	codexProbeFailedTTL = 10 * time.Second
+)
+
+// codexProbe is one probe's answer, for the CLI and sign-in in key.
+type codexProbe struct {
+	key      string
+	until    time.Time
+	discover bool // the model list was asked for too
+	account  string
+	ids      []string
+	err      error
+}
+
+// answer returns the saved answer if it is still current for key and
+// covers what the caller asks.
+func (p *codexProbe) answer(key string, discover bool, now time.Time) (string, []string, error, bool) {
+	if p == nil || p.key != key || !now.Before(p.until) || (discover && !p.discover) {
+		return "", nil, nil, false
+	}
+	if discover {
+		return p.account, slices.Clone(p.ids), p.err, true
+	}
+	if p.err == ErrCodexCatalog {
+		// The account was confirmed; only the model list was not.
+		return p.account, nil, nil, true
+	}
+	return p.account, nil, p.err, true
+}
+
+// probeKey changes when the CLI or the saved sign-in changes. It only looks
+// at file sizes and times: SubsRelay never reads auth.json. Codex rewrites
+// that file on sign-in, sign-out and token refresh.
+func (c *Codex) probeKey(bin string) string {
+	stamp := func(path string) string {
+		if st, err := os.Stat(path); err == nil {
+			return strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
+		}
+		return "-"
+	}
+	auth := "-"
+	if c.SettingsDir != "" {
+		auth = stamp(filepath.Join(c.SettingsDir, "auth.json"))
+	}
+	return bin + "\x00" + stamp(bin) + "\x00" + auth
+}
+
+func (c *Codex) savedProbe(bin string, discover bool) (string, []string, error, bool) {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	return c.lastProbe.answer(c.probeKey(bin), discover, time.Now())
+}
+
+// probe asks the CLI for the account and, with discover, its model list,
+// reusing a recent answer for the same CLI and sign-in. Callers that arrive
+// while a probe runs wait for it and share its answer.
 func (c *Codex) probe(parent context.Context, bin string, env []string, discover bool) (string, []string, error) {
+	if account, ids, err, ok := c.savedProbe(bin, discover); ok {
+		return account, ids, err
+	}
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
 	c.probeOnce.Do(func() { c.probeSlot = make(chan struct{}, 1) })
@@ -104,6 +167,31 @@ func (c *Codex) probe(parent context.Context, bin string, env []string, discover
 	case <-ctx.Done():
 		return "", nil, ErrCodexUnavailable
 	}
+	if account, ids, err, ok := c.savedProbe(bin, discover); ok {
+		return account, ids, err
+	}
+	account, ids, err := c.probeCLI(ctx, bin, env, discover)
+	// Keep no answer for a caller that left, and none that says to sign in:
+	// setup checks again right after a sign-in, which may leave no file.
+	if parent.Err() != nil || err == ErrCodexSignIn {
+		return account, ids, err
+	}
+	ttl := codexProbeTTL
+	if err != nil {
+		ttl = codexProbeFailedTTL
+	}
+	c.probeMu.Lock()
+	// The key is taken after the probe: listing models can refresh tokens.
+	c.lastProbe = &codexProbe{key: c.probeKey(bin), until: time.Now().Add(ttl), discover: discover,
+		account: account, ids: slices.Clone(ids), err: err}
+	c.probeMu.Unlock()
+	return account, ids, err
+}
+
+// probeCLI reads account and model data from a single CLI process in the
+// same settings folder used for execution. It never starts a turn or grants
+// a server request.
+func (c *Codex) probeCLI(ctx context.Context, bin string, env []string, discover bool) (string, []string, error) {
 	cmd := proc.Prepare(exec.CommandContext(ctx, bin, "app-server"))
 	cmd.Env, cmd.Dir = env, c.SettingsDir
 	in, err := cmd.StdinPipe()

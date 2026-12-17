@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,5 +188,62 @@ read -r done`
 	}
 	if m, ok := r.Resolve("codex/alpha"); !ok || m.Sub != "alpha" {
 		t.Fatal("discovery changed routing")
+	}
+}
+
+// TestCodexProbeReused checks that pickers asking often share one recent
+// probe, that a new sign-in or a changed CLI is probed again at once, and
+// that an unconfirmed list still offers the default shortcut.
+func TestCodexProbeReused(t *testing.T) {
+	cfg := config.Default()
+	dir := t.TempDir()
+	cfg.Codex.Enabled, cfg.Codex.SettingsDir = true, dir
+	count := filepath.Join(t.TempDir(), "starts")
+	script := `if [ "$1" = debug ]; then
+  echo '[{"slug":"bundled","visibility":"list"}]'
+  exit 0
+fi
+echo x >> '` + count + `'
+` + strings.TrimSuffix(fakeCodexAccount(`{"type":"chatgpt"}`), "read -r done") + `read -r models
+echo '{"id":3,"result":{"data":[{"model":"alpha"},{"model":"beta"}]}}'
+read -r done`
+	cfg.Codex.Binary = fakeCLI(t, "codex", "codex-cli 0.175.0", script)
+	starts := func() int {
+		b, _ := os.ReadFile(count)
+		return strings.Count(string(b), "x")
+	}
+	writeCodexCache(t, dir, time.Now(), "0.175.0", "opaque")
+	r := NewRegistry(cfg, nil)
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if got, err := r.Catalog(t.Context()); err != nil || ids(got) != "codex,codex/alpha,codex/beta" {
+				t.Error(got, err)
+			}
+		})
+	}
+	wg.Wait()
+	if st := r.Check(t.Context(), NameCodex); !st.Ready || starts() != 1 {
+		t.Fatalf("%d app-servers for 5 lists and a check, ready %v", starts(), st.Ready)
+	}
+
+	// Signing in again rewrites auth.json: probe again, never reuse.
+	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(dir, "models_cache.json"))
+	got, err := r.Catalog(t.Context())
+	if err != ErrCodexCatalog || ids(got) != "codex" || starts() != 2 {
+		t.Fatalf("after a new sign-in: %v %v, %d app-servers", got, err, starts())
+	}
+	if st := r.Check(t.Context(), NameCodex); !st.Ready || !st.SignedIn || starts() != 2 {
+		t.Fatalf("an unconfirmed list is not a failed sign-in: %+v", st)
+	}
+
+	// A different CLI is probed again too.
+	c := r.Agent(NameCodex).(*Codex)
+	c.Binary = fakeCLI(t, "codex", "codex-cli 0.175.0", fakeCodexAccount("null"))
+	if got, err := r.Catalog(t.Context()); err != ErrCodexSignIn || len(got) != 0 {
+		t.Fatal(got, err)
 	}
 }

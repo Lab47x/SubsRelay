@@ -66,10 +66,12 @@ func (r *Registry) cliModels(ctx context.Context) ([]Model, error) {
 		wg.Go(func() {
 			ids := slices.Clone(p.configured)
 			// A Codex login can change between requests. Never resurrect a
-			// previous account's models or its default shortcut after an error.
+			// previous account's models. When the sign-in is confirmed but the
+			// account's list is not, offer only the default shortcut, which
+			// every signed-in account can use.
 			if c, ok := agent.(*Codex); p.name == NameCodex && ok {
 				ids, codexErr = c.picker(ctx, ids)
-				if codexErr != nil {
+				if codexErr != nil && codexErr != ErrCodexCatalog {
 					return
 				}
 			} else if len(ids) == 0 || (p.name == NameClaude && slices.Equal(ids, []string{"opus", "sonnet", "haiku"})) {

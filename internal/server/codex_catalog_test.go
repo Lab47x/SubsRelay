@@ -69,6 +69,7 @@ func TestModelsMissingCodex(t *testing.T) {
 
 // A successful model/list alone can come from the bundled catalog. Neither
 // that list nor private account errors should reach a Codex-only client.
+// A confirmed sign-in still offers the default shortcut.
 func TestModelsUnverifiedCodex(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake")
@@ -101,7 +102,19 @@ read -r done
 				c.Codex.Enabled, c.Codex.Binary, c.Codex.SettingsDir = true, bin, dir
 				c.Claude.Enabled, c.OpenRouter.Enabled = false, false
 			})
-			checkCodexUnavailable(t, e.do("GET", "/v1/models", e.key, nil, nil), tc.want)
+			r := e.do("GET", "/v1/models", e.key, nil, nil)
+			if tc.want == provider.ErrCodexSignIn {
+				checkCodexUnavailable(t, r, tc.want)
+				return
+			}
+			body := decode(t, r)
+			data, _ := body["data"].([]any)
+			if r.StatusCode != http.StatusOK || len(data) != 1 || data[0].(map[string]any)["id"] != "codex" {
+				t.Fatalf("GET /v1/models: %d %v, want only the codex shortcut", r.StatusCode, body)
+			}
+			if got := r.Header.Get(codexWarning); got != tc.want.Error() {
+				t.Errorf("warning = %q, want %q", got, tc.want.Error())
+			}
 		})
 	}
 }

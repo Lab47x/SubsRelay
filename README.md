@@ -424,7 +424,7 @@ The design document behind this project covers the research into T3 Code and Cod
 
 ## Licence
 
-SubsRelay is open source under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). In short, and not as legal advice:
+Copyright © 2026 Labmise. SubsRelay is open source under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). In short, and not as legal advice:
 
 - You may use, change and run all of it for free, for any purpose, including at work, and self-host every part (see [docs/self-hosting.md](docs/self-hosting.md)).
 - If you give other people a changed version, or let them use a changed version over a network (for example as a hosted service), you must offer them its source code under the same licence.

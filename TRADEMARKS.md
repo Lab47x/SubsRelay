@@ -1,6 +1,6 @@
 # The SubsRelay name and logo
 
-The code in this repository is open source under the [licence](LICENSE). The SubsRelay name and logo are not: they say that something comes from SubsRelay, so they're kept for SubsRelay's own releases and services. This is the usual arrangement for open source projects that also run a hosted service.
+The code in this repository is open source under the [licence](LICENSE). The SubsRelay name and logo belong to Labmise and are not: they say that something comes from SubsRelay, so they're kept for SubsRelay's own releases and services. This is the usual arrangement for open source projects that also run a hosted service.
 
 ## You may
 

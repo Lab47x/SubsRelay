@@ -1,6 +1,6 @@
 # Self-hosting SubsRelay
 
-Everything in this repository can run on your own machines. SubsRelay sells a hosted Cloud; it doesn't lock the software.
+Everything in this repository can run on your own machines. SubsRelay sells a hosted Cloud; it doesn't lock the software. Self-hosting for yourself or inside your organisation is free; the README's [Licence](../README.md#licence) section says what the licence allows.
 
 There are three pieces, and most people need only the first:
 
@@ -26,8 +26,8 @@ agid
 Or from a checkout:
 
 ```sh
-git clone https://github.com/Lab47x/AgenticID.git
-cd AgenticID
+git clone https://github.com/Lab47x/SubsRelay.git
+cd SubsRelay
 go build -o agid ./cmd/agid
 ./agid
 ```

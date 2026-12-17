@@ -79,7 +79,7 @@ type Wizard struct {
 	// ask, if set, answers choose's questions instead of a prompt, and pause
 	// replaces Pause. Tests set them.
 	ask   func(title string, options []huh.Option[string]) (string, error)
-	pause func()
+	pause func(context.Context) error
 	// fresh: this is the first setup, with no config.toml before it.
 	fresh bool
 }
@@ -118,13 +118,16 @@ func (w *Wizard) choose(title, description, value string, options ...huh.Option[
 	return value
 }
 
-// openRouterCodeInput asks for the code from OpenRouter's sign-in page. The
-// link is in its description too: on macOS the prompt covers what was printed
-// before it.
-func openRouterCodeInput(url string, code *string) *huh.Input {
-	return huh.NewInput().Title("Paste the code").
-		Description("Open this link on any device, approve access, then copy the code OpenRouter shows:\n" + url).
-		Value(code)
+// openRouterCode prints the link to OpenRouter's sign-in page and asks for
+// the code it shows. The prompt is drawn inline, also on macOS, so the whole
+// link stays on screen above it, where it can be copied or clicked: in a
+// prompt's description it would be wrapped behind the prompt's border.
+func (w *Wizard) openRouterCode(url string) (string, error) {
+	say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
+	code := ""
+	w.promptErr = promptInline(huh.NewInput().Title("Paste the code").
+		Description("Open the link above, approve access, then paste the code.").Value(&code))
+	return strings.TrimSpace(code), w.promptErr
 }
 
 // Run executes the wizard and saves the configuration.
@@ -816,12 +819,7 @@ func (w *Wizard) setupOpenRouter() outcome {
 	key := w.sec.OpenRouterKey
 	switch method {
 	case "oauth":
-		k, err := OpenRouterOAuth(w.ctx, Headless(), func(url string) (string, error) {
-			say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
-			code := ""
-			err := w.prompt(openRouterCodeInput(url, &code))
-			return strings.TrimSpace(code), err
-		})
+		k, err := OpenRouterOAuth(w.ctx, Headless(), w.openRouterCode)
 		if err != nil {
 			say("  %s %v", badS, err)
 			return off

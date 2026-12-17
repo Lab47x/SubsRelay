@@ -271,12 +271,14 @@ func home(ctx context.Context) error {
 		case "quit":
 			return nil
 		}
-		if err != nil {
+		if err != nil && ctx.Err() == nil { // after Ctrl+C, main says Cancelled.
 			fmt.Fprintln(os.Stderr, "error:", err)
 		}
 		// On macOS the menu takes over the window: keep the output (a new
 		// key, doctor's report, an error) on screen until Enter.
-		setup.Pause()
+		if err := setup.Pause(ctx); err != nil {
+			return err
+		}
 		fmt.Println()
 	}
 }

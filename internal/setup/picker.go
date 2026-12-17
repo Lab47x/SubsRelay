@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -19,47 +20,81 @@ import (
 // screen, as they do on macOS. Tests replace it.
 var altScreen = func() bool { return runtime.GOOS == "darwin" && os.Getenv("TERM") != "dumb" }
 
+// runForm shows form, on the alternate screen when alt is set. Tests
+// replace it.
+var runForm = func(form *huh.Form, alt bool) error {
+	if alt {
+		form.WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithAltScreen())
+	}
+	return form.Run()
+}
+
 // Prompt keeps macOS menus on a separate screen. Repainting from the
 // origin avoids accumulating rows when Terminal wraps an inline frame.
 // Restore the previous output before handing control to a provider CLI.
 // Output printed just before a prompt is hidden while it shows: call Pause
 // first when the owner needs to read it.
 func Prompt(fields ...huh.Field) error {
-	form := huh.NewForm(huh.NewGroup(fields...))
-	if altScreen() {
-		form.WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithAltScreen())
-	}
-	return form.Run()
+	return runForm(huh.NewForm(huh.NewGroup(fields...)), altScreen())
+}
+
+// promptInline draws fields below the output on every system, for a prompt
+// that must leave what was printed before it on screen, such as a link to
+// copy. Keep its lines short: an inline frame that wraps leaves rows behind
+// in Terminal.
+func promptInline(fields ...huh.Field) error {
+	return runForm(huh.NewForm(huh.NewGroup(fields...)), false)
 }
 
 // Pause keeps what was just printed on screen until the owner presses
 // Enter, where the next prompt would cover it (macOS). Elsewhere prompts are
 // drawn below the output, and Pause returns at once, as it does when no one
-// is typing at a terminal.
-func Pause() {
-	if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
-		return
+// is typing at a terminal. It returns ctx's error once ctx is cancelled
+// (Ctrl+C), also while it waits, so the caller stops instead of going on
+// with a cancelled context.
+func Pause(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	pause(os.Stdin, os.Stdout, altScreen())
+	if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		return nil
+	}
+	return pause(ctx, os.Stdin, os.Stdout, altScreen())
 }
 
-// pause waits for one line from in when alt is set. It reads a byte at a
-// time so that nothing after the line is taken from the next prompt.
-func pause(in io.Reader, out io.Writer, alt bool) {
-	if !alt {
-		return
+// pause waits for one line from in when alt is set, or until ctx is
+// cancelled. It reads a byte at a time so that nothing after the line is
+// taken from the next prompt. After a cancel the read is left waiting: the
+// caller returns the error and the program ends.
+func pause(ctx context.Context, in io.Reader, out io.Writer, alt bool) error {
+	if err := ctx.Err(); err != nil || !alt {
+		return err
 	}
 	fmt.Fprint(out, "Press Enter to continue.")
-	b := make([]byte, 1)
-	for {
-		n, err := in.Read(b)
-		if n == 1 && b[0] == '\n' {
-			return
+	read := make(chan error, 1)
+	go func() {
+		b := make([]byte, 1)
+		for {
+			n, err := in.Read(b)
+			if n == 1 && b[0] == '\n' {
+				read <- nil
+				return
+			}
+			if err != nil {
+				read <- err
+				return
+			}
 		}
+	}()
+	select {
+	case err := <-read:
 		if err != nil {
 			fmt.Fprintln(out)
-			return
 		}
+		return nil
+	case <-ctx.Done():
+		fmt.Fprintln(out)
+		return ctx.Err()
 	}
 }
 
@@ -198,7 +233,10 @@ func (w *Wizard) chooseProviders() error {
 		if w.promptErr != nil {
 			return w.promptErr
 		}
-		w.pause() // let the owner read the step's outcome before the list returns
+		// Let the owner read the step's outcome before the list returns.
+		if err := w.pause(w.ctx); err != nil {
+			return err
+		}
 		switch result {
 		case on:
 			w.enable(name, true)

@@ -3,7 +3,10 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -84,5 +87,58 @@ func TestAntigravityPicker(t *testing.T) {
 	}
 	if (&Antigravity{GOOS: "darwin"}).listModels(context.Background()) != nil {
 		t.Fatal("Antigravity on Mac")
+	}
+}
+
+// TestClaudeListModels runs Claude Code's model discovery against a fake CLI:
+// it must ask only for the SDK initialize reply, never send a user message,
+// keep the restricted flags, and read the model picker from the reply.
+func TestClaudeListModels(t *testing.T) {
+	dir := t.TempDir()
+	args, first, more := filepath.Join(dir, "args"), filepath.Join(dir, "stdin"), filepath.Join(dir, "more")
+	record := `printf '%s\n' "$@" > '` + args + `'
+read -r line
+printf '%s\n' "$line" > '` + first + `'
+if read -r extra; then printf '%s\n' "$extra" > '` + more + `'; fi
+`
+	reply := `{"type":"system","subtype":"warning"}
+{"type":"control_response","response":{"request_id":"other","response":{"models":[{"value":"wrong"}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"catalog","response":{"models":[{"value":"default","resolvedModel":"claude-default-x"},{"value":"opus","resolvedModel":"claude-opus-x"},{"value":"sonnet"}]}}}`
+	bin := fakeCLI(t, "claude", "2.1.300 (Claude Code)", record+"printf '%s\\n' '"+strings.ReplaceAll(reply, "\n", "' '")+"'")
+	got := (&Claude{Binary: bin, SettingsDir: t.TempDir()}).listModels(t.Context())
+	if want := []string{"claude-default-x", "opus", "claude-opus-x", "sonnet"}; !slices.Equal(got, want) {
+		t.Fatalf("models %q, want %q", got, want)
+	}
+	b, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Fields(string(b))
+	for _, want := range [][]string{{"-p"}, {"--input-format", "stream-json"}, {"--output-format", "stream-json"}, {"--restricted"}, {"--strict-mcp-config"}} {
+		i := slices.Index(argv, want[0])
+		if i < 0 || (len(want) == 2 && (i+1 >= len(argv) || argv[i+1] != want[1])) {
+			t.Errorf("missing %v in %q", want, argv)
+		}
+	}
+	line, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Type      string
+		RequestID string `json:"request_id"`
+		Request   struct{ Subtype string }
+	}
+	if err := json.Unmarshal(line, &req); err != nil || req.Type != "control_request" || req.RequestID != "catalog" || req.Request.Subtype != "initialize" {
+		t.Fatalf("stdin %q", line)
+	}
+	if b, err := os.ReadFile(more); err == nil {
+		t.Fatalf("sent more than the initialize request: %q", b)
+	}
+
+	// A CLI that answers nothing gives no list, and no error.
+	silent := fakeCLI(t, "claude", "2.1.300 (Claude Code)", "exit 0")
+	if got := (&Claude{Binary: silent, SettingsDir: t.TempDir()}).listModels(t.Context()); got != nil {
+		t.Fatalf("silent CLI gave %q", got)
 	}
 }

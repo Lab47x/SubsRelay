@@ -76,7 +76,14 @@ Run this only if you want your machines to link to an account system you control
    ```
    Such a build refuses runs until the machine is linked with `agid link`, and checks in with your machine service. Several public keys, separated by commas, let you rotate the signing key without breaking machines. `.goreleaser.yaml` and the `ACCOUNT_KEYS` and `ACCOUNT_SERVICE` build arguments of the `Dockerfile` do the same for release archives and images.
 
-`agid update` installs whatever release `https://subsrelay.com/download` offers, and that release trusts SubsRelay's key, not yours, so your linked machines would stop running. A build that names a real version also looks for updates there and offers them. Either leave `main.version` out (the build is then `dev`: it never looks, but `agid update` still installs SubsRelay's release, so don't run it), or publish your own releases in the same layout (`<base>/latest` holding the tag, `<base>/<tag>/` holding the archives and `checksums.txt`) and set `AGID_DOWNLOAD_BASE` to `<base>` on every machine, so that `agid update` and update checks use them.
+Leave `main.version` out of a build that trusts your key. The build is then `dev`: it never looks for updates, the dashboard has no **Update now**, and you update it by building again. Don't run `agid update` on it: that installs SubsRelay's newest release in its place, which trusts SubsRelay's key instead of yours, so your linked machines stop running.
+
+Only if you publish your own releases, in the same layout (`<base>/latest` holding the tag, `<base>/<tag>/` holding the archives and `checksums.txt`), set `AGID_DOWNLOAD_BASE` to `<base>` everywhere agid runs. The background service doesn't inherit your shell's variables: `agid service install` gives it only `AGID_HOME` and `PATH`. Without the variable there, its daily check and the dashboard's **Update now** still install SubsRelay's release.
+
+- **Linux:** run `systemctl --user edit agenticid.service`, add `[Service]` and `Environment=AGID_DOWNLOAD_BASE=<base>`, then `agid service restart`. This drop-in file survives reinstalling the service.
+- **macOS:** add `AGID_DOWNLOAD_BASE` under `EnvironmentVariables` in `~/Library/LaunchAgents/dev.agenticid.plist`, then reload it: `launchctl bootout gui/$(id -u)/dev.agenticid` and `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.agenticid.plist` (`agid service restart` restarts the process but doesn't reread the file). `agid service install` rewrites that file, so add it again after each reinstall.
+- **Windows:** set it as a user environment variable (`setx AGID_DOWNLOAD_BASE <base>`), then sign out and in again so the logon task sees it.
+- **Docker:** add it to the container's `environment`.
 
 Stripe, Cloud invitations and the waiting list are only for SubsRelay's paid plans, which stay off while `cloudOpen` in `portal/src/shared.ts` is false. A self-hosted portal doesn't need them.
 

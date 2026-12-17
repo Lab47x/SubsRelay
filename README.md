@@ -421,3 +421,13 @@ Layout:
 [GLOSSARY.md](GLOSSARY.md) defines the words the code and docs use (key, profile, run, session, turn, run folder).
 
 The design document behind this project covers the research into T3 Code and Codenine, the API, and the roadmap (Codex app-server adapter, warm Claude processes, `/v1/runs` with webhooks, `/v1/responses`).
+
+## Licence
+
+Copyright © 2026 Labmise. SubsRelay is open source under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). In short, and not as legal advice:
+
+- You may use, change and run all of it for free, for any purpose, including at work, and self-host every part (see [docs/self-hosting.md](docs/self-hosting.md)).
+- If you give other people a changed version, or let them use a changed version over a network (for example as a hosted service), you must offer them its source code under the same licence.
+- Using SubsRelay to serve your own programs doesn't make those programs subject to the AGPL: they only call its API.
+
+The licence covers the code, not the SubsRelay name and logo: see [TRADEMARKS.md](TRADEMARKS.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem, see [SECURITY.md](SECURITY.md).

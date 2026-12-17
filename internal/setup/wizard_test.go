@@ -241,7 +241,7 @@ func captureStdout(t *testing.T, fn func()) string {
 }
 
 func TestChooseProvidersGoesBack(t *testing.T) {
-	w := &Wizard{cfg: config.Default(), sec: &config.Secrets{}, goos: "windows"}
+	w := &Wizard{cfg: config.Default(), sec: &config.Secrets{}, goos: "windows", pause: func() {}}
 	w.cfg.OpenRouter.Enabled = true
 	w.found = []provider.FoundSource{{Name: "ollama", Kind: "Ollama", BaseURL: "http://localhost:11434/v1"}}
 	picks := []string{provider.NameCodex, provider.NameClaude, provider.NameAntigravity, sourceValue("ollama"), saveProviders}
@@ -279,7 +279,7 @@ func TestChooseProvidersGoesBack(t *testing.T) {
 }
 
 func TestPickerMacAndCancellation(t *testing.T) {
-	w := &Wizard{cfg: config.Default(), goos: "darwin"}
+	w := &Wizard{cfg: config.Default(), goos: "darwin", pause: func() {}}
 	for _, o := range w.providerOptions() {
 		if o.Value == provider.NameAntigravity || o.Value == saveProviders {
 			t.Fatal(o)

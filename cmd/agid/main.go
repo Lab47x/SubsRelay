@@ -274,6 +274,9 @@ func home(ctx context.Context) error {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 		}
+		// On macOS the menu takes over the window: keep the output (a new
+		// key, doctor's report, an error) on screen until Enter.
+		setup.Pause()
 		fmt.Println()
 	}
 }

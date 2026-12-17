@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"slices"
@@ -13,15 +15,52 @@ import (
 	"github.com/lab47x/agenticid/internal/provider"
 )
 
+// altScreen reports whether prompts take over the terminal's alternate
+// screen, as they do on macOS. Tests replace it.
+var altScreen = func() bool { return runtime.GOOS == "darwin" && os.Getenv("TERM") != "dumb" }
+
 // Prompt keeps macOS menus on a separate screen. Repainting from the
 // origin avoids accumulating rows when Terminal wraps an inline frame.
 // Restore the previous output before handing control to a provider CLI.
+// Output printed just before a prompt is hidden while it shows: call Pause
+// first when the owner needs to read it.
 func Prompt(fields ...huh.Field) error {
 	form := huh.NewForm(huh.NewGroup(fields...))
-	if runtime.GOOS == "darwin" && os.Getenv("TERM") != "dumb" {
+	if altScreen() {
 		form.WithProgramOptions(tea.WithOutput(os.Stderr), tea.WithReportFocus(), tea.WithAltScreen())
 	}
 	return form.Run()
+}
+
+// Pause keeps what was just printed on screen until the owner presses
+// Enter, where the next prompt would cover it (macOS). Elsewhere prompts are
+// drawn below the output, and Pause returns at once, as it does when no one
+// is typing at a terminal.
+func Pause() {
+	if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		return
+	}
+	pause(os.Stdin, os.Stdout, altScreen())
+}
+
+// pause waits for one line from in when alt is set. It reads a byte at a
+// time so that nothing after the line is taken from the next prompt.
+func pause(in io.Reader, out io.Writer, alt bool) {
+	if !alt {
+		return
+	}
+	fmt.Fprint(out, "Press Enter to continue.")
+	b := make([]byte, 1)
+	for {
+		n, err := in.Read(b)
+		if n == 1 && b[0] == '\n' {
+			return
+		}
+		if err != nil {
+			fmt.Fprintln(out)
+			return
+		}
+	}
 }
 
 func (w *Wizard) prompt(field huh.Field) error {
@@ -107,6 +146,9 @@ func (w *Wizard) chooseProviders() error {
 	if w.step == nil {
 		w.step = w.setupProvider
 	}
+	if w.pause == nil {
+		w.pause = Pause
+	}
 	initial := ""
 	for {
 		name, err := w.pick(w.providerOptions(), initial)
@@ -156,6 +198,7 @@ func (w *Wizard) chooseProviders() error {
 		if w.promptErr != nil {
 			return w.promptErr
 		}
+		w.pause() // let the owner read the step's outcome before the list returns
 		switch result {
 		case on:
 			w.enable(name, true)

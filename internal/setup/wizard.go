@@ -76,6 +76,10 @@ type Wizard struct {
 	pick      func([]huh.Option[string], string) (string, error)
 	promptErr error
 	step      func(name string) outcome
+	// ask, if set, answers choose's questions instead of a prompt, and pause
+	// replaces Pause. Tests set them.
+	ask   func(title string, options []huh.Option[string]) (string, error)
+	pause func()
 	// fresh: this is the first setup, with no config.toml before it.
 	fresh bool
 }
@@ -101,10 +105,26 @@ func (w *Wizard) choose(title, description, value string, options ...huh.Option[
 		value = options[0].Value
 	}
 	options = append(options, huh.NewOption("Back to the provider list", goBack))
+	if w.ask != nil {
+		value, w.promptErr = w.ask(title, options)
+		if w.promptErr != nil {
+			return ""
+		}
+		return value
+	}
 	if err := w.prompt(huh.NewSelect[string]().Title(title).Description(description).Options(options...).Value(&value)); err != nil {
 		return ""
 	}
 	return value
+}
+
+// openRouterCodeInput asks for the code from OpenRouter's sign-in page. The
+// link is in its description too: on macOS the prompt covers what was printed
+// before it.
+func openRouterCodeInput(url string, code *string) *huh.Input {
+	return huh.NewInput().Title("Paste the code").
+		Description("Open this link on any device, approve access, then copy the code OpenRouter shows:\n" + url).
+		Value(code)
 }
 
 // Run executes the wizard and saves the configuration.
@@ -799,7 +819,7 @@ func (w *Wizard) setupOpenRouter() outcome {
 		k, err := OpenRouterOAuth(w.ctx, Headless(), func(url string) (string, error) {
 			say("Open this link on any device, approve access, then copy the code OpenRouter shows:\n  %s", url)
 			code := ""
-			err := w.prompt(huh.NewInput().Title("Paste the code").Value(&code))
+			err := w.prompt(openRouterCodeInput(url, &code))
 			return strings.TrimSpace(code), err
 		})
 		if err != nil {

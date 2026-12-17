@@ -403,11 +403,15 @@ func Load() (*Config, error) {
 	if _, err := toml.Decode(string(b), c); err != nil {
 		return nil, fmt.Errorf("config.toml: %w", err)
 	}
-	// A package manager may have moved a previously detected executable.
+	// A package manager may have moved an executable. A saved path that no
+	// longer exists cannot run, so search again, whether setup detected it,
+	// an older version saved it or it was typed in. A bare name such as
+	// "codex" is left to the PATH lookup.
 	for _, p := range []struct{ bin, detected *string }{{&c.Claude.Binary, &c.Claude.DetectedBinary}, {&c.Codex.Binary, &c.Codex.DetectedBinary}, {&c.Antigravity.Binary, &c.Antigravity.DetectedBinary}} {
 		if *p.bin != *p.detected {
 			*p.detected = ""
-		} else if *p.bin != "" {
+		}
+		if filepath.IsAbs(*p.bin) {
 			if _, err := os.Stat(*p.bin); errors.Is(err, os.ErrNotExist) {
 				*p.bin, *p.detected = "", ""
 			}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/lab47x/agenticid/internal/config"
@@ -54,7 +55,9 @@ func TestDiscoveryAndPins(t *testing.T) {
 	w := Wizard{cfg: config.Default()}
 	missing := filepath.Join(dir, "missing")
 	w.useCLI(provider.NameCodex, provider.Readiness{Path: missing})
-	w.cfg.Claude.Binary = missing
+	// Paths typed in or saved by an older version: kept while they exist.
+	w.cfg.Claude.Binary = bin
+	w.cfg.Antigravity.Binary = missing
 	if err := w.cfg.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +65,46 @@ func TestDiscoveryAndPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Claude.Binary != missing || c.Codex.Binary != "" {
-		t.Fatal("should only forget auto-detected paths")
+	if c.Claude.Binary != bin || c.Codex.Binary != "" || c.Codex.DetectedBinary != "" || c.Antigravity.Binary != "" {
+		t.Fatalf("kept %q, %q and %q: want only the existing path", c.Claude.Binary, c.Codex.Binary, c.Antigravity.Binary)
+	}
+	// A bare name is left to the PATH lookup.
+	c.Claude.Binary = "claude-beta"
+	if err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = config.Load(); err != nil || c.Claude.Binary != "claude-beta" {
+		t.Fatalf("bare name dropped: %q %v", c.Claude.Binary, err)
+	}
+}
+
+// TestUnknownProviderFirst reports a typo in AGID_PROVIDERS as one, before
+// anything is installed or checked.
+func TestUnknownProviderFirst(t *testing.T) {
+	for _, tc := range []struct{ providers, sources string }{
+		{"claud", ""}, // alone, this used to report "no provider is ready"
+		{"lab", "lab=http://lab.example/v1"},
+	} {
+		t.Run(tc.providers, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("AGID_HOME", dir)
+			t.Setenv("AGID_WORKSPACE", filepath.Join(dir, "workspace"))
+			t.Setenv("AGID_INSTALL", "")
+			t.Setenv("AGID_FIRST_KEY_NAME", "")
+			t.Setenv("AGID_PROVIDERS", tc.providers)
+			t.Setenv("AGID_SOURCES", tc.sources)
+			old := findSources
+			findSources = func(context.Context) []provider.FoundSource { return nil }
+			t.Cleanup(func() { findSources = old })
+			err := Run(context.Background(), Options{NonInteractive: true})
+			unknown := err != nil && strings.Contains(err.Error(), "unknown provider")
+			if unknown != (tc.sources == "") {
+				t.Fatalf("got %v", err)
+			}
+			if unknown && config.Exists() {
+				t.Fatal("saved a configuration")
+			}
+		})
 	}
 }
 

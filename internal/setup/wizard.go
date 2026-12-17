@@ -1007,6 +1007,23 @@ func (w *Wizard) runNonInteractive() error {
 		saved := chatgptSaved(config.Home())
 		want = map[string]bool{provider.NameClaude: true, provider.NameCodex: true, provider.NameOpenRouter: env("AGID_OPENROUTER_KEY") != "" || w.sec.OpenRouterKey != "",
 			provider.NameChatGPT: saved != nil && saved.ClientID != ""}
+	} else {
+		// Check names before installing or signing anything in, so a typo
+		// is reported as one.
+		sources := map[string]bool{}
+		for _, entry := range splitList(env("AGID_SOURCES")) {
+			name, _, _ := strings.Cut(entry, "=")
+			sources[strings.TrimSpace(name)] = true
+		}
+		for name := range want {
+			switch name {
+			case provider.NameClaude, provider.NameCodex, provider.NameAntigravity, provider.NameOpenRouter, provider.NameChatGPT, "ollama", "lmstudio":
+			default:
+				if !sources[name] && w.cfg.Source(name) == nil {
+					return fmt.Errorf("AGID_PROVIDERS: unknown provider %q. Use claude-code, codex, antigravity, openrouter, chatgpt, ollama, lmstudio or a source name", name)
+				}
+			}
+		}
 	}
 	if v := env("AGID_WORKSPACE"); v != "" {
 		w.cfg.Workspace = policy.ExpandHome(v)
@@ -1111,17 +1128,6 @@ func (w *Wizard) runNonInteractive() error {
 	}
 	if len(w.cfg.EnabledProviders()) == 0 {
 		return errors.New("no provider is ready. Sign in first (`agid login claude-code`, `agid login codex`, `agid login antigravity`, `agid login chatgpt`), set AGID_OPENROUTER_KEY and AGID_OPENROUTER_MODELS, or add a local model source (AGID_PROVIDERS=ollama, or AGID_SOURCES=name=url), then run setup again")
-	}
-	if !defaults {
-		for name := range want {
-			switch name {
-			case provider.NameClaude, provider.NameCodex, provider.NameAntigravity, provider.NameOpenRouter, provider.NameChatGPT, "ollama", "lmstudio":
-			default:
-				if w.cfg.Source(name) == nil {
-					return fmt.Errorf("AGID_PROVIDERS: unknown provider %q", name)
-				}
-			}
-		}
 	}
 	if _, _, err := net.SplitHostPort(w.cfg.Listen); err != nil {
 		return fmt.Errorf("listen address %q: %w", w.cfg.Listen, err)

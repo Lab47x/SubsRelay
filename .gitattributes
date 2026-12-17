@@ -1,0 +1,7 @@
+# Keep the inline theme hash and generated brand kit identical across checkouts.
+brand/*.js text eol=lf
+brand/*.css text eol=lf
+brand/*.svg text eol=lf
+brand/*.json text eol=lf
+brand/*.html text eol=lf
+brand/fonts/*.txt text eol=lf

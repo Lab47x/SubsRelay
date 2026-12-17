@@ -65,7 +65,7 @@ func TestDiscoveryAndPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Claude.Binary != bin || c.Codex.Binary != "" || c.Codex.DetectedBinary != "" || c.Antigravity.Binary != "" {
+	if c.Claude.Binary != bin || c.Codex.Binary != "" || c.Antigravity.Binary != "" {
 		t.Fatalf("kept %q, %q and %q: want only the existing path", c.Claude.Binary, c.Codex.Binary, c.Antigravity.Binary)
 	}
 	// A bare name is left to the PATH lookup.
@@ -129,5 +129,70 @@ func TestNoReadyProviderPreservesConfig(t *testing.T) {
 	c, err := config.Load()
 	if err != nil || !c.OpenRouter.Enabled {
 		t.Fatalf("previous config lost, err %v", err)
+	}
+}
+
+// TestListenAddressCheckedBeforeSaving: a listen address without a port is
+// refused and no config.toml is written.
+func TestListenAddressCheckedBeforeSaving(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGID_HOME", dir)
+	t.Setenv("AGID_WORKSPACE", filepath.Join(dir, "workspace"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("AGID_FIRST_KEY_NAME", "")
+	t.Setenv("AGID_PROVIDERS", "lab")
+	t.Setenv("AGID_SOURCES", "lab=http://lab.example/v1")
+	t.Setenv("AGID_LISTEN", "127.0.0.1")
+	old := findSources
+	findSources = func(context.Context) []provider.FoundSource { return nil }
+	t.Cleanup(func() { findSources = old })
+	err := Run(context.Background(), Options{NonInteractive: true})
+	if err == nil || !strings.Contains(err.Error(), `listen address "127.0.0.1"`) {
+		t.Fatalf("got %v", err)
+	}
+	if config.Exists() {
+		t.Fatal("saved a configuration with a bad listen address")
+	}
+}
+
+// TestRediscoverClearsSavedPaths: `agid providers --rediscover` forgets
+// saved binary paths even when they still exist; without it they stay.
+func TestRediscoverClearsSavedPaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(dir, "data"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(dir, "workspace"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("AGID_FIRST_KEY_NAME", "")
+	t.Setenv("AGID_LISTEN", "")
+	t.Setenv("PATH", dir)
+	t.Setenv("AGID_PROVIDERS", "lab")
+	t.Setenv("AGID_SOURCES", "lab=http://lab.example/v1")
+	old := findSources
+	findSources = func(context.Context) []provider.FoundSource { return nil }
+	t.Cleanup(func() { findSources = old })
+	bin := filepath.Join(dir, "pinned-cli")
+	if err := os.WriteFile(bin, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, rediscover := range []bool{false, true} {
+		cfg := config.Default()
+		cfg.Claude.Binary, cfg.Codex.Binary, cfg.Antigravity.Binary = bin, bin, bin
+		if err := cfg.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if err := Run(context.Background(), Options{NonInteractive: true, Rediscover: rediscover}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := bin
+		if rediscover {
+			want = ""
+		}
+		if c.Claude.Binary != want || c.Codex.Binary != want || c.Antigravity.Binary != want {
+			t.Fatalf("rediscover %v: %q %q %q", rediscover, c.Claude.Binary, c.Codex.Binary, c.Antigravity.Binary)
+		}
 	}
 }

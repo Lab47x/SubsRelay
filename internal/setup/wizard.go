@@ -266,11 +266,11 @@ func (w *Wizard) useCLI(name string, st provider.Readiness) {
 	}
 	if name == provider.NameCodex {
 		if w.cfg.Codex.Binary == "" {
-			w.cfg.Codex.Binary, w.cfg.Codex.DetectedBinary = st.Path, st.Path
+			w.cfg.Codex.Binary = st.Path
 		}
 	} else {
 		if w.cfg.Claude.Binary == "" {
-			w.cfg.Claude.Binary, w.cfg.Claude.DetectedBinary = st.Path, st.Path
+			w.cfg.Claude.Binary = st.Path
 		}
 	}
 }
@@ -849,7 +849,7 @@ func (w *Wizard) setupAntigravity() outcome {
 		return off
 	}
 	if w.cfg.Antigravity.Binary == "" {
-		w.cfg.Antigravity.Binary, w.cfg.Antigravity.DetectedBinary = st.Path, st.Path
+		w.cfg.Antigravity.Binary = st.Path
 	}
 	if !st.SignedIn {
 		dir := w.cfg.AntigravitySettingsDir()
@@ -1065,7 +1065,7 @@ func (w *Wizard) runNonInteractive() error {
 		w.cfg.Antigravity.Enabled = st.Ready
 		if st.Ready {
 			if w.cfg.Antigravity.Binary == "" {
-				w.cfg.Antigravity.Binary, w.cfg.Antigravity.DetectedBinary = st.Path, st.Path
+				w.cfg.Antigravity.Binary = st.Path
 			}
 		}
 	} else {

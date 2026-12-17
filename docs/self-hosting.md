@@ -34,7 +34,7 @@ go build -o agid ./cmd/agid
 
 `agid` runs setup the first time: it finds or installs the CLIs, signs them in, and creates your first key. The README covers everything after that, from [Set up](../README.md#set-up) to [Run as a service](../README.md#run-as-a-service).
 
-A build from source reports its version as `dev`, so it doesn't look for updates, and `agid update` and the dashboard's **Update now** don't apply to it. To update, pull and build again (or run `go install …@latest` again), then restart SubsRelay.
+A build from source reports its version as `dev`, so it never looks for updates and the dashboard doesn't offer **Update now**. Don't run `agid update` on it: that installs SubsRelay's newest release in its place, which asks for a subsrelay.com account. To update, pull and build again (or run `go install …@latest` again), then restart SubsRelay.
 
 ### In Docker
 
@@ -63,7 +63,7 @@ Run this only if you want your machines to link to an account system you control
 3. **Machine service** (step 4). Build it with `CGO_ENABLED=0 go build -o machine-service ./cmd/machine-service`, install it with the files in [deploy/machine-service](../deploy/machine-service), and set `DATABASE_URL`, `SIGNING_KEY` and `PORTAL_ORIGIN` (your portal's address) in its env file. Keep `LISTEN=127.0.0.1:8080` from the example file (without it, the service listens on every interface), put it behind a tunnel or a TLS proxy, and set `CLIENT_IP_HEADER` to the header your proxy puts the caller's address in.
 4. **Portal** (steps 5, 6 and 8). The portal is written for subsrelay.com. Before you deploy it, change:
    - in `portal/wrangler.jsonc`: the Worker name, `routes`, the `*_ORIGIN` variables, `MAIL_FROM` and the `send_email` sender, `ADMIN_USERS`, and the R2 bucket (or remove it if you don't serve downloads);
-   - `links` in `portal/src/shared.ts`, and the canonical addresses in the prerendered pages;
+   - `sites` in `portal/src/shared.ts`, and the canonical addresses in the prerendered pages;
    - the SubsRelay name, logo and wording, which aren't yours to use for your own service.
 
    Then set its secrets (`DATABASE_URL`, `BETTER_AUTH_SECRET`, `MFA_SECRET`, `RESEND_API_KEY`, and the optional Google and GitHub sign-in ones) and run `npm run deploy`. [portal/README.md](../portal/README.md) lists every setting.
@@ -76,7 +76,7 @@ Run this only if you want your machines to link to an account system you control
    ```
    Such a build refuses runs until the machine is linked with `agid link`, and checks in with your machine service. Several public keys, separated by commas, let you rotate the signing key without breaking machines. `.goreleaser.yaml` and the `ACCOUNT_KEYS` and `ACCOUNT_SERVICE` build arguments of the `Dockerfile` do the same for release archives and images.
 
-A build that names a real version looks for updates at `https://subsrelay.com/download`, and `agid update` would replace it with SubsRelay's own release. Leave `main.version` out (the build is then `dev` and never looks), or publish your own releases in the same layout (`<base>/latest` holding the tag, `<base>/<tag>/` holding the archives and `checksums.txt`) and point `AGID_DOWNLOAD_BASE` at `<base>`.
+`agid update` installs whatever release `https://subsrelay.com/download` offers, and that release trusts SubsRelay's key, not yours, so your linked machines would stop running. A build that names a real version also looks for updates there and offers them. Either leave `main.version` out (the build is then `dev`: it never looks, but `agid update` still installs SubsRelay's release, so don't run it), or publish your own releases in the same layout (`<base>/latest` holding the tag, `<base>/<tag>/` holding the archives and `checksums.txt`) and set `AGID_DOWNLOAD_BASE` to `<base>` on every machine, so that `agid update` and update checks use them.
 
 Stripe, Cloud invitations and the waiting list are only for SubsRelay's paid plans, which stay off while `cloudOpen` in `portal/src/shared.ts` is false. A self-hosted portal doesn't need them.
 

@@ -384,7 +384,13 @@ func serveUntil(ctx context.Context, args []string, finish *func()) (err error) 
 	jsonLogs := fs.Bool("json-logs", false, "log as JSON")
 	wait := fs.Bool("wait-for-setup", false, "if setup has not run yet, wait for it instead of exiting (for Docker)")
 	background := fs.Bool("background", false, "run without a console window, logging to logs/agid.log in the data folder (the Windows logon task uses this)")
+	dataDir := fs.String("data-dir", "", "use this data folder instead of AGID_HOME")
 	fs.Parse(args)
+	if *dataDir != "" {
+		if err := os.Setenv("AGID_HOME", *dataDir); err != nil {
+			return err
+		}
+	}
 	// Everything below stops with ctx, which the dashboard's Update now and
 	// Uninstall end too.
 	ctx, stopServing := context.WithCancel(ctx)

@@ -6,7 +6,7 @@ SubsRelay runs Claude Code, Codex and other agent CLIs on your computer and hand
 
 Please don't open a public issue, discussion or pull request for a security problem.
 
-Report it privately through GitHub instead: on this repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/Lab47x/AgenticID/security/advisories/new)). Only the maintainers can see the report.
+Report it privately through GitHub instead: on this repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/Lab47x/SubsRelay/security/advisories/new)). Only the maintainers can see the report.
 
 Please include:
 

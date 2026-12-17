@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -81,7 +82,10 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 
 // Open opens (and migrates) the database at path.
 func Open(path string) (*Store, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", path)
+	// SQLite treats the filename as a URI. Escape its delimiters without
+	// changing drive letters, separators or relative paths.
+	escaped := strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F").Replace(path)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", escaped)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

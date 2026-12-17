@@ -2,10 +2,27 @@ package store
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestLiteralDatabasePath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "work#1%20")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "state.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // TestOpenAddsStartedColumn opens a database made before requests had a
 // started column, as v0.1 left it.

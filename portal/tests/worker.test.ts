@@ -36,6 +36,10 @@ test('host routing isolates portal paths, API and relay domain', async () => {
   assert.equal(await (await docs('/providers')).text(), '/docs/providers.html')
   assert.equal(await (await docs('/providers/codex')).text(), '/docs/providers/codex.html')
   assert.equal(await (await docs('/integrations/n8n')).text(), '/docs/integrations/n8n.html')
+  // The API reference lives at /api, beside the API's own /api/ paths, which stay closed here.
+  assert.equal(await (await docs('/api')).text(), '/docs/api.html')
+  assert.equal(await (await docs('/api/')).text(), '/docs/api.html')
+  assert.equal((await docs('/api/session')).status, 403)
   const missingDoc = await docs('/no-such-page')
   assert.equal(missingDoc.status, 404)
   assert.equal(await missingDoc.text(), '/404.html')
@@ -53,6 +57,7 @@ test('host routing isolates portal paths, API and relay domain', async () => {
     ['/docs/', '/'],
     ['/docs/quickstart?ref=1', '/quickstart?ref=1'],
     ['/docs/providers/codex', '/providers/codex'],
+    ['/docs/api', '/api'],
     ['/install', '/install'],
   ]) {
     const moved = await get(env.SITE_ORIGIN + from)

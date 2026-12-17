@@ -111,6 +111,31 @@ func TestNonInteractiveConflictingSource(t *testing.T) {
 	}
 }
 
+// TestNonInteractiveSourceBeatsDiscovered: AGID_SOURCES names a source that
+// setup also found on this machine in the same run. The URL given wins.
+func TestNonInteractiveSourceBeatsDiscovered(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGID_HOME", filepath.Join(home, "data"))
+	t.Setenv("AGID_WORKSPACE", filepath.Join(home, "work"))
+	t.Setenv("AGID_INSTALL", "")
+	t.Setenv("AGID_PROVIDERS", "ollama")
+	t.Setenv("AGID_FIRST_KEY_NAME", "")
+	t.Setenv("AGID_SOURCES", "ollama=http://gpu-box.example:11434/v1/")
+	old := findSources
+	findSources = func(context.Context) []provider.FoundSource {
+		return []provider.FoundSource{{Kind: "Ollama", Name: "ollama", BaseURL: "http://127.0.0.1:11434/v1"}}
+	}
+	t.Cleanup(func() { findSources = old })
+	w := &Wizard{ctx: context.Background(), cfg: config.Default(), sec: &config.Secrets{}}
+	if err := w.runNonInteractive(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.Load()
+	if err != nil || len(saved.Local) != 1 || saved.Local[0].Name != "ollama" || saved.Local[0].BaseURL != "http://gpu-box.example:11434/v1" {
+		t.Fatalf("sources %+v, %v", saved.Local, err)
+	}
+}
+
 func TestNonInteractiveChecksFirstKeyBeforeSaving(t *testing.T) {
 	for _, tc := range []struct{ name, profile, want string }{
 		{"starter", "missing", "AGID_FIRST_KEY_PROFILE"},

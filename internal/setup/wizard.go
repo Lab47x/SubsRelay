@@ -1066,6 +1066,10 @@ func (w *Wizard) runNonInteractive() error {
 	} else {
 		w.cfg.ChatGPT.Enabled = false
 	}
+	saved := map[string]bool{} // sources in config.toml before this run
+	for _, s := range w.cfg.Local {
+		saved[s.Name] = true
+	}
 	w.chooseSources(func(v string) bool {
 		name := strings.TrimPrefix(v, "source:")
 		return want[name] || w.cfg.Source(name) != nil
@@ -1082,10 +1086,20 @@ func (w *Wizard) runNonInteractive() error {
 			return fmt.Errorf("AGID_SOURCES: %q is not name=url", entry)
 		}
 		if existing := w.cfg.Source(src.Name); existing != nil {
+			if strings.TrimRight(existing.BaseURL, "/") == src.BaseURL {
+				continue
+			}
 			// A stored source key belongs to the original endpoint.
-			if strings.TrimRight(existing.BaseURL, "/") != src.BaseURL {
+			if saved[src.Name] {
 				return fmt.Errorf("AGID_SOURCES: source %q already uses a different URL. Choose a new name or explicitly remove the old source first", src.Name)
 			}
+			// Found on this machine during this run, with no key: the URL
+			// given here wins.
+			if err := w.cfg.CheckSource(src); err != nil {
+				return fmt.Errorf("AGID_SOURCES: %w", err)
+			}
+			existing.BaseURL = src.BaseURL
+			say("  %s %s (%s)", okS, src.Name, src.BaseURL)
 			continue
 		}
 		w.cfg.Local = append(w.cfg.Local, src)

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestMenuOptions(t *testing.T) {
@@ -45,5 +47,29 @@ func TestMenuOptions(t *testing.T) {
 	}
 	if got := values(false, false, false); slices.Contains(got, "uninstall") {
 		t.Errorf("uninstall offered in Docker: %v", got)
+	}
+}
+
+// TestUninstallMenuShowsEveryOption guards against huh's Select scrolling its
+// list to the option whose value is the field's zero value: with a "" Cancel
+// at the end, only "> Cancel" showed until a key was pressed.
+func TestUninstallMenuShowsEveryOption(t *testing.T) {
+	choice := cancelUninstall
+	menu := uninstallMenu(&choice)
+	menu.Focus()
+	view := ansi.Strip(menu.View())
+	for _, want := range []string{"Remove everything", "Remove the program only", "Cancel"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("menu hides %q:\n%s", want, view)
+		}
+	}
+	if !strings.Contains(view, "> Cancel") {
+		t.Errorf("cursor not on Cancel:\n%s", view)
+	}
+	if strings.Index(view, "Remove everything") > strings.Index(view, "Cancel") {
+		t.Errorf("options out of order:\n%s", view)
+	}
+	if choice != cancelUninstall {
+		t.Errorf("choice = %q, want %q", choice, cancelUninstall)
 	}
 }

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -193,7 +194,9 @@ func runCLI(ctx context.Context, path string, env []string, args ...string) (str
 	defer cancel()
 	cmd := proc.Prepare(exec.CommandContext(ctx, path, args...))
 	cmd.Env = env
-	out, err := cmd.CombinedOutput()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := proc.Run(cmd) // with whatever the CLI leaves running
 	code := 0
 	if err != nil {
 		code = -1
@@ -201,7 +204,7 @@ func runCLI(ctx context.Context, path string, env []string, args ...string) (str
 			code = ee.ExitCode()
 		}
 	}
-	return strings.TrimSpace(string(out)), code
+	return strings.TrimSpace(out.String()), code
 }
 
 // cliVersion runs `<cli> --version` and returns the version, or "".

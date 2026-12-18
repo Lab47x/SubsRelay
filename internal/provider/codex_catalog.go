@@ -200,10 +200,17 @@ func (c *Codex) probeCLI(ctx context.Context, bin string, env []string, discover
 	}
 	defer in.Close()
 	out, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
+	if err != nil {
 		return "", nil, ErrCodexUnavailable
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	// Codex starts helpers in its settings folder (`git ls-remote`): end
+	// them with it, or they outlive the probe and, on Windows, keep the
+	// folder from being deleted.
+	tree, err := proc.Start(cmd)
+	if err != nil {
+		return "", nil, ErrCodexUnavailable
+	}
+	defer func() { tree.End(); _ = cmd.Wait() }()
 	rpc := newAppServer(in, out, func(string, json.RawMessage) {}, func(string, json.RawMessage) (any, error) {
 		return nil, errors.New("model discovery cannot approve requests")
 	})
@@ -226,8 +233,9 @@ func (c *Codex) probeCLI(ctx context.Context, bin string, env []string, discover
 	// bundled picker would give the same answer, provenance is ambiguous.
 	bundle := proc.Prepare(exec.CommandContext(ctx, bin, "debug", "models", "--bundled"))
 	bundle.Env, bundle.Dir = env, c.SettingsDir
-	raw, err := bundle.Output()
-	if err != nil || !distinctFromBundle(raw, ids) {
+	var raw bytes.Buffer
+	bundle.Stdout = &raw
+	if err := proc.Run(bundle); err != nil || !distinctFromBundle(raw.Bytes(), ids) {
 		return account, nil, ErrCodexCatalog
 	}
 	return account, ids, nil

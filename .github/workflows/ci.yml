@@ -9,8 +9,6 @@ permissions:
   contents: read
 jobs:
   test:
-    # Linux only: a macOS runner minute costs about ten Linux minutes and a Windows one about two.
-    # The macOS and Windows tests run in platforms.yml, before each release or from the Actions tab.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,12 +17,18 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
-      # Type-checks the macOS and Windows code and tests, so a pull request that breaks their
-      # build fails here, not at release.
+      # Type-checks the macOS and Windows code and tests in a minute, before the platforms job
+      # below has a runner.
       - name: Compile for macOS and Windows
         run: |
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
+  # The Go tests on macOS and Windows. Standard GitHub-hosted runners are free for public
+  # repositories, so every pull request runs them.
+  platforms:
+    uses: ./.github/workflows/platforms.yml
+    permissions:
+      contents: read
   docker:
     runs-on: ubuntu-latest
     steps:

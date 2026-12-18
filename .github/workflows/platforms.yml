@@ -1,8 +1,7 @@
 name: Platforms
-# The Go tests on macOS and Windows. Those runners cost far more than Linux (a macOS minute is
-# about ten Linux minutes), so they do not run on pull requests: CI runs the tests on Linux and
-# checks that the macOS and Windows code still compiles. These run before each release
-# (release.yml calls this workflow) and whenever someone presses "Run workflow" in the Actions tab.
+# The Go tests on macOS and Windows. CI runs them on every pull request and push to main, the
+# release runs them again before it builds (release.yml), and "Run workflow" in the Actions tab
+# runs them on any branch.
 on:
   workflow_call:
   workflow_dispatch:

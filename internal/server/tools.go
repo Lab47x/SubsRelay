@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,8 @@ type toolRun struct {
 	deadline time.Time
 	timer    *time.Timer
 	once     sync.Once
+	// calls are the tool calls the Run waits on, while it is paused.
+	calls []provider.ToolCall
 }
 
 // end stops the Run and lets the session and the key's limits go.
@@ -70,6 +73,7 @@ func (pr *pausedRuns) pause(p *toolRun, calls []provider.ToolCall) {
 		wait = min(wait, time.Until(p.deadline)+time.Second)
 	}
 	pr.mu.Lock()
+	p.calls = calls
 	for _, c := range calls {
 		pr.byCall[c.ID] = p
 	}
@@ -114,6 +118,87 @@ func (pr *pausedRuns) claim(keyID, prov string, callIDs []string) (*toolRun, err
 	}
 	p.turn.unpark()
 	return p, nil
+}
+
+// claimByCalls takes the paused Run of keyID and provider prov whose
+// conversation convo continues and that made the calls in made, the
+// client's assistant message: the same tools with the same arguments, in
+// the same order. Some clients, such as Factory's Droid, send tool results
+// under call ids of their own, so claim does not find the Run by id. Tool
+// calls are easy to guess and often repeat, so the conversation must match
+// too: another conversation on the key can't take the Run. It takes none
+// if more than one Run matches. With the Run it returns the Run's call id
+// for each of the client's.
+func (pr *pausedRuns) claimByCalls(keyID, prov string, convo []ChatMessage, made []ChatToolCall) (*toolRun, map[string]string) {
+	if len(made) == 0 {
+		return nil, nil
+	}
+	pr.mu.Lock()
+	var found []*toolRun
+	seen := map[*toolRun]bool{}
+	for _, p := range pr.byCall {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		if p.keyID == keyID && p.provider == prov && sameCalls(made, p.calls) && continues(convo, p.turn.convo) {
+			found = append(found, p)
+		}
+	}
+	pr.mu.Unlock()
+	if len(found) != 1 {
+		return nil, nil
+	}
+	p := found[0]
+	if !pr.take(p) {
+		return nil, nil
+	}
+	p.turn.unpark()
+	ids := make(map[string]string, len(made))
+	for i, c := range made {
+		ids[c.ID] = p.calls[i].ID
+	}
+	return p, ids
+}
+
+// sameCalls reports whether the client's calls are the Run's calls, in
+// order, by tool name and arguments.
+func sameCalls(made []ChatToolCall, calls []provider.ToolCall) bool {
+	if len(made) != len(calls) {
+		return false
+	}
+	for i, c := range made {
+		if c.Function.Name != calls[i].Name || !sameArguments(c.Function.Arguments, calls[i].Arguments) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameArguments compares two calls' JSON arguments by value, so a client
+// that writes them again with other spacing or key order still matches.
+func sameArguments(a, b string) bool {
+	if a == b {
+		return true
+	}
+	var x, y any
+	if json.Unmarshal([]byte(orEmptyObject(a)), &x) != nil || json.Unmarshal([]byte(orEmptyObject(b)), &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
+}
+
+func orEmptyObject(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "{}"
+	}
+	return s
+}
+
+// continues reports whether convo starts with start, by role, text and
+// tool calls.
+func continues(convo, start []ChatMessage) bool {
+	return len(start) <= len(convo) && transcriptHash(convo[:len(start)]) == transcriptHash(start)
 }
 
 // paused reports how many Runs wait for tool results.
@@ -242,6 +327,18 @@ func (s *Server) chatTools(w http.ResponseWriter, r *http.Request, cl *callLog, 
 		case errors.As(err, &op):
 			s.fail(w, cl, 400, "invalid_request_error", fmt.Sprintf("%s, not %s", op.Error(), model.Provider))
 			return
+		}
+		if p == nil {
+			if i := len(convo) - len(results) - 1; i >= 0 && convo[i].Role == "assistant" {
+				var ids map[string]string
+				if p, ids = s.toolRuns.claimByCalls(a.Key.ID, model.Provider, convo, convo[i].ToolCalls); p != nil {
+					for j := range results {
+						if id, ok := ids[results[j].CallID]; ok {
+							results[j].CallID = id
+						}
+					}
+				}
+			}
 		}
 		if p != nil {
 			if err := p.run.Answer(results); err != nil {

@@ -249,6 +249,97 @@ export function OpenCode() {
   )
 }
 
+export function FactoryDroid() {
+  return (
+    <>
+      <p className="lede">
+        Add SubsRelay models to Factory’s Droid as custom models, in the desktop app or in the CLI’s settings
+        file. Droid then runs on your Claude and ChatGPT plans.
+      </p>
+      <Before keyName="droid">
+        <li>
+          SubsRelay is up to date (<code>agid update</code>). Older versions stop after Droid’s first tool call
+          with <code>429 rate_limit_exceeded</code>.
+        </li>
+      </Before>
+      <H2 id="desktop">In the desktop app</H2>
+      <Steps>
+        <Step title="Add a custom endpoint">
+          <p>
+            Open <strong>Settings</strong>, then <strong>Custom Models</strong>, and add a model with an
+            OpenAI-compatible endpoint. Fill in:
+          </p>
+          <AppSettings />
+        </Step>
+        <Step title="Press Enter after the model ID">
+          <p>
+            Droid adds a model ID to the list only when you press <strong>Enter</strong>. Until a model is in
+            the list, <strong>Connect</strong> stays grey. Add more IDs the same way.
+          </p>
+        </Step>
+        <Step title="Connect">
+          <p>
+            Droid sends one test request to SubsRelay and saves the models. They appear under Custom models in
+            the model picker.
+          </p>
+        </Step>
+      </Steps>
+      <H2 id="cli">In the CLI</H2>
+      <p>
+        The CLI and the desktop app read the same file. Add your models to{' '}
+        <code>~/.factory/settings.json</code>:
+      </p>
+      <Code
+        lang="json"
+        title="~/.factory/settings.json"
+        code={`{
+  "customModels": [
+    {
+      "id": "custom:subsrelay-sonnet",
+      "model": "${model}",
+      "displayName": "Claude Sonnet (SubsRelay)",
+      "baseUrl": "${base}",
+      "apiKey": "\${SUBSRELAY_API_KEY}",
+      "provider": "generic-chat-completion-api",
+      "maxOutputTokens": 16384
+    }
+  ]
+}`}
+      />
+      <ul>
+        <li>
+          <code>model</code> is a SubsRelay model ID; add one entry for each model you want.
+        </li>
+        <li>
+          <code>{'${SUBSRELAY_API_KEY}'}</code> reads the key from your environment, so it stays out of the
+          file.
+        </li>
+        <li>
+          Keep <code>provider</code> as <code>generic-chat-completion-api</code>. SubsRelay serves the Chat
+          Completions API, not Anthropic’s Messages API or OpenAI’s Responses API, so Droid’s{' '}
+          <code>anthropic</code> and <code>openai</code> providers don’t work with it.
+        </li>
+      </ul>
+      <H2 id="run">Set the key and start Droid</H2>
+      <CodeTabs tabs={setKey} />
+      <Terminal lines={[{ cmd: 'droid' }]} />
+      <p>
+        Choose the model with <code>/model</code>, under Custom models. In scripts, name it by its{' '}
+        <code>id</code>:
+      </p>
+      <Terminal lines={[{ cmd: 'droid exec -m custom:subsrelay-sonnet "Summarize this repository"' }]} />
+      <H2 id="notes">Good to know</H2>
+      <ul>
+        <li>
+          Droid warns that a SubsRelay model looks like a Claude or OpenAI model and suggests another
+          provider. Keep <code>generic-chat-completion-api</code>; the warning is expected.
+        </li>
+      </ul>
+      <AgentNotes app="Droid" />
+    </>
+  )
+}
+
 export function Aider() {
   return (
     <>

@@ -127,6 +127,14 @@ export const integrations = [
     description: 'Add SubsRelay to OpenCode as a custom provider in opencode.json.',
   },
   {
+    slug: 'factory-droid',
+    name: 'Factory Droid',
+    category: 'coding',
+    mark: 'FD',
+    blurb: 'Droid’s CLI and desktop app with custom models.',
+    description: 'Add SubsRelay models to Factory’s Droid, in the desktop app or in ~/.factory/settings.json.',
+  },
+  {
     slug: 'aider',
     name: 'Aider',
     category: 'coding',

@@ -23,6 +23,24 @@ import (
 // the install.
 const dockerUninstall = "SubsRelay runs in Docker here: remove it on the host with `docker compose down`, and add -v to delete its data too"
 
+// cancelUninstall is the uninstall menu's Cancel. It must not be "": huh
+// scrolls a Select's list so that the option whose value matches the field's
+// zero value is the top row, so a "" Cancel at the end hid the other options
+// until a key was pressed.
+const cancelUninstall = "cancel"
+
+// uninstallMenu asks what to remove, with the cursor on whatever *choice
+// holds (Cancel when it is cancelUninstall).
+func uninstallMenu(choice *string) *huh.Select[string] {
+	return huh.NewSelect[string]().Title("Uninstall SubsRelay").
+		Description("Remove all of SubsRelay, or only the program, keeping your settings, keys and data for a later install.").
+		Options(
+			huh.NewOption("Remove everything", string(uninstall.Everything)),
+			huh.NewOption("Remove the program only, keep my settings, keys and data", string(uninstall.ProgramOnly)),
+			huh.NewOption("Cancel", cancelUninstall),
+		).Value(choice)
+}
+
 // newUninstaller finds what there is to remove on this computer. acct is the
 // account link to use; nil opens it.
 func newUninstaller(acct *account.Account) (*uninstall.Uninstaller, error) {
@@ -100,18 +118,11 @@ func runUninstall(ctx context.Context, args []string) (bool, error) {
 	case *yes:
 		return false, errors.New("say what to remove: `agid uninstall --all` for everything, or `agid uninstall --keep-data` for the program only")
 	default:
-		choice := ""
-		err := setup.Prompt(huh.NewSelect[string]().Title("Uninstall SubsRelay").
-			Description("Remove all of SubsRelay, or only the program, keeping your settings, keys and data for a later install.").
-			Options(
-				huh.NewOption("Remove everything", string(uninstall.Everything)),
-				huh.NewOption("Remove the program only, keep my settings, keys and data", string(uninstall.ProgramOnly)),
-				huh.NewOption("Cancel", ""),
-			).Value(&choice))
-		if err != nil {
+		choice := cancelUninstall
+		if err := setup.Prompt(uninstallMenu(&choice)); err != nil {
 			return false, err
 		}
-		if choice == "" {
+		if choice == cancelUninstall || choice == "" {
 			fmt.Println("Nothing was removed.")
 			return false, nil
 		}

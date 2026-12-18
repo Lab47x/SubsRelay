@@ -130,7 +130,8 @@ export function Dashboard() {
             <td>
               Requests, tokens, estimated cost and error rate, a chart of requests or tokens per day, latency
               and time to first token, each provider’s share and the latest requests. Pick Today, 7, 30 or 90
-              days at the top. Choose a provider under the chart to show only its requests.
+              days at the top. Choose a provider in <strong>By provider</strong> to show only its requests in
+              the chart.
             </td>
           </tr>
           <tr>

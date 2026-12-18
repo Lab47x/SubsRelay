@@ -187,7 +187,7 @@ From `portal/`:
    ```sh
    git tag v1.0.0 && git push origin v1.0.0
    ```
-   Releases v1.0.0 to v1.1.2 were built and uploaded from a PC while Actions minutes were short. Their tags exist only on that PC: never push them, because a pushed tag runs the release again and replaces the live files. Tag the next release, v1.1.3 or later, on GitHub.
+   Releases v1.0.0 to v1.1.3 were built and uploaded from a PC while Actions minutes were short. Their tags exist only on that PC: never push them, because a pushed tag runs the release again and replaces the live files. Tag the next release, v1.1.4 or later, on GitHub.
    The workflow runs the macOS and Windows tests, refuses to run without the key, builds every platform with it, uploads the downloads, and attaches the machine service archives to the GitHub release. To try the pipeline first, push `v1.0.0-rc.1`: a pre-release uploads its files but does not become `latest`.
 
 **Check:**

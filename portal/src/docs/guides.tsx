@@ -400,12 +400,12 @@ export function Keys() {
         </li>
       </ul>
       <Shot
-        name="dashboard-keys"
-        alt="The dashboard API keys page: a form to create a key with name, profile, expiry and scope, and a table of keys with Rotate, Disable and Make global buttons"
-        width={1410}
-        height={560}
+        name="dashboard-key-details"
+        alt="The dashboard's Key details panel for the key OpenCode: its status, profile, scope, creation date, last use and expiry, with Rotate key, Disable key and Revoke key"
+        width={1440}
+        height={900}
         address="127.0.0.1:8787/dashboard/#keys"
-        caption="The same steps in the dashboard: create a key at the top, and rotate, disable or change the scope of a key in its row."
+        caption="The same steps in the dashboard: choose Create key on the API keys page, or choose a key to rotate, disable or revoke it."
       />
       <H2 id="profiles">Profiles</H2>
       <table>

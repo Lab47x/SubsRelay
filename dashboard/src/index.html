@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>SubsRelay</title>
+  <script src="brand/theme.js"></script>
+  <link rel="icon" href="brand/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="brand/tokens.css">
+  <link rel="stylesheet" href="brand/fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <noscript>This local dashboard needs JavaScript. Enable it and reload this page.</noscript>
+  <div id="gate"></div>
+  <div id="app" hidden>
+    <a href="#page-title" class="skip">Skip to main content</a>
+    <button id="veil" hidden aria-label="Close menu"></button>
+    <aside id="sidebar" aria-label="Dashboard">
+      <div class="side-logo">
+        <a href="#overview" class="wordmark"><img alt="" src="brand/mark.svg" width="33" height="33">SubsRelay</a>
+        <button class="btn square ghost mobile" id="hide-nav" aria-label="Close navigation"></button>
+      </div>
+      <nav id="navigation"></nav>
+      <div class="side-end">
+        <a class="navlink" id="docs" href="https://docs.subsrelay.com/" target="_blank" rel="noopener noreferrer"></a>
+        <button id="service" class="local-card" aria-label="Local server details"></button>
+        <button id="identity" aria-label="Account menu" aria-haspopup="dialog"></button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="inner between">
+          <div class="row top-left">
+            <button id="show-nav" aria-label="Show navigation" class="btn ghost square mobile" aria-expanded="false" aria-controls="sidebar"></button>
+            <div id="endpoint" class="row"></div>
+          </div>
+          <div class="row top-right">
+            <button id="preview-tag" hidden>Simulated data</button>
+            <button id="commands" aria-label="Quick actions" title="Quick actions (Ctrl/⌘ K)"></button>
+            <button id="theme" class="btn ghost square" aria-label="Switch theme"></button>
+          </div>
+        </div>
+      </header>
+      <main id="main" class="inner">
+        <div id="update" hidden></div>
+        <div class="page-heading between">
+          <h1 tabindex="-1" id="page-title"></h1>
+          <div id="page-tools" class="row">
+            <div id="range" class="segmented" role="group" aria-label="Date range"></div>
+            <div id="actions" class="row"></div>
+            <button class="btn square" title="Refresh" aria-label="Refresh page data" id="refresh"></button>
+          </div>
+        </div>
+        <div id="content"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="sheet" aria-labelledby="modal-title"></dialog>
+  <div id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -65,7 +65,10 @@ jobs:
           cache-dependency-path: portal/package-lock.json
       # Exactly the lockfile's packages, without install scripts, in the one job that holds the token.
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build and deploy
+      # The build runs the site's own code and its packages (tsc, vite, the prerender), so it runs
+      # without the token. Only wrangler, in the next step, sees it.
+      - run: npm run build
+      - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -74,4 +77,4 @@ jobs:
             echo "::error::Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as secrets of the production environment (docs/go-live.md step 8)."
             exit 1
           fi
-          npm run deploy
+          node_modules/.bin/wrangler deploy

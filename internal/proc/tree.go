@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"errors"
 	"os/exec"
 	"time"
 )
@@ -31,8 +32,9 @@ func Start(cmd *exec.Cmd) (*Tree, error) {
 func (t *Tree) End() { t.sys.end(t.cmd) }
 
 // Run runs cmd to the end as a Tree, like cmd.Run, then ends whatever it
-// left running. A helper that holds cmd's output open delays Run by at most
-// a second (unless cmd sets its own WaitDelay).
+// left running, and returns cmd's own result. A helper that holds cmd's
+// output open delays Run by at most a second (unless cmd sets its own
+// WaitDelay); what cmd wrote before it exited has been read by then.
 func Run(cmd *exec.Cmd) error {
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = time.Second
@@ -42,6 +44,10 @@ func Run(cmd *exec.Cmd) error {
 		return err
 	}
 	err = cmd.Wait()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// cmd exited 0; only a helper still held its output open.
+		err = nil
+	}
 	t.End()
 	return err
 }

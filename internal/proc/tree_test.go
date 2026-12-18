@@ -52,6 +52,32 @@ func TestRunEndsLeftovers(t *testing.T) {
 	waitGone(t, helperPID(t, out.Bytes()))
 }
 
+// TestRunHelperHoldsOutput: a helper that keeps the program's output open
+// delays Run by about WaitDelay, not forever, and Run still reports the
+// program's own success, with its output.
+func TestRunHelperHoldsOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh; Run's handling of exec.ErrWaitDelay is the same on every OS")
+	}
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $!")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	start := time.Now()
+	if err := Run(cmd); err != nil {
+		t.Fatalf("Run = %v, want nil: the program exited 0", err)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("Run took %v, want about 1 s", took)
+	}
+	waitGone(t, helperPID(t, out.Bytes()))
+
+	// A program that fails still fails.
+	failing := exec.Command("sh", "-c", "sleep 60 & exit 3")
+	if err := Run(failing); err == nil {
+		t.Fatal("Run = nil, want the exit status 3")
+	}
+}
+
 // TestEndStopsRunningTree: End stops a program and its helpers while they
 // run, as the Codex probe does when it is done.
 func TestEndStopsRunningTree(t *testing.T) {

@@ -254,6 +254,66 @@ func TestClientToolsStream(t *testing.T) {
 	}
 }
 
+// TestClientToolsClientCallIDs checks that a client that sends the tool
+// results under call ids of its own, as Factory's Droid does, still resumes
+// the paused Run, which gets the results under its own call ids.
+func TestClientToolsClientCallIDs(t *testing.T) {
+	e, fa := newToolEnv(t, nil)
+	user := map[string]any{"role": "user", "content": "Weather in Paris?"}
+	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+		"model": "claude-code", "tools": weatherTools, "messages": []any{user}}, nil)
+	sid := r.Header.Get("X-Agid-Session")
+	_, _, calls := toolCallsOf(t, decode(t, r))
+	ours := calls[0].(map[string]any)["id"].(string)
+
+	// The client writes the arguments again with other spacing, too.
+	convo := []map[string]any{user,
+		{"role": "assistant", "content": "Let me check.", "tool_calls": []any{map[string]any{"id": "call_droid_0", "type": "function",
+			"function": map[string]any{"name": "get_weather", "arguments": `{ "city": "Paris" }`}}}},
+		{"role": "tool", "tool_call_id": "call_droid_0", "content": "sunny"}}
+	r = e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+		"model": "claude-code", "tools": weatherTools, "messages": convo}, nil)
+	m := decode(t, r)
+	if r.StatusCode != 200 || r.Header.Get("X-Agid-Session") != sid {
+		t.Fatalf("results: %d session %q (want %q) %v", r.StatusCode, r.Header.Get("X-Agid-Session"), sid, m)
+	}
+	if _, msg, _ := toolCallsOf(t, m); msg["content"] != "It is sunny." {
+		t.Fatalf("reply %v", msg)
+	}
+	run := fa.run(0)
+	if fa.started() != 1 || len(run.results) != 1 || run.results[0].CallID != ours {
+		t.Fatalf("started %d Runs, results %+v; want the paused Run to get call %s", fa.started(), run.results, ours)
+	}
+}
+
+// TestClientToolsClientCallIDsTwoRuns checks that when two paused Runs of a
+// key made the same calls, results under the client's own call ids go to
+// the Run whose conversation the request continues.
+func TestClientToolsClientCallIDsTwoRuns(t *testing.T) {
+	e, fa := newToolEnv(t, nil)
+	first := map[string]any{"role": "user", "content": "Weather in Paris?"}
+	second := map[string]any{"role": "user", "content": "Is it raining in Paris?"}
+	for _, u := range []map[string]any{first, second} {
+		r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+			"model": "claude-code", "tools": weatherTools, "messages": []any{u}}, nil)
+		if decode(t, r); r.StatusCode != 200 {
+			t.Fatalf("start: %d", r.StatusCode)
+		}
+	}
+	convo := []map[string]any{second,
+		{"role": "assistant", "content": "Let me check.", "tool_calls": []any{map[string]any{"id": "call_droid_0", "type": "function",
+			"function": map[string]any{"name": "get_weather", "arguments": `{"city":"Paris"}`}}}},
+		{"role": "tool", "tool_call_id": "call_droid_0", "content": "rainy"}}
+	r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{
+		"model": "claude-code", "tools": weatherTools, "messages": convo}, nil)
+	if _, msg, _ := toolCallsOf(t, decode(t, r)); msg["content"] != "It is rainy." {
+		t.Fatalf("reply %v", msg)
+	}
+	if fa.started() != 2 || len(fa.run(1).results) != 1 || fa.run(1).results[0].CallID != fa.run(1).callID || len(fa.run(0).results) != 0 {
+		t.Fatalf("started %d; results %+v and %+v", fa.started(), fa.run(0).results, fa.run(1).results)
+	}
+}
+
 // TestClientToolsOtherKey checks that only the key that started a Run can
 // send its tool results.
 func TestClientToolsOtherKey(t *testing.T) {

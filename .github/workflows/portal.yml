@@ -5,6 +5,8 @@ on:
     paths: ['portal/**', 'db/**', 'brand/**', '.github/workflows/portal.yml']
   pull_request:
     paths: ['portal/**', 'db/**', 'brand/**', '.github/workflows/portal.yml']
+  # Actions > Portal > Run workflow on main checks and redeploys without a new commit.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -37,3 +39,39 @@ jobs:
             portal/test-results/
             portal/playwright-report/
           if-no-files-found: ignore
+  deploy:
+    # Publishes the site and portal once the checks above pass on main. The Cloudflare token is a
+    # secret of the production environment, which only main may use, so pull request runs (forks
+    # included) and the test job never see it. Setup: docs/go-live.md step 8.
+    needs: portal
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy at a time, in order: a later push waits instead of racing an earlier one.
+    concurrency:
+      group: deploy-portal
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: portal
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      # Exactly the lockfile's packages, without install scripts, in the one job that holds the token.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as secrets of the production environment (docs/go-live.md step 8)."
+            exit 1
+          fi
+          npm run deploy

@@ -159,6 +159,13 @@ From `portal/`:
    ```sh
    npm run deploy
    ```
+4. Turn on automatic deploys. After this, every push to `main` that changes `portal/`, `db/` or `brand/` deploys by itself once the Portal checks pass. Actions > Portal > **Run workflow** on `main` redeploys without a new commit. Standard runners are free for a public repository, so this costs nothing.
+   - In Cloudflare, go to **Account API tokens** > **Create Token** and pick the **Edit Cloudflare Workers** template. Under Account Resources choose the SubsRelay account only; under Zone Resources choose `subsrelay.com` only. Copy the token once.
+   - In GitHub, go to **Settings** > **Environments** > **New environment** and name it `production`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. Do this before the automatic-deploy change is merged: a run that names a missing environment creates it with no rules, as step 9.1 says for `downloads`.
+   - Optional: under **Deployment protection rules**, tick **Required reviewers** and add yourself. Each deploy then waits in the Actions tab until you press **Approve and deploy**, so nothing goes live without your click.
+   - Add two **environment secrets** to `production`: `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account ID from the dashboard's Workers overview).
+   - The Worker's own secrets (step 2) stay in Cloudflare and are not needed here. The token lives only in `production`, so pull request runs, from forks too, never see it. Keep it separate from the `downloads` environment's R2 token in step 9.
+   - If `production` already exists because a deploy run created it, open it and add the `main` rule under **Deployment branches and tags** before adding the secrets. Until the secrets are set, the deploy job fails on `main` with a message saying so; the checks still run.
 
 **Check:**
 - `https://subsrelay.com` shows the site, with Cloud and Business as "Coming soon".
@@ -175,11 +182,12 @@ From `portal/`:
    3. **Settings > Rules > Rulesets > New ruleset > New tag ruleset**: target tags matching `v*`, restrict creations, updates and deletions, and put only yourself in the bypass list. Then only you can start a release.
    4. **Settings > Secrets and variables > Actions > Variables**: add the repository variable `AGID_ACCOUNT_KEYS`, from step 3. It is public, so a variable is right.
 
-   Environment secrets, tag rules and rulesets in a private repository need a paid GitHub plan for the organization (Team or Enterprise). Keep that plan once any trial ends, or the release job loses the token.
-2. First run the macOS and Windows tests on `main`: **Actions > Platforms > Run workflow**, branch `main`, and wait for it to pass. The release runs them again and stops if they fail, but by then the tag is used up. Then tag and push from `main`:
+   The repository is public, so environments, their secrets, tag rulesets and the standard runners all work on GitHub's Free plan.
+2. Check that CI is green on `main`: every pull request and push to `main` runs the macOS and Windows tests too. The release runs them again and stops if they fail, but by then the tag is used up. Then tag and push from `main`:
    ```sh
    git tag v1.0.0 && git push origin v1.0.0
    ```
+   Releases v1.0.0 to v1.1.2 were built and uploaded from a PC while Actions minutes were short. Their tags exist only on that PC: never push them, because a pushed tag runs the release again and replaces the live files. Tag the next release, v1.1.3 or later, on GitHub.
    The workflow runs the macOS and Windows tests, refuses to run without the key, builds every platform with it, uploads the downloads, and attaches the machine service archives to the GitHub release. To try the pipeline first, push `v1.0.0-rc.1`: a pre-release uploads its files but does not become `latest`.
 
 **Check:**
@@ -208,6 +216,7 @@ On a computer that has never run agid:
 - **Backups:** Neon Launch keeps 7 days of history for point-in-time restore. Copy `/etc/subsrelay/machine-service.env` and the signing key to your password manager. A new server needs only them and the binary.
 - **Watch for:** failed receipts (`select * from relay.receipts where not successful order by finished_at desc`), old unsent email (`select count(*) from mail_queue where sent_at is null and next_attempt < now() - interval '2 hours'`), and the Neon compute hours. Email normally goes out the moment it is created; the hourly cron only retries what failed.
 - **Updates:**
+  - The site and portal: merge to `main`; the Portal workflow deploys after its checks pass (step 8.4).
   - agid: push a new tag.
   - The machine service: replace the binary and run `sudo systemctl restart machine-service`. agid machines keep working through a restart, because a machine keeps working while it cannot reach the service.
 

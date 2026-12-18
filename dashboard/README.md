@@ -47,7 +47,7 @@ npm run screenshots
 
 Set `CHROMIUM_PATH` to use an existing Chromium executable. The tests exercise dashboard flows, chart navigation, key actions, log inspection, exports, settings and mobile widths. They also load the production bundle using intercepted requests for sign-in, session expiry, CSP, empty states and error recovery. They never need a real agid session. The screenshot script only opens the simulated preview, blocks HTTP requests and saves 2× PNGs plus a manifest in `screenshots/`.
 
-- Edit `src/` and run `npm run embed` before committing the source and the three generated Go assets together.
+- Edit `src/` and run `npm run embed` before committing the source and the three generated Go assets together. The Dashboard workflow (`.github/workflows/dashboard.yml`) runs the type check and tests on pull requests that touch `dashboard/` or `internal/dashboard/static/`, and fails when the embedded files do not match the source.
 - Add Lucide icon names as string literals. Run `npm run icons` when the icon list changes. The selected paths are checked in so ordinary builds stay offline.
 - Use the shared brand tokens and [dashboard design guidance](design.md). Provider marks follow the portal illustrations, with the OpenRouter mark from Simple Icons (CC0). Lucide and Feather licensing is included in `LUCIDE-LICENSE.txt`. Font licenses ship in `brand/fonts/`.
 - The simulator implements the same route shapes in `src/demo.ts`. For live integration checks use a disposable, locally running agid build. Confirm that a test provider responds, an app can make a request with a new test key, and the corresponding request appears in Logs. Rotate or revoke only that test key. Do not run uninstall or updates on a working installation as a test.

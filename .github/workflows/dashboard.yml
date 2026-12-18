@@ -1,12 +1,13 @@
 name: Dashboard
 # The local dashboard's TypeScript source (dashboard/) and the files agid embeds from it
-# (internal/dashboard/static/). Fails when the source changed without `npm run embed`.
+# (internal/dashboard/static/). Fails when the source changed without `npm run embed`. Also runs
+# on brand/ changes: the dashboard uses its theme script, tokens, fonts and mark.
 on:
   push:
     branches: [main, master]
-    paths: ['dashboard/**', 'internal/dashboard/static/**', '.github/workflows/dashboard.yml']
+    paths: ['dashboard/**', 'internal/dashboard/static/**', 'brand/**', '.github/workflows/dashboard.yml']
   pull_request:
-    paths: ['dashboard/**', 'internal/dashboard/static/**', '.github/workflows/dashboard.yml']
+    paths: ['dashboard/**', 'internal/dashboard/static/**', 'brand/**', '.github/workflows/dashboard.yml']
 permissions:
   contents: read
 jobs:

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -86,33 +87,66 @@ func (m ChatMessage) Text() string {
 func splitMessages(msgs []ChatMessage) (system string, convo []ChatMessage) {
 	var sys []string
 	for _, m := range msgs {
-		switch {
-		case m.Role == "system" || m.Role == "developer":
+		switch m.Role {
+		case "system", "developer":
 			if t := m.Text(); t != "" {
 				sys = append(sys, t)
 			}
-		case isDroidProviderNote(m):
 		default:
-			convo = append(convo, m)
+			if m, ok := withoutDroidProviderNote(m); ok {
+				convo = append(convo, m)
+			}
 		}
 	}
 	return strings.Join(sys, "\n\n"), convo
 }
 
-// isDroidProviderNote reports whether m is the note Factory's Droid puts at
-// the start of a conversation when a custom model's name looks like a
-// Claude or OpenAI model but its provider is the Chat Completions one, as
-// every SubsRelay model is: 'Error: Your custom model "claude-code/..."
-// appears to be a Claude/Anthropic model, but is configured with provider
-// "generic-chat-completion-api". ...'. Droid sends it to the model as a
-// user message, where it reads as an error the user made.
-func isDroidProviderNote(m ChatMessage) bool {
+// droidProviderNote is the note Factory's Droid puts at the start of a
+// conversation when a custom model's name looks like a Claude or OpenAI
+// model but its provider is the Chat Completions one, as every SubsRelay
+// model is: 'Error: Your custom model "claude-code/..." appears to be a
+// Claude/Anthropic model, but is configured with provider
+// "generic-chat-completion-api". ... See https://docs.factory.ai/... for
+// details.' Droid sends it to the model as a user message, where it reads
+// as an error the user made. It matches the whole text, one line.
+var droidProviderNote = regexp.MustCompile(`^Error: Your custom model "[^"\n]*" appears to be an? [^\n]* model, but is configured with provider "[^"\n]*"\. [^\n]*See https://docs\.factory\.ai/\S+ for details\.$`)
+
+// withoutDroidProviderNote returns a user message without Droid's provider
+// note, and false when nothing else is left of it. Only a text that is the
+// whole note is left out: in a message of parts, the parts that are the
+// note; in a plain message, the message only if it is the note.
+func withoutDroidProviderNote(m ChatMessage) (ChatMessage, bool) {
+	isNote := func(t string) bool { return droidProviderNote.MatchString(strings.TrimSpace(t)) }
 	if m.Role != "user" {
-		return false
+		return m, true
 	}
-	t := m.Text()
-	return strings.HasPrefix(t, `Error: Your custom model "`) && strings.Contains(t, `" appears to be `) &&
-		strings.Contains(t, `model, but is configured with provider "`) && strings.Contains(t, "docs.factory.ai/")
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		return m, !isNote(s)
+	}
+	var parts []json.RawMessage
+	if json.Unmarshal(m.Content, &parts) != nil {
+		return m, true
+	}
+	kept := parts[:0:0]
+	for _, raw := range parts {
+		var p struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(raw, &p) == nil && (p.Type == "text" || p.Type == "input_text") && isNote(p.Text) {
+			continue
+		}
+		kept = append(kept, raw)
+	}
+	switch {
+	case len(kept) == len(parts):
+		return m, true
+	case len(kept) == 0:
+		return m, false
+	}
+	m.Content, _ = json.Marshal(kept)
+	return m, true
 }
 
 // transcriptHash is a stable hash of a conversation's roles and texts, and

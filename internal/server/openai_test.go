@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,18 @@ func TestSplitMessagesDropsDroidProviderNote(t *testing.T) {
 		if system != "You are Droid." || len(convo) != 1 || convo[0].Text() != "List the files here" {
 			t.Errorf("system %q, convo %+v", system, convo)
 		}
+	}
+	// Sent with the request in one message, only the note is left out.
+	parts, _ := json.Marshal([]map[string]any{{"type": "text", "text": notes[0]}, {"type": "text", "text": "List the files here"}})
+	_, convo := splitMessages([]ChatMessage{{Role: "user", Content: parts}})
+	if len(convo) != 1 || convo[0].Text() != "List the files here" {
+		t.Errorf("note and request in parts: %+v", convo)
+	}
+	// In one text, the message stays whole: only a text that is the note
+	// is left out.
+	if _, convo := splitMessages([]ChatMessage{textMessage("user", notes[0]+"\n\nList the files here")}); len(convo) != 1 ||
+		!strings.HasSuffix(convo[0].Text(), "List the files here") {
+		t.Errorf("note and request in one text: %+v", convo)
 	}
 	// The same words from the user, or from the assistant, stay.
 	for _, m := range []ChatMessage{

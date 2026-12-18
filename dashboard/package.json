@@ -1,0 +1,21 @@
+{
+  "name": "subsrelay-dashboard",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "preview": "node scripts/build.cjs --preview",
+    "embed": "node scripts/build.cjs --embed",
+    "icons": "node scripts/icons.cjs",
+    "check": "tsc -p tsconfig.json",
+    "test": "node scripts/test.cjs",
+    "screenshots": "node scripts/screenshots.cjs"
+  },
+  "devDependencies": {
+    "lucide": "1.8.0",
+    "typescript": "^5.9.3",
+    "playwright": "^1.58.0"
+  }
+}

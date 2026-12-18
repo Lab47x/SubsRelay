@@ -1,0 +1,307 @@
+.key-panel {
+  overflow: hidden;
+  container-type: inline-size;
+}
+.key-tools {
+  padding: 14px 20px;
+}
+.key-tools .tabs {
+  border: 0;
+}
+.key-tools .tabs button {
+  height: 40px;
+}
+.key-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  font: 500 12px var(--mono);
+  background: var(--paper-hover);
+  color: var(--quiet);
+}
+.key-tools .active .key-count {
+  background: var(--signal-tint);
+  color: var(--signal-ink);
+}
+.key-search {
+  position: relative;
+  color: var(--quiet);
+  display: flex;
+  align-items: center;
+}
+.key-search > svg {
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+}
+.key-search input {
+  width: 208px;
+  padding-left: 34px;
+  height: 36px;
+}
+.key-table td {
+  padding-block: 15px;
+}
+.key-table td:first-child,
+.key-table th:first-child {
+  padding-left: 22px;
+}
+.key-table td:last-child {
+  width: 44px;
+  color: var(--quiet);
+  padding-right: 20px;
+  text-align: right;
+}
+.key-table tr[data-key-index] {
+  cursor: pointer;
+}
+.key-table tr[data-key-index]:is(:hover, :focus-within) {
+  background: var(--paper);
+}
+.key-table tr[data-key-index]:hover td:last-child {
+  color: var(--action-text);
+}
+.key-glyph {
+  flex: none;
+  width: 37px;
+  height: 37px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--ink-soft);
+  background: var(--paper);
+}
+button.key-name {
+  text-align: left;
+  justify-content: flex-start;
+  gap: 12px;
+}
+.key-name strong,
+.key-name code {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: clamp(144px, 19cqi, 250px);
+}
+.key-name strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.key-name code {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.key-profile {
+  padding: 3px 7px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  border-radius: 6px;
+  background: var(--paper-hover);
+}
+.key-scope.row {
+  gap: 7px;
+}
+.key-scope svg,
+.key-note svg {
+  flex: none;
+  color: var(--quiet);
+}
+.key-note {
+  border-top: 1px solid var(--line);
+  padding: 16px 22px;
+  font-size: 13px;
+}
+.key-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.key-choices .field,
+#key-form select,
+#key-form input,
+.key-receipt > *,
+.key-receipt select {
+  min-width: 0;
+  width: 100%;
+}
+#key-error:not(:empty) {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.key-details,
+.key-confirm {
+  overflow-wrap: anywhere;
+}
+.key-details .row > div,
+.key-details .row,
+.key-confirm strong {
+  min-width: 0;
+}
+.key-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  border-block: 1px solid var(--line);
+  margin: 0;
+  padding: 20px 0;
+}
+.key-details dt {
+  color: var(--quiet);
+}
+.key-details dd {
+  text-align: right;
+  margin: 0;
+  justify-content: end;
+}
+.key-controls h3 {
+  margin-bottom: 10px;
+}
+.key-controls .btn {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 8px;
+  gap: 12px;
+}
+.key-controls .btn svg:last-child {
+  margin-left: auto;
+  color: var(--quiet);
+}
+.key-controls .btn.error {
+  color: var(--danger);
+}
+.key-warning,
+.key-copy,
+.key-receipt pre {
+  background: var(--paper);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+.key-warning {
+  background: var(--signal-wash);
+  color: var(--signal-ink);
+  border-color: var(--signal-tint-line);
+}
+.key-warning svg {
+  flex: none;
+}
+.key-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.key-copy code,
+.key-receipt pre {
+  font: 13px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.key-copy button {
+  flex: none;
+}
+.key-receipt summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.key-receipt summary + div {
+  margin-top: 12px;
+}
+.key-receipt a {
+  color: var(--action-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@container (max-width: 940px) {
+  .key-table :is(th, td):nth-child(6) {
+    display: none;
+  }
+  .key-table :is(th, td) {
+    padding-inline: 12px;
+  }
+}
+@container (max-width: 780px) {
+  .key-table :is(th, td):nth-child(4) {
+    display: none;
+  }
+}
+@container (max-width: 680px) {
+  .key-table :is(th, td):nth-child(3) {
+    display: none;
+  }
+  .key-tools.between {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    padding: 14px;
+    gap: 8px;
+  }
+  .key-tools .tabs {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .key-tools .tabs button {
+    padding-inline: 2px;
+  }
+  .key-search input {
+    width: 100%;
+    height: 44px;
+  }
+}
+@container (max-width: 500px) {
+  .key-table :is(td, th):nth-child(5) {
+    display: none;
+  }
+  .key-table :is(td, th):last-child {
+    padding-left: 0;
+    width: 25px;
+    text-align: right;
+  }
+  .key-table :is(td, th),
+  .key-table :is(td, th):last-child,
+  .key-table :is(td, th):first-child {
+    padding-inline: 8px;
+  }
+  .key-table :is(td, th):first-child {
+    padding-left: 14px;
+  }
+  .key-table :is(td, th):nth-child(2) {
+    text-align: right;
+  }
+  .key-name strong,
+  .key-name code {
+    max-width: 40cqi;
+  }
+  button.key-name {
+    gap: 8px;
+  }
+  .key-note {
+    padding-inline: 14px;
+    align-items: flex-start;
+  }
+  .key-note svg {
+    margin-top: 2px;
+  }
+}
+@container (max-width: 390px) {
+  .key-table .key-glyph,
+  .key-count {
+    display: none;
+  }
+  .key-name strong,
+  .key-name code {
+    max-width: 45cqi;
+  }
+}
+@media (max-width: 460px) {
+  .key-choices {
+    grid-template-columns: 1fr;
+  }
+  .key-copy {
+    flex-wrap: wrap;
+  }
+}

@@ -73,8 +73,14 @@ func TestSettingsWorkspace(t *testing.T) {
 	if r := e.do("POST", "/v1/chat/completions", e.key, map[string]any{"model": "claude-code", "messages": msgs("user", "hi")}, nil); r.StatusCode != 200 {
 		t.Fatalf("run after the change: %d", r.StatusCode)
 	}
-	if got := e.claude.last().Grant.Folder; got != ws {
-		t.Fatalf("run folder %q, want %q", got, ws)
+	// Runs get the folder with symlinks resolved: on macOS the temp folder
+	// /var/folders/... is really /private/var/folders/....
+	want, err := filepath.EvalSymlinks(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.claude.last().Grant.Folder; got != want {
+		t.Fatalf("run folder %q, want %q", got, want)
 	}
 }
 

@@ -289,28 +289,29 @@ export function Quickstart() {
           </p>
           <Shot
             name="dashboard-get-started"
-            alt="The dashboard's Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal with an Open the SubsRelay portal button, a Create a key button, and guides to connect your first app"
+            alt="The dashboard's Get started page: the code KQ7M-4TZP with an Open portal button while it waits for approval, Claude Code, Codex, Antigravity and OpenRouter ready with Test prompt buttons, a Create key button, and the base URL with integration guides"
             width={1440}
-            height={965}
+            height={1090}
             address="127.0.0.1:8787/dashboard/#start"
-            caption="Get started: test your agents, link this computer, create your first key and connect an app."
+            caption="Get started: link this computer, test your agents, create your first key and connect an app."
           />
           <ul>
             <li>
-              <strong>Your agents</strong>: <strong>Send a test prompt</strong> checks that each one answers.
+              <strong>Link this computer</strong>: choose <strong>Link computer</strong>. The dashboard shows a
+              code. Choose <strong>Open portal</strong>, sign in, check that the portal shows the same code, and
+              choose <strong>Link this machine</strong>. Until a computer is linked, requests get{' '}
+              <code>403 account_required</code>. See <a href="/account">Link your computer</a>.
             </li>
             <li>
-              <strong>Link this computer</strong> shows a code. Choose{' '}
-              <strong>Open the SubsRelay portal</strong>, sign in, check that the portal shows the same code,
-              and choose <strong>Link this machine</strong>. Until a computer is linked, requests get{' '}
-              <code>403 account_required</code>. See <a href="/account">Link your computer</a>.
+              <strong>Set up an agent</strong>: <strong>Test prompt</strong> checks that each agent answers.
             </li>
             <li>
               <strong>Create an API key</strong> for the first app that will call SubsRelay.
             </li>
             <li>
-              <strong>Connect your first app</strong> shows the base URL and links to a guide for each
-              popular app and library. It’s done once an app has used one of your keys.
+              <strong>Send your first request</strong> is done once an app has used one of your keys.{' '}
+              <strong>Connect an app</strong> shows the base URL and links to a guide for each popular app and
+              library.
             </li>
           </ul>
           <Callout kind="warning" title="Copy the key now">
@@ -545,9 +546,9 @@ export function Install() {
       </p>
       <H2 id="uninstall">Uninstall</H2>
       <p>
-        Run <code>agid uninstall</code>, or choose <strong>Uninstall SubsRelay</strong> in the{' '}
-        <code>agid</code> menu or at the bottom of the dashboard’s Settings. Each asks what to remove, shows
-        what goes and what stays, and asks once more:
+        Run <code>agid uninstall</code>, choose <strong>Uninstall SubsRelay</strong> in the <code>agid</code>{' '}
+        menu, or choose <strong>Review uninstall options</strong> in the dashboard’s Settings. Each asks what
+        to remove, shows what goes and what stays, and asks once more:
       </p>
       <ul>
         <li>
@@ -592,7 +593,7 @@ export function Account() {
       <H2 id="link">Link a computer</H2>
       <p>
         After setup, the dashboard’s <strong>Get started</strong> page links the computer: choose{' '}
-        <strong>Link this computer</strong> and follow the same steps as below, with the code shown in the
+        <strong>Link computer</strong> and follow the same steps as below, with the code shown in the
         dashboard. From the terminal, or to link again after unlinking, run <code>agid link</code>:
       </p>
       <Terminal

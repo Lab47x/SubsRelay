@@ -42,55 +42,63 @@ export function Dashboard() {
           {
             tab: 'Get started',
             name: 'dashboard-get-started',
-            alt: 'The dashboard Get started page: Claude Code and Codex ready with Send a test prompt buttons, the code KQ7M-4TZP to check in the portal, a Create a key button, and guides to connect your first app',
+            alt: 'The dashboard Get started page: the code KQ7M-4TZP with an Open portal button while it waits for approval, Claude Code, Codex, Antigravity and OpenRouter ready with Test prompt buttons, a Create key button, and the base URL with integration guides',
             width: 1440,
-            height: 965,
+            height: 1090,
             address: '127.0.0.1:8787/dashboard/#start',
             caption: 'Get started, while this computer waits to be linked.',
           },
           {
             tab: 'Overview',
             name: 'dashboard-overview',
-            alt: 'The dashboard Overview: tiles for requests, tokens, estimated cost, error rate, latency and first token, and a bar chart of requests per day by provider',
+            alt: 'The dashboard Overview: tiles for total requests, tokens, estimated cost and error rate, a chart of requests per day with median latency, p95 latency and time to first token, requests by provider, and the latest requests',
             width: 1440,
-            height: 820,
-            address: '127.0.0.1:8787/dashboard/',
-            caption: 'Overview for the last 30 days, with requests per day split by provider.',
+            height: 1131,
+            address: '127.0.0.1:8787/dashboard/#overview',
+            caption: 'Overview for the last 30 days, with requests per day and the share of each provider.',
           },
           {
             tab: 'Usage',
             name: 'dashboard-usage',
-            alt: 'The dashboard Usage page: tables of requests, errors, tokens, estimated cost and latency by API key and by model',
+            alt: 'The dashboard Usage page: tokens split into input and output, the top models, and a table by API key with requests, errors, tokens, estimated cost, latency and last use, with an Export CSV button',
             width: 1440,
-            height: 645,
+            height: 905,
             address: '127.0.0.1:8787/dashboard/#usage',
-            caption: 'Usage shows which app used what: one row per API key, then one per model.',
+            caption: 'Usage shows which app used what: one row per API key, or one per model.',
           },
           {
             tab: 'Logs',
             name: 'dashboard-logs',
-            alt: 'The dashboard Logs page: one row per request with time, key, model, status, latency, tokens, cost, tool calls and error',
+            alt: 'The dashboard Logs page: filters for model, provider, API key and errors only, and one row per request with time, model, key, status, latency, tokens, estimated cost and tool calls, one of them a 429 marked Rate limit reached',
             width: 1440,
-            height: 820,
+            height: 917,
             address: '127.0.0.1:8787/dashboard/#logs',
-            caption:
-              'Logs lists each request. Errors show their code and message, here a client that hung up.',
+            caption: 'Logs lists each request. Errors show what went wrong, here a rate limit.',
+          },
+          {
+            tab: 'Providers',
+            name: 'dashboard-providers',
+            alt: 'The dashboard Providers page: Claude Code, Codex, Antigravity and OpenRouter marked Ready, ChatGPT marked Not set up, a Manage providers button, and a searchable list of the available models',
+            width: 1440,
+            height: 935,
+            address: '127.0.0.1:8787/dashboard/#providers',
+            caption: 'Providers: which ones are ready, and every model your keys can call.',
           },
           {
             tab: 'API keys',
             name: 'dashboard-keys',
-            alt: 'The dashboard API keys page: a form to create a key with name, profile, expiry and scope, and a table of keys with Rotate, Disable and Make global buttons',
-            width: 1410,
-            height: 560,
+            alt: 'The dashboard API keys page: a Create key button, tabs for all, active and inactive keys, a search box, and a table of keys with status, profile, scope, last use and expiry',
+            width: 1440,
+            height: 900,
             address: '127.0.0.1:8787/dashboard/#keys',
-            caption: 'API keys: create a key at the top, manage the ones you have below.',
+            caption: 'API keys: choose a key to rotate, disable or revoke it.',
           },
           {
             tab: 'Settings',
             name: 'dashboard-settings',
-            alt: 'The dashboard Settings page: the working folder with a Save button, Start at login turned on, who can reach the API, a form to set a dashboard password, and Uninstall SubsRelay',
+            alt: 'The dashboard Settings page: the working folder with a Save folder button, Start at login turned on, API access for this computer only with the listen address and config file, a Set password button, the agid dashboard command, and Review uninstall options',
             width: 1440,
-            height: 1108,
+            height: 900,
             address: '127.0.0.1:8787/dashboard/#settings',
             caption: 'Settings: the working folder, starting at login, the dashboard password and uninstalling.',
           },
@@ -109,9 +117,10 @@ export function Dashboard() {
               <strong>Get started</strong>
             </td>
             <td>
-              What’s left to set up: a test prompt for each agent, linking this computer to your account, your
-              first API key, and connecting your first app. The dashboard opens here while this computer isn’t
-              linked, has no API key, or has no agent ready.
+              What’s left to set up: linking this computer to your account, a test prompt for each agent, your
+              first API key, and your first request. It also shows the base URL and guides to connect an app.
+              The dashboard opens here while this computer isn’t linked, has no API key, or has no agent
+              ready.
             </td>
           </tr>
           <tr>
@@ -119,23 +128,39 @@ export function Dashboard() {
               <strong>Overview</strong>
             </td>
             <td>
-              Requests, tokens, estimated cost, error rate, latency and time to first token, with requests and
-              tokens per day. Pick Today, 7, 30 or 90 days at the top. When the computer is linked, the first
-              tile shows your plan.
+              Requests, tokens, estimated cost and error rate, a chart of requests or tokens per day, latency
+              and time to first token, each provider’s share and the latest requests. Pick Today, 7, 30 or 90
+              days at the top. Choose a provider in <strong>By provider</strong> to show only its requests in
+              the chart.
             </td>
           </tr>
           <tr>
             <td>
               <strong>Usage</strong>
             </td>
-            <td>The same numbers split by API key and by model.</td>
+            <td>
+              Tokens in and out, your top models, and the same numbers per API key and per model. Sort or
+              search the table, or export it as CSV.
+            </td>
           </tr>
           <tr>
             <td>
               <strong>Logs</strong>
             </td>
             <td>
-              Each request with its key, model, status, time and tokens. Filter by provider, model or errors.
+              Each request with its model, key, status, latency, tokens, cost and tool calls. Filter by model,
+              provider, key or errors. Choose a request for its details: a failed one says what to check.{' '}
+              <strong>Live updates</strong> adds new requests as they arrive.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Providers</strong>
+            </td>
+            <td>
+              Whether each provider is ready, and every model your keys can call. Choose a provider for its
+              version and a connection test. <strong>Manage providers</strong> shows the command that adds
+              providers or signs in to them.
             </td>
           </tr>
           <tr>
@@ -143,14 +168,10 @@ export function Dashboard() {
               <strong>API keys</strong>
             </td>
             <td>
-              Create keys, and rotate, disable, enable, revoke or change the scope of the ones you have.
+              Create keys: a new key is shown once, with the models it can use and a test request. Choose a key
+              to rotate, disable, enable or revoke it. On a Cloud or Business plan you can also change its
+              scope.
             </td>
-          </tr>
-          <tr>
-            <td>
-              <strong>Providers</strong>
-            </td>
-            <td>Whether each provider is installed and signed in, and every model your keys can call.</td>
           </tr>
           <tr>
             <td>
@@ -164,8 +185,13 @@ export function Dashboard() {
         </tbody>
       </table>
       <p>
-        When a newer SubsRelay is out, a notice at the top of every page offers <strong>Update now</strong>.
-        See <a href="/install#update">Update</a>.
+        At the top of every page, copy the API’s base URL, press Ctrl+K (⌘K on a Mac) for quick actions, or
+        switch between light and dark. Your account and plan are at the bottom of the menu, with{' '}
+        <strong>Sign out of dashboard</strong>.
+      </p>
+      <p>
+        When a newer SubsRelay is out, a notice at the top of every page offers <strong>Update now</strong>.{' '}
+        <strong>Not now</strong> hides it until the next version. See <a href="/install#update">Update</a>.
       </p>
       <p>
         <strong>Estimated cost</strong> is what the same tokens would cost on each provider’s pay-as-you-go
@@ -173,17 +199,20 @@ export function Dashboard() {
       </p>
       <H2 id="create-key">Create a key in the dashboard</H2>
       <Steps>
-        <Step title="Open API keys">
+        <Step title="Open API keys and choose Create key">
           <p>Pick a name you’ll recognise later, such as the app that will use it.</p>
         </Step>
         <Step title="Choose a profile, an expiry and a scope">
           <p>
-            The profile decides which models and tools the key gets. <strong>Local</strong> keys work only on
-            this computer. See <a href="/keys">Keys and profiles</a>.
+            The profile decides which models and tools the key gets. <strong>Local only</strong> keys work
+            only on this computer. See <a href="/keys">Keys and profiles</a>.
           </p>
         </Step>
         <Step title="Copy the key">
-          <p>It’s shown once. If you lose it, rotate the key to get a new one.</p>
+          <p>
+            It’s shown once, with a test request to try in your terminal. If you lose it, rotate the key to get
+            a new one.
+          </p>
         </Step>
       </Steps>
       <H2 id="settings">Settings</H2>
@@ -205,7 +234,7 @@ export function Dashboard() {
           current one, and saving signs the dashboard out everywhere else.
         </li>
         <li>
-          <strong>Who can reach the API</strong> is shown here. To change it, edit <code>listen</code>,{' '}
+          <strong>API access</strong> shows who can reach the API. To change it, edit <code>listen</code>,{' '}
           <code>tls_cert</code> and <code>tls_key</code> in <code>config.toml</code> and restart SubsRelay.
           See <a href="/network#lan">Reach SubsRelay</a>.
         </li>
@@ -228,10 +257,11 @@ export function Dashboard() {
           Profiles live in <code>config.toml</code> in the data folder.
         </li>
       </ul>
-      <Callout kind="warning" title="Requests are refused">
+      <Callout kind="warning" title="Requests paused">
         <p>
           If the Overview shows this notice, the computer isn’t linked to your account any more. The notice
-          says why. Link it again on the Get started page or with <code>agid link</code>, or see{' '}
+          says why. Choose <strong>Review setup</strong> to link it again on the Get started page, run{' '}
+          <code>agid link</code>, or see{' '}
           <a href="/account">Link your computer</a>.
         </p>
       </Callout>

@@ -169,7 +169,8 @@ export function Dashboard() {
             </td>
             <td>
               Create keys: a new key is shown once, with the models it can use and a test request. Choose a key
-              to rotate, disable, enable or revoke it. On a Cloud plan you can also change its scope.
+              to rotate, disable, enable or revoke it. On a Cloud or Business plan you can also change its
+              scope.
             </td>
           </tr>
           <tr>

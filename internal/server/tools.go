@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -121,13 +120,15 @@ func (pr *pausedRuns) claim(keyID, prov string, callIDs []string) (*toolRun, err
 	return p, nil
 }
 
-// claimByCalls takes the paused Run of keyID and provider prov that made
-// the calls in made, the client's assistant message: the same tools with
-// the same arguments, in the same order. Some clients, such as Factory's
-// Droid, send tool results under call ids of their own, so claim does not
-// find the Run by id. When several Runs made such calls, it takes the one
-// whose conversation convo continues, and none if that leaves more than
-// one. With the Run it returns the Run's call id for each of the client's.
+// claimByCalls takes the paused Run of keyID and provider prov whose
+// conversation convo continues and that made the calls in made, the
+// client's assistant message: the same tools with the same arguments, in
+// the same order. Some clients, such as Factory's Droid, send tool results
+// under call ids of their own, so claim does not find the Run by id. Tool
+// calls are easy to guess and often repeat, so the conversation must match
+// too: another conversation on the key can't take the Run. It takes none
+// if more than one Run matches. With the Run it returns the Run's call id
+// for each of the client's.
 func (pr *pausedRuns) claimByCalls(keyID, prov string, convo []ChatMessage, made []ChatToolCall) (*toolRun, map[string]string) {
 	if len(made) == 0 {
 		return nil, nil
@@ -140,12 +141,9 @@ func (pr *pausedRuns) claimByCalls(keyID, prov string, convo []ChatMessage, made
 			continue
 		}
 		seen[p] = true
-		if p.keyID == keyID && p.provider == prov && sameCalls(made, p.calls) {
+		if p.keyID == keyID && p.provider == prov && sameCalls(made, p.calls) && continues(convo, p.turn.convo) {
 			found = append(found, p)
 		}
-	}
-	if len(found) > 1 {
-		found = slices.DeleteFunc(found, func(p *toolRun) bool { return !continues(convo, p.turn.convo) })
 	}
 	pr.mu.Unlock()
 	if len(found) != 1 {

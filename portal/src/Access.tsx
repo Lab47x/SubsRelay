@@ -370,7 +370,19 @@ function useUsername(initial = '') {
         spellCheck={false}
         minLength={3}
         value={value}
-        onChange={(e) => setValue(normalizeUsername(e.target.value))}
+        onChange={(e) => {
+          const field = e.currentTarget,
+            raw = field.value,
+            name = normalizeUsername(raw)
+          // Write the normalized value ourselves and keep the caret where it was: if React wrote
+          // it, the caret would jump to the end and the next key would land in the wrong place.
+          if (name !== raw) {
+            const caret = (field.selectionStart ?? raw.length) - (raw.length - raw.trimStart().length)
+            field.value = name
+            field.setSelectionRange(Math.max(0, caret), Math.max(0, caret))
+          }
+          setValue(name)
+        }}
         onBlur={(e) => {
           setValue(normalizeUsername(e.currentTarget.value))
           setTouched(true)

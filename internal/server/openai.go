@@ -81,20 +81,38 @@ func (m ChatMessage) Text() string {
 	return string(m.Content)
 }
 
-// splitMessages separates system/developer text from the conversation.
+// splitMessages separates system/developer text from the conversation. It
+// leaves out notes a client added for its own user, not for the model.
 func splitMessages(msgs []ChatMessage) (system string, convo []ChatMessage) {
 	var sys []string
 	for _, m := range msgs {
-		switch m.Role {
-		case "system", "developer":
+		switch {
+		case m.Role == "system" || m.Role == "developer":
 			if t := m.Text(); t != "" {
 				sys = append(sys, t)
 			}
+		case isDroidProviderNote(m):
 		default:
 			convo = append(convo, m)
 		}
 	}
 	return strings.Join(sys, "\n\n"), convo
+}
+
+// isDroidProviderNote reports whether m is the note Factory's Droid puts at
+// the start of a conversation when a custom model's name looks like a
+// Claude or OpenAI model but its provider is the Chat Completions one, as
+// every SubsRelay model is: 'Error: Your custom model "claude-code/..."
+// appears to be a Claude/Anthropic model, but is configured with provider
+// "generic-chat-completion-api". ...'. Droid sends it to the model as a
+// user message, where it reads as an error the user made.
+func isDroidProviderNote(m ChatMessage) bool {
+	if m.Role != "user" {
+		return false
+	}
+	t := m.Text()
+	return strings.HasPrefix(t, `Error: Your custom model "`) && strings.Contains(t, `" appears to be `) &&
+		strings.Contains(t, `model, but is configured with provider "`) && strings.Contains(t, "docs.factory.ai/")
 }
 
 // transcriptHash is a stable hash of a conversation's roles and texts, and

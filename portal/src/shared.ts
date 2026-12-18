@@ -33,11 +33,14 @@ export const cloudOpen = false
 export const dockerImage = false
 export const planNames = Object.keys(plans) as Plan[]
 export const hasCloud = (plan: Plan) => plan === 'cloud' || plan === 'business'
+export const passwordLength = { min: 12, max: 128 } as const
 export const nameError = (name: string) => {
-  if (!/^[a-z0-9-]{3,16}$/.test(name)) return 'Use 3–16 lowercase letters, digits or hyphens.'
-  if (name.startsWith('-')) return 'Start with a letter or digit so your address works in DNS.'
+  if (!name) return 'Enter a username.'
+  if (name.length < 3 || name.length > 16) return 'Your username must be 3–16 characters long.'
+  if (!/^[a-z0-9-]+$/.test(name)) return 'Use only lowercase letters, digits or hyphens in your username.'
+  if (name.startsWith('-')) return 'Start your username with a letter or digit.'
   if (/support|admin|security|subsrelay/.test(name.replaceAll('-', '')))
-    return 'That name is reserved. Choose another.'
+    return 'That username is reserved. Choose another.'
   return ''
 }
 export function suffix() {

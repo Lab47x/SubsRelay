@@ -8,7 +8,7 @@ import { constantTimeEqual, symmetricEncrypt, symmetricDecrypt } from 'better-au
 import * as schema from './schema'
 import { reject, type Env, type DB, type Identity, type Profile } from './core'
 import { deliver, template } from './mail'
-import type { Provider } from '../src/shared'
+import { passwordLength, type Provider } from '../src/shared'
 
 // The social sign-ins with both a client ID and secret set. The sign-in page shows only these, and
 // the API refuses the others, so an unset provider never shows a button that fails.
@@ -44,8 +44,8 @@ export function createAuth(env: Env, database: Parameters<typeof drizzleAdapter>
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
+      minPasswordLength: passwordLength.min,
+      maxPasswordLength: passwordLength.max,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
         await deliver(env, user.email, template('reset', url))

@@ -34,6 +34,13 @@
   margin: 22px 0 0;
   font-size: 14px;
 }
+.gate input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.gate small[role='alert'] {
+  color: var(--danger);
+  font-weight: 550;
+}
 .gate-foot,
 .social,
 .divider,

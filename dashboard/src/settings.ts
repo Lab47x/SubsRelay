@@ -50,7 +50,7 @@ async function loadSettings() {
               <div><h3 id="settings-start-label">Start at login</h3><p id="settings-start-description" class="muted">${startText(startup.on)}</p></div>
               <button class="settings-switch" role="switch" aria-checked="${!!startup.on}" aria-labelledby="settings-start-label" aria-describedby="settings-start-description" id="settings-start-toggle"><span></span></button>
             </div>
-            <p id="settings-start-result" class="error" role="alert">${esc(startup.error)}</p>
+            <p id="settings-start-result" class="error" role="alert">${esc(sentence(startup.error))}</p>
           </div>`
               : ''
           }
@@ -134,7 +134,7 @@ async function loadSettings() {
         })
         toggle.setAttribute('aria-checked', String(!!result.on))
         description.innerHTML = startText(result.on)
-        if (result.error) hint.textContent = result.error
+        if (result.error) hint.textContent = sentence(result.error)
         else if (toggle.isConnected)
           toast(result.on ? 'Start at login enabled.' : 'SubsRelay will run until you restart or sign out.')
       } catch (e) {

@@ -65,7 +65,7 @@ function logFailure(status: number, type: string): string {
     case 503:
       return 'Service unavailable'
     default:
-      return type ? type.replace(/[_-]/g, ' ').slice(0, 48) : 'Request failed'
+      return type ? sentence(type.replace(/[_-]/g, ' ').slice(0, 48)) : 'Request failed'
   }
 }
 

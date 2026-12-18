@@ -262,6 +262,49 @@ async function production(browser) {
           return route.fulfill({
             json: { agents: [], keys: 0, used: false, base_url: 'http://127.0.0.1:8787/v1', link: {} },
           })
+        if (file === 'api/keys' && request.method() === 'POST')
+          return route.fulfill({ status: 400, json: { error: 'unknown profile "x" (known: readonly)' } })
+        if (file.startsWith('api/overview?')) {
+          // Small counts from agid's own provider names, including the ones it gives local sources.
+          const days = Number(new URL(url).searchParams.get('days'))
+          const day = (ago) => {
+            const t = new Date()
+            t.setDate(t.getDate() - ago)
+            return [t.getFullYear(), t.getMonth() + 1, t.getDate()]
+              .map((x) => String(x).padStart(2, '0'))
+              .join('-')
+          }
+          const point = (ago, provider, requests) => ({
+            day: day(ago),
+            provider,
+            requests,
+            errors: 0,
+            input_tokens: 10 * requests,
+            output_tokens: requests,
+            cost_usd: 0,
+          })
+          const series = ['claude-code', 'codex', 'antigravity', 'openrouter', 'chatgpt', 'ollama']
+            .map((p) => point(1, p, 1))
+            .concat([point(0, 'lmstudio', 5), point(0, 'unknown', 1)])
+          const sum = (k) => series.reduce((n, p) => n + p[k], 0)
+          return route.fulfill({
+            json: {
+              since: day(days - 1),
+              series,
+              summary: {
+                requests: sum('requests'),
+                errors: 0,
+                input_tokens: sum('input_tokens'),
+                output_tokens: sum('output_tokens'),
+                cost_usd: 0,
+                p50_latency_ms: 0,
+                p95_latency_ms: 0,
+                p50_ttft_ms: 0,
+              },
+            },
+          })
+        }
+        if (file.startsWith('api/logs?')) return route.fulfill({ json: { rows: [] } })
         if (file === 'api/keys') {
           if (failOnce) {
             failOnce = false
@@ -298,13 +341,29 @@ async function production(browser) {
   await page.locator('#content .empty-state').waitFor()
   await page.click('#key-create')
   assert.ok(await page.isDisabled('[name=scope]'))
+  // agid's errors start in lower case; the dashboard shows them as sentences.
+  await page.fill('#key-name', 'Sample app')
+  await page.click('#key-submit')
+  await page.locator('#key-error:not(:empty)').waitFor()
+  assert.match(await page.textContent('#key-error'), /^Unknown profile/)
   await dismiss(page)
+  await page.click('#navigation [data-page=overview]')
+  await ready(page, 'overview')
+  const share = page.locator('.share-list')
+  const names = await share.locator('.provider-share span:nth-child(3)').allTextContents()
+  assert.ok(names.includes('LM Studio') && names.includes('Other'), 'provider names: ' + names)
+  assert.equal(names.length, 8)
+  assert.ok(await share.evaluate((el) => el.scrollHeight <= el.clientHeight), 'every provider is in view')
+  for (const tick of await page.locator('.gridline span').allTextContents())
+    assert.match(tick, /^\d+$/, 'whole-number axis step, not ' + tick)
   loggedIn = false
   await page.click('#refresh')
   await page.locator('#password').waitFor()
   assert.equal(await page.textContent('#content'), '')
   await page.close()
-  console.log('✓ Production bundle, intercepted login, CSP, retry, update dismissal, empty state and expiry')
+  console.log(
+    '✓ Production bundle, intercepted login, CSP, retry, update dismissal, empty state, errors, provider names, axis and expiry',
+  )
 }
 
 async function run() {

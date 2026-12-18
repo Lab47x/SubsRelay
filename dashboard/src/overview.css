@@ -235,10 +235,9 @@
   font-size: 12px;
   color: var(--quiet);
 }
+/* Every provider stays in view: a scrolling list hid the fifth one with no sign that it was there. */
 .share-list {
   width: 100%;
-  max-height: 138px;
-  overflow-y: auto;
 }
 .provider-share {
   width: 100%;
@@ -372,7 +371,6 @@
   }
   .share-list {
     width: 55%;
-    max-height: none;
   }
   .recent :is(th, td):nth-child(5) {
     display: none;

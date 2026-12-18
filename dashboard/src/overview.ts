@@ -266,10 +266,12 @@ async function loadOverview() {
     )
     const highest = Math.max(...vals, 1),
       order = 10 ** Math.floor(Math.log10(highest / 4))
+    // Whole-number steps: requests and tokens are counts, so the axis never reads 3.75 or 12.5.
     const step = Math.max(
       1,
-      [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((n) => n * order).find((n) => n >= highest / 4) ||
-        Math.ceil(highest / 4),
+      [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+        .map((n) => n * order)
+        .find((n) => n >= highest / 4 && Number.isInteger(n)) || Math.ceil(highest / 4),
     )
     const top = step * 4
     const stroke = graphProvider ? color(graphProvider) : 'var(--signal)'

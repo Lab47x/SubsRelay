@@ -13,6 +13,11 @@ const esc = (s: any) =>
 const num = (n: number) => Number(n || 0).toLocaleString('en-US')
 const compact = (n: number) =>
   Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0)
+// agid's messages start in lower case, as Go errors do. Show them as sentences.
+const sentence = (s: any) => {
+  const text = String(s ?? '')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 const usd = (n: number) => (n == null ? '–' : '$' + Number(n).toFixed(n > 0 && n < 1 ? 4 : 2))
 const ms = (n: number) => (!n ? '–' : n < 1000 ? num(n) + ' ms' : (n / 1000).toFixed(2) + ' s')
 const when = (n: number) =>
@@ -51,7 +56,9 @@ const navIcons = {
   start: 'Rocket',
 }
 const state = { page: '', days: 30 }
-const PROVIDERS = ['claude-code', 'codex', 'antigravity', 'openrouter', 'chatgpt', 'ollama', 'lm-studio']
+// Provider names as agid reports them. Local sources are named by the user; Ollama and LM Studio
+// default to ollama and lmstudio. agid logs a request for a model it doesn't know as unknown.
+const PROVIDERS = ['claude-code', 'codex', 'antigravity', 'openrouter', 'chatgpt', 'ollama', 'lmstudio']
 const label = (name: string): string =>
   (
     ({
@@ -61,7 +68,8 @@ const label = (name: string): string =>
       openrouter: 'OpenRouter',
       chatgpt: 'ChatGPT',
       ollama: 'Ollama',
-      'lm-studio': 'LM Studio',
+      lmstudio: 'LM Studio',
+      unknown: 'Other',
     })[name] ||
     name ||
     'Other'
@@ -181,7 +189,7 @@ async function api(path: string, opts: RequestInit = {}): Promise<any> {
   }
   if (!res.ok || !body)
     throw Object.assign(
-      new Error(body?.error || (res.ok ? 'Unexpected response from agid' : res.statusText)),
+      new Error(sentence(body?.error) || (res.ok ? 'Unexpected response from agid' : res.statusText)),
       { status: res.status, body },
     )
   return body

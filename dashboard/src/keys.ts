@@ -366,14 +366,17 @@ function keyReceipt(data: IssuedKey, rotated: boolean) {
     const body = quote(
       JSON.stringify({ model: model?.value || 'MODEL', messages: [{ role: 'user', content: 'Say hello' }] }),
     )
+    // One block in both shells: a terminal runs each pasted line as it arrives, so separate lines would
+    // start the prompt early and it would read the rest of the paste as the key. The block's variables
+    // end with it.
     example.textContent = ps
-      ? `$secret = Read-Host 'API key' -AsSecureString
-$token = [System.Net.NetworkCredential]::new('', $secret).Password
-try {
+      ? `& {
+  $secret = Read-Host 'API key' -AsSecureString
+  $token = [System.Net.NetworkCredential]::new('', $secret).Password
   (Invoke-RestMethod ${url} -Method Post \`
     -Headers @{ Authorization = "Bearer $token" } \`
     -ContentType 'application/json' -Body ${body}).choices[0].message.content
-} finally { Remove-Variable token, secret }`
+}`
       : `(
   printf 'API key: '
   read -rs token

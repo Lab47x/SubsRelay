@@ -103,6 +103,11 @@ const esc = (s     ) =>
 const num = (n        ) => Number(n || 0).toLocaleString('en-US')
 const compact = (n        ) =>
   Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0)
+// agid's messages start in lower case, as Go errors do. Show them as sentences.
+const sentence = (s     ) => {
+  const text = String(s ?? '')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 const usd = (n        ) => (n == null ? '–' : '$' + Number(n).toFixed(n > 0 && n < 1 ? 4 : 2))
 const ms = (n        ) => (!n ? '–' : n < 1000 ? num(n) + ' ms' : (n / 1000).toFixed(2) + ' s')
 const when = (n        ) =>
@@ -141,7 +146,9 @@ const navIcons = {
   start: 'Rocket',
 }
 const state = { page: '', days: 30 }
-const PROVIDERS = ['claude-code', 'codex', 'antigravity', 'openrouter', 'chatgpt', 'ollama', 'lm-studio']
+// Provider names as agid reports them. Local sources are named by the user; Ollama and LM Studio
+// default to ollama and lmstudio. agid logs a request for a model it doesn't know as unknown.
+const PROVIDERS = ['claude-code', 'codex', 'antigravity', 'openrouter', 'chatgpt', 'ollama', 'lmstudio']
 const label = (name        )         =>
   (
     ({
@@ -151,7 +158,8 @@ const label = (name        )         =>
       openrouter: 'OpenRouter',
       chatgpt: 'ChatGPT',
       ollama: 'Ollama',
-      'lm-studio': 'LM Studio',
+      lmstudio: 'LM Studio',
+      unknown: 'Other',
     })[name] ||
     name ||
     'Other'
@@ -271,7 +279,7 @@ async function api(path        , opts              = {})               {
   }
   if (!res.ok || !body)
     throw Object.assign(
-      new Error(body?.error || (res.ok ? 'Unexpected response from agid' : res.statusText)),
+      new Error(sentence(body?.error) || (res.ok ? 'Unexpected response from agid' : res.statusText)),
       { status: res.status, body },
     )
   return body
@@ -655,14 +663,17 @@ function keyReceipt(data           , rotated         ) {
     const body = quote(
       JSON.stringify({ model: model?.value || 'MODEL', messages: [{ role: 'user', content: 'Say hello' }] }),
     )
+    // One block in both shells: a terminal runs each pasted line as it arrives, so separate lines would
+    // start the prompt early and it would read the rest of the paste as the key. The block's variables
+    // end with it.
     example.textContent = ps
-      ? `$secret = Read-Host 'API key' -AsSecureString
-$token = [System.Net.NetworkCredential]::new('', $secret).Password
-try {
+      ? `& {
+  $secret = Read-Host 'API key' -AsSecureString
+  $token = [System.Net.NetworkCredential]::new('', $secret).Password
   (Invoke-RestMethod ${url} -Method Post \`
     -Headers @{ Authorization = "Bearer $token" } \`
     -ContentType 'application/json' -Body ${body}).choices[0].message.content
-} finally { Remove-Variable token, secret }`
+}`
       : `(
   printf 'API key: '
   read -rs token
@@ -755,7 +766,7 @@ function logFailure(status        , type        )         {
     case 503:
       return 'Service unavailable'
     default:
-      return type ? type.replace(/[_-]/g, ' ').slice(0, 48) : 'Request failed'
+      return type ? sentence(type.replace(/[_-]/g, ' ').slice(0, 48)) : 'Request failed'
   }
 }
 
@@ -1344,10 +1355,12 @@ async function loadOverview() {
     )
     const highest = Math.max(...vals, 1),
       order = 10 ** Math.floor(Math.log10(highest / 4))
+    // Whole-number steps: requests and tokens are counts, so the axis never reads 3.75 or 12.5.
     const step = Math.max(
       1,
-      [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((n) => n * order).find((n) => n >= highest / 4) ||
-        Math.ceil(highest / 4),
+      [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+        .map((n) => n * order)
+        .find((n) => n >= highest / 4 && Number.isInteger(n)) || Math.ceil(highest / 4),
     )
     const top = step * 4
     const stroke = graphProvider ? color(graphProvider) : 'var(--signal)'
@@ -1644,7 +1657,7 @@ async function providerTest(name        , host             ) {
       result.textContent = 'Waiting for a reply…'
       try {
         const r = await post('providers/' + encodeURIComponent(name) + '/test')
-        if (!r.ok) throw new Error(r.error || 'The provider did not reply.')
+        if (!r.ok) throw new Error(sentence(r.error) || 'The provider did not reply.')
         result.className = 'success'
         result.textContent = `Replied “${r.reply}” in ${Number(r.seconds).toFixed(1)} s.`
       } catch (e) {
@@ -1713,7 +1726,7 @@ async function loadSettings() {
               <div><h3 id="settings-start-label">Start at login</h3><p id="settings-start-description" class="muted">${startText(startup.on)}</p></div>
               <button class="settings-switch" role="switch" aria-checked="${!!startup.on}" aria-labelledby="settings-start-label" aria-describedby="settings-start-description" id="settings-start-toggle"><span></span></button>
             </div>
-            <p id="settings-start-result" class="error" role="alert">${esc(startup.error)}</p>
+            <p id="settings-start-result" class="error" role="alert">${esc(sentence(startup.error))}</p>
           </div>`
               : ''
           }
@@ -1797,7 +1810,7 @@ async function loadSettings() {
         })
         toggle.setAttribute('aria-checked', String(!!result.on))
         description.innerHTML = startText(result.on)
-        if (result.error) hint.textContent = result.error
+        if (result.error) hint.textContent = sentence(result.error)
         else if (toggle.isConnected)
           toast(result.on ? 'Start at login enabled.' : 'SubsRelay will run until you restart or sign out.')
       } catch (e) {
@@ -2071,7 +2084,7 @@ async function loadStart(initial      ) {
     }
     return step(
       'Link this computer',
-      `<p class="muted">An account is required for API requests, even on Free.</p><p class="error" id="setup-link-error" role="alert">${esc(link.error)}</p>`,
+      `<p class="muted">An account is required for API requests, even on Free.</p><p class="error" id="setup-link-error" role="alert">${esc(sentence(link.error))}</p>`,
       '<button class="btn primary" id="setup-link">Link computer</button>',
     )
   }
@@ -2203,7 +2216,7 @@ async function loadStart(initial      ) {
       try {
         const r = await post(`providers/${encodeURIComponent(name)}/test`)
         if (r.ok) show(`Replied “${r.reply}” in ${Number(r.seconds).toFixed(1)} s.`)
-        else show(r.error || 'No reply received.', true)
+        else show(sentence(r.error) || 'No reply received.', true)
       } catch (e) {
         show(e.message, true)
       }

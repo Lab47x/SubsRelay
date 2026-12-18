@@ -97,7 +97,7 @@ async function loadStart(initial?: any) {
     }
     return step(
       'Link this computer',
-      `<p class="muted">An account is required for API requests, even on Free.</p><p class="error" id="setup-link-error" role="alert">${esc(link.error)}</p>`,
+      `<p class="muted">An account is required for API requests, even on Free.</p><p class="error" id="setup-link-error" role="alert">${esc(sentence(link.error))}</p>`,
       '<button class="btn primary" id="setup-link">Link computer</button>',
     )
   }
@@ -229,7 +229,7 @@ async function loadStart(initial?: any) {
       try {
         const r = await post(`providers/${encodeURIComponent(name)}/test`)
         if (r.ok) show(`Replied “${r.reply}” in ${Number(r.seconds).toFixed(1)} s.`)
-        else show(r.error || 'No reply received.', true)
+        else show(sentence(r.error) || 'No reply received.', true)
       } catch (e) {
         show(e.message, true)
       }

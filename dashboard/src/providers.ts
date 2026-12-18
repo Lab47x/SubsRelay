@@ -211,7 +211,7 @@ async function providerTest(name: string, host: HTMLElement) {
       result.textContent = 'Waiting for a reply…'
       try {
         const r = await post('providers/' + encodeURIComponent(name) + '/test')
-        if (!r.ok) throw new Error(r.error || 'The provider did not reply.')
+        if (!r.ok) throw new Error(sentence(r.error) || 'The provider did not reply.')
         result.className = 'success'
         result.textContent = `Replied “${r.reply}” in ${Number(r.seconds).toFixed(1)} s.`
       } catch (e) {

@@ -35,6 +35,18 @@ test('a capitalized username and a 12-character password submit once', async ({ 
   expect(requests).toEqual([expect.objectContaining({ name: 'casey', password })])
 })
 
+test('a capital or space typed inside the username keeps the caret in place', async ({ page }) => {
+  const username = page.getByLabel('Username')
+  const caret = () => username.evaluate((input: HTMLInputElement) => [input.value, input.selectionStart])
+  await username.fill('sey')
+  await username.press('Home')
+  await username.pressSequentially('CA')
+  expect(await caret()).toEqual(['casey', 2])
+  await username.press('Home')
+  await username.pressSequentially(' ')
+  expect(await caret()).toEqual(['casey', 0])
+})
+
 test('invalid entries focus the right field, then allow a corrected submission', async ({ page }) => {
   const requests = await captureSignup(page)
   const username = page.getByLabel('Username')

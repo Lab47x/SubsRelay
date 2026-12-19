@@ -75,7 +75,7 @@ test('email sign-up sends verification and returns a verified host-only session'
       headers: { 'Content-Type': 'application/json', Origin: base },
       body: JSON.stringify({
         email: 'test@example.com',
-        password: 'sample-test-only-password',
+        password: 'Aa7!'.repeat(3), // The shortest valid password, including symbols.
         name: 'tester',
         callbackURL: base + '/machines',
       }),
@@ -93,6 +93,7 @@ test('email sign-up sends verification and returns a verified host-only session'
   assert.doesNotMatch(cookie, /Domain=/i)
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) })
   assert.equal(session?.user.emailVerified, true)
+  assert.equal(session?.user.name, 'tester')
 })
 test('release protection, reserved names and transactional onboarding', async () => {
   assert.equal((await sessionState(sql, env, id)).stage, 'setup')

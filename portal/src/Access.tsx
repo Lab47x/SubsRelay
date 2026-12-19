@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { GithubMark, GoogleMark } from './Flow'
 import { request, preview, type Input } from './client'
-import { nameError, planNames, type Plan, type Provider } from './shared'
+import { nameError, passwordLength, planNames, type Plan, type Provider } from './shared'
 import { Alert, Brand, ThemeToggle, clearSignedIn, docUrl, web } from './ui'
 
 export function useAction() {
@@ -17,7 +17,7 @@ export function useAction() {
     try {
       await f()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Please try again.')
+      setError((e instanceof Error && e.message.trim()) || 'Something went wrong. Please try again.')
     } finally {
       setBusy(false)
     }
@@ -98,7 +98,10 @@ export function destination(path: string) {
 export function Entry({ path, providers }: { path: string; providers: Provider[] }) {
   const [signup, setSignup] = useState(path === '/sign-up')
   const [sent, setSent] = useState(false)
-  const [name, setName] = useState('')
+  const username = useUsername()
+  const email = useRef<HTMLInputElement>(null)
+  const password = useRef<HTMLInputElement>(null)
+  const [invalid, setInvalid] = useState<'email' | 'password'>()
   const action = useAction()
   const forgot = path === '/forgot',
     reset = path === '/reset'
@@ -127,7 +130,20 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
         await request('/auth/reset-password', { token, newPassword: data.password })
         location.assign('/sign-in?reset=1')
       } else if (signup) {
-        if (nameError(name)) throw Error(nameError(name))
+        setInvalid(undefined)
+        const name = username.read(data.name)
+        if (!name) return
+        if (!email.current?.validity.valid) {
+          setInvalid('email')
+          email.current?.focus()
+          return
+        }
+        const length = String(data.password ?? '').length
+        if (length < passwordLength.min || length > passwordLength.max) {
+          setInvalid('password')
+          password.current?.focus()
+          return
+        }
         await request('/auth/sign-up/email', { ...data, name, callbackURL })
         if (preview) sessionStorage.setItem('proposedName', name)
         if (preview) location.assign(dest)
@@ -186,7 +202,7 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
         forgot
           ? 'Enter your email to request a reset link.'
           : reset
-            ? 'Choose a unique password with at least 12 characters.'
+            ? `Choose a unique password with at least ${passwordLength.min} characters.`
             : signup
               ? 'Free for personal, non-commercial use, with no run limits.'
               : 'Sign in to your SubsRelay account.'
@@ -225,33 +241,54 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
           <div className="divider">or continue with email</div>
         </>
       )}
-      <form className="stack" onSubmit={send}>
-        {signup && <Username value={name} set={setName} />}
+      <form className="stack" onSubmit={send} noValidate={signup}>
+        {signup && username.field}
         {!reset && (
           <label>
-            Email address
+            <span id="email-label">Email address</span>
             <input
+              ref={email}
               type="email"
               name="email"
               maxLength={254}
               required
               autoComplete="email"
               placeholder="you@example.com"
+              aria-labelledby="email-label"
+              aria-invalid={invalid === 'email'}
+              aria-describedby={invalid === 'email' ? 'email-error' : undefined}
+              onInput={() => invalid === 'email' && setInvalid(undefined)}
             />
+            {invalid === 'email' && (
+              <small id="email-error" role="alert">
+                Enter a valid email address.
+              </small>
+            )}
           </label>
         )}
         {!forgot && (
           <label>
-            {reset ? 'New password' : 'Password'}
+            <span id="password-label">{reset ? 'New password' : 'Password'}</span>
             <input
+              ref={password}
               type="password"
               name="password"
-              minLength={signup || reset ? 12 : 1}
-              maxLength={128}
+              minLength={signup || reset ? passwordLength.min : 1}
+              maxLength={signup ? undefined : passwordLength.max}
               required
               autoComplete={signup || reset ? 'new-password' : 'current-password'}
-              placeholder={signup || reset ? '12 characters or more' : 'Enter your password'}
+              placeholder={signup || reset ? 'Choose a password' : 'Enter your password'}
+              aria-labelledby="password-label"
+              aria-invalid={invalid === 'password'}
+              aria-describedby={signup ? 'password-hint' : undefined}
+              onInput={() => invalid === 'password' && setInvalid(undefined)}
             />
+            {signup && (
+              <small id="password-hint" role={invalid === 'password' ? 'alert' : undefined}>
+                {invalid === 'password' && 'Use a password with '}
+                {passwordLength.min}–{passwordLength.max} characters.
+              </small>
+            )}
           </label>
         )}
         {!signup && !forgot && !reset && (
@@ -288,6 +325,7 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
             onClick={() => {
               if (path === '/sign-in' || path === '/sign-up')
                 history.replaceState(null, '', (signup ? '/sign-in' : '/sign-up') + location.search)
+              setInvalid(undefined)
               setSignup(!signup)
             }}
           >
@@ -298,29 +336,69 @@ export function Entry({ path, providers }: { path: string; providers: Provider[]
     </Gate>
   )
 }
-function Username({ value, set }: { value: string; set: (s: string) => void }) {
-  return (
+const normalizeUsername = (value: string) => value.trim().toLowerCase()
+
+function useUsername(initial = '') {
+  const input = useRef<HTMLInputElement>(null)
+  const [value, setValue] = useState(() => normalizeUsername(initial))
+  const [touched, setTouched] = useState(false)
+  const error = touched || value.length >= 3 ? nameError(value) : ''
+
+  // Password managers can fill the DOM without firing an input event. Read the submitted value.
+  function read(raw: unknown) {
+    const name = normalizeUsername(String(raw ?? ''))
+    setValue(name)
+    setTouched(true)
+    if (nameError(name)) {
+      input.current?.focus()
+      return
+    }
+    return name
+  }
+
+  const field = (
     <label>
-      Username
+      <span id="username-label">Username</span>
       <input
+        ref={input}
         type="text"
         name="name"
         required
         autoComplete="username"
-        maxLength={16}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
         minLength={3}
         value={value}
-        onChange={(e) => set(e.target.value)}
+        onChange={(e) => {
+          const field = e.currentTarget,
+            raw = field.value,
+            name = normalizeUsername(raw)
+          // Write the normalized value ourselves and keep the caret where it was: if React wrote
+          // it, the caret would jump to the end and the next key would land in the wrong place.
+          if (name !== raw) {
+            const caret = (field.selectionStart ?? raw.length) - (raw.length - raw.trimStart().length)
+            field.value = name
+            field.setSelectionRange(Math.max(0, caret), Math.max(0, caret))
+          }
+          setValue(name)
+        }}
+        onBlur={(e) => {
+          setValue(normalizeUsername(e.currentTarget.value))
+          setTouched(true)
+        }}
+        aria-labelledby="username-label"
+        aria-invalid={!!error}
+        aria-describedby="username-hint"
         placeholder="abu"
       />
-      <small>
-        {(value && nameError(value)) ||
-          '3–16 lowercase letters, digits or hyphens. We add four random digits, like ' +
-            (value || 'abu') +
-            '-4821.'}
+      <small id="username-hint" role={error ? 'alert' : undefined}>
+        {error ||
+          `3–16 lowercase letters, digits or hyphens. We add four random digits, like ${value || 'abu'}-4821.`}
       </small>
     </label>
   )
+  return { field, read }
 }
 export function Finish({
   challenge,
@@ -331,7 +409,7 @@ export function Finish({
   path: string
   proposed?: string
 }) {
-  const [name, setName] = useState(proposed || sessionStorage.getItem('proposedName') || '')
+  const username = useUsername(proposed || sessionStorage.getItem('proposedName') || '')
   const action = useAction()
   return (
     <Gate
@@ -344,16 +422,21 @@ export function Finish({
     >
       <form
         className="stack"
+        noValidate={!challenge}
         onSubmit={submit((data) =>
           action.run(async () => {
-            if (!challenge && nameError(name)) throw Error(nameError(name))
-            await request(challenge ? '/mfa/challenge' : '/profile', data)
+            if (challenge) await request('/mfa/challenge', data)
+            else {
+              const name = username.read(data.name)
+              if (!name) return
+              await request('/profile', { name })
+            }
             sessionStorage.removeItem('proposedName')
             location.assign(destination(path))
           }),
         )}
       >
-        {challenge ? <Otp /> : <Username value={name} set={setName} />}
+        {challenge ? <Otp /> : username.field}
         {action.alerts}
         <button className="button primary" disabled={action.busy}>
           Continue <ArrowRight size={17} />
